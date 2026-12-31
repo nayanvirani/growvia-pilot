@@ -6,7 +6,7 @@ import { lines, useForm } from '../lib/form';
 import { ChangePassword, TwoStep } from '../lib/front';
 import { day, money, number, sentence, when } from '../lib/format';
 import { method } from '../lib/payments';
-import { Area, Bar, Button, Card, Check, Field, Grid, Line, Load, Mut, Note, Page, Pager, Pill, Row, Rows, Select, Split, Steps, Table, Tabs, type Paged } from '../lib/ui';
+import { Bullets, Area, Bar, Button, Card, Check, Field, Grid, Line, Load, Mut, Note, Page, Pager, Pill, Row, Rows, Select, Split, Steps, Table, Tabs, type Paged } from '../lib/ui';
 import { useMe } from './me';
 import { Status } from './shared';
 import { InviteForm } from './Start';
@@ -83,9 +83,10 @@ export function Team() {
     const edit = can('members.manage');
     const q = useGet<{ members: { id: number; name: string; email: string; role: string; two_factor: boolean }[]; invitations: { id: number; email: string; role: string; expires_at: string }[] }>(edit ? '/workspace/members' : null);
     const { send, busy } = useSend();
+    const people = useGet<{ id: number; name: string; manager: boolean }[]>(edit ? null : '/people');
     const [inviting, setInviting] = useState(false);
     const roles = Object.entries(ROLES).filter(([k]) => k !== 'owner' || workspace.role === 'owner');
-    const remove = async (id: number, name: string) => { if ((await ask({ title: `Remove ${name}?`, text: 'They can no longer open this workspace. Their work stays.', action: 'Remove', danger: true })) !== null) send({ method: 'DELETE', path: `/workspace/members/${id}`, say: 'Removed' }); };
+    const remove = async (id: number, name: string) => { if ((await ask({ title: `Remove ${name}?`, text: `They can no longer open this workspace${workspace.client ? '' : ' or its client workspaces'}. Their work stays.`, action: 'Remove', danger: true })) !== null) send({ method: 'DELETE', path: `/workspace/members/${id}`, say: 'Removed' }); };
     return (
         <SettingsFrame lead="Who can work here and what each person may do." actions={edit && <Button kind="main" onClick={() => setInviting(!inviting)}>Invite someone</Button>}>
             {inviting && <Card title="Invite someone"><InviteForm done={() => setInviting(false)} /></Card>}
@@ -107,7 +108,7 @@ export function Team() {
                         </>
                     )}
                 </Load>
-            ) : <Note>Owners and admins manage the team. Your role is {ROLES[workspace.role]}.</Note>}
+            ) : <Card title="Who manages the team"><p>Your role is <b>{ROLES[workspace.role]}</b>. To change it or to add somebody, ask one of these people:</p><Load q={people}>{(d) => <Bullets items={d.filter((p) => p.manager).map((p) => p.name)} />}</Load></Card>}
             <Card title="What each role can do"><Table head={['Role', ...CAN.map(([, t]) => t)]} rows={Object.entries(ABILITIES).map(([r, a]) => [ROLES[r], ...CAN.map(([k]) => (a.includes(k) ? 'Yes' : <span className="text-mut">No</span>))])} /></Card>
         </SettingsFrame>
     );

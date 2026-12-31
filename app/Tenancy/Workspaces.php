@@ -60,7 +60,6 @@ class Workspaces
         }));
     }
 
-    /** Deletes a workspace with everything in it. */
     /** The last owner cannot go, because nobody could manage the workspace any more. */
     public function leave(User $user, Tenant $tenant): void
     {
@@ -69,7 +68,31 @@ class Workspaces
                 throw new UserError('You are the only owner. Make somebody else an owner first, or delete the workspace.');
             }
             $this->detach($user, $tenant);
+            $this->follow($tenant, $user, null);
         });
+    }
+
+    /**
+     * People work in client workspaces because they belong to the agency. Without this, somebody who left
+     * the agency would still own its clients.
+     *
+     * @param  ?string  $role  The new role in the agency, or null when the person left it
+     */
+    public function follow(Tenant $agency, User $user, ?string $role): void
+    {
+        foreach ($agency->clients()->whereHas('users', fn ($q) => $q->whereKey($user->id))->get() as $client) {
+            $owned = $client->users()->whereKey($user->id)->wherePivot('role', 'owner')->exists();
+            if ($role === null) {
+                $this->detach($user, $client);
+            } elseif ($owned && $role !== 'owner') {
+                $client->users()->updateExistingPivot($user->id, ['role' => $role]);
+            }
+            // Somebody has to be able to manage the client.
+            if ($owned && $role !== 'owner' && ! $client->users()->wherePivot('role', 'owner')->exists()) {
+                $owners = $agency->users()->wherePivot('role', 'owner')->pluck('users.id');
+                $client->users()->syncWithoutDetaching($owners->mapWithKeys(fn ($id) => [$id => ['role' => 'owner']])->all());
+            }
+        }
     }
 
     /** Deletes a person. What they made stays in the workspaces, without their name. */
@@ -109,6 +132,7 @@ class Workspaces
         });
     }
 
+    /** Deletes a workspace with everything in it. */
     public function delete(Tenant $tenant): void
     {
         if ($tenant->clients()->exists()) {

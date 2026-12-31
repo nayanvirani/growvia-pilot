@@ -13,12 +13,14 @@ use App\Models\Payment;
 use App\Models\Plan;
 use App\Models\Subscription;
 use App\Models\Task;
+use App\Models\Tenant;
 use App\Notifications\WorkspaceInvitation;
 use App\Support\Audit;
 use App\Support\UserError;
 use App\Tenancy\TenantContext;
 use App\Tenancy\Workspaces;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -102,22 +104,28 @@ class WorkspaceController extends Controller
         return response()->noContent();
     }
 
-    public function updateMember(Request $request, int $user)
+    public function updateMember(Request $request, Workspaces $workspaces, int $user)
     {
         $data = $request->validate(['role' => ['required', Rule::in(array_keys(config('growvia.roles')))]]);
-        $member = $this->member($user, $data['role']);
-        $this->context->tenant()->users()->updateExistingPivot($user, $data);
-        Audit::log('member.role_changed', $member->email, $data);
+        DB::transaction(function () use ($user, $data, $workspaces) {
+            $member = $this->member($user, $data['role']);
+            $this->context->tenant()->users()->updateExistingPivot($user, $data);
+            Audit::log('member.role_changed', $member->email, $data);
+            $workspaces->follow($this->context->tenant(), $member, $data['role']);
+        });
 
         return response()->noContent();
     }
 
-    public function removeMember(int $user)
+    public function removeMember(Workspaces $workspaces, int $user)
     {
-        $member = $this->member($user, null);
-        $this->context->tenant()->users()->detach($user);
-        Task::where('user_id', $user)->update(['user_id' => null]); // Somebody else can take them over.
-        Audit::log('member.removed', $member->email);
+        DB::transaction(function () use ($user, $workspaces) {
+            $member = $this->member($user, null);
+            $this->context->tenant()->users()->detach($user);
+            Task::where('user_id', $user)->update(['user_id' => null]); // Somebody else can take them over.
+            Audit::log('member.removed', $member->email);
+            $workspaces->follow($this->context->tenant(), $member, null);
+        });
 
         return response()->noContent();
     }
@@ -125,6 +133,8 @@ class WorkspaceController extends Controller
     /** Only owners change owners, and one owner always stays. */
     private function member(int $id, ?string $newRole)
     {
+        // One change at a time, so two owners cannot remove each other.
+        Tenant::whereKey($this->context->id())->lockForUpdate()->first(['id']);
         $users = fn () => $this->context->tenant()->users();
         $member = $users()->findOrFail($id);
         $isOwner = $member->pivot->role === 'owner';

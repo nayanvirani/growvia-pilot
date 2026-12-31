@@ -47,7 +47,24 @@ class PlanLimits
 
     public function left(string $key): int
     {
-        return max(0, $this->limit($key) - $this->used($key)) + ($key === 'ai_credits' ? $this->extra() : 0);
+        $left = max(0, $this->limit($key) - $this->used($key)) + ($key === 'ai_credits' ? $this->extra() : 0);
+        $own = $key === 'ai_credits' ? $this->ownLimit() : null;
+
+        return $own === null ? $left : min($left, max(0, $own - $this->ownCredits()));
+    }
+
+    /** What the agency lets this client workspace use in a month. Null: no limit of its own. */
+    private function ownLimit(): ?int
+    {
+        $id = $this->context->tenant()->parent_id ? $this->context->id() : null;
+        $limit = $id ? Tenant::whereKey($id)->value('credit_limit') : null;
+
+        return $limit === null ? null : (int) $limit;
+    }
+
+    private function ownCredits(): int
+    {
+        return (int) AiUsage::where('created_at', '>=', now()->startOfMonth())->where('status', '!=', 'failed')->sum('credits');
     }
 
     /** Top-up credits that are still there. */
@@ -80,6 +97,10 @@ class PlanLimits
             if ($daily && $this->used('ai_daily') + $credits > $daily) {
                 throw new AiException("Your plan allows {$daily} AI credits a day. It goes on tomorrow.", $credits > $daily ? null : now()->addDay()->startOfDay());
             }
+            $own = $this->ownLimit();
+            if ($own !== null && $this->ownCredits() + $credits > $own) {
+                throw new LimitReached("This workspace may use {$own} AI credits a month, and there are not enough left. Ask your agency for more, or go on next month.");
+            }
             $monthly = max(0, $this->limit('ai_credits') - $this->used('ai_credits'));
             $topup = max(0, $credits - $monthly);
             if ($topup > $this->extra()) {
@@ -109,7 +130,9 @@ class PlanLimits
     {
         $keys = array_filter(array_keys(self::LABELS), fn ($key) => ! in_array($key, ['workspaces', 'ai_daily'], true) || $this->limit($key) > 0);
 
-        return array_values(array_map(fn ($key) => ['key' => $key, 'label' => ucfirst(self::LABELS[$key]), 'used' => $this->used($key), 'limit' => $this->limit($key)] + ($key === 'ai_credits' ? ['extra' => $this->extra()] : []), $keys));
+        $own = $this->ownLimit();
+
+        return array_values(array_map(fn ($key) => $key === 'ai_credits' && $own !== null ? ['key' => $key, 'label' => ucfirst(self::LABELS[$key]), 'used' => $this->ownCredits(), 'limit' => $own, 'extra' => 0] : ['key' => $key, 'label' => ucfirst(self::LABELS[$key]), 'used' => $this->used($key), 'limit' => $this->limit($key)] + ($key === 'ai_credits' ? ['extra' => $this->extra()] : []), $keys));
     }
 
     private function root(): Tenant

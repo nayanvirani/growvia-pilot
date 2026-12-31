@@ -110,6 +110,8 @@ AI, picture and e-mail providers are kept in an ordered list at `/admin/provider
 
 `App\Platform\Watch` tells the super admins, on the overview and once by e-mail, when a provider has no credit left or rejects its key, when 80% of a monthly limit is used, and when every provider of a kind is resting. When all AI providers in use may train on their input, work with customer details uses the offline templates.
 
+People work in client workspaces because they belong to the agency. `Workspaces::follow()` takes a smaller role or leaving the agency over to its clients. `tenants.credit_limit` is the most AI credits one client may use in a month.
+
 ## The AI agent
 
 `app/Agent` runs one specialist per step: business, brand voice, market, keywords, competitors, listings, buyers, content, campaigns and automations. A step that cannot run is left out with a reason, and the others go on. Competitors need web search and buyers need a business directory; both are set at `/admin`.

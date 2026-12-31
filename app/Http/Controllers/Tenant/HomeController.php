@@ -110,7 +110,7 @@ class HomeController extends Controller
     /** Names only: enough to give somebody a task. */
     public function people(TenantContext $context)
     {
-        return $context->tenant()->users()->orderBy('name')->get(['users.id', 'users.name'])->map->only(['id', 'name']);
+        return $context->tenant()->users()->orderBy('name')->get(['users.id', 'users.name'])->map(fn ($u) => $u->only(['id', 'name']) + ['manager' => in_array($u->pivot->role, ['owner', 'admin'], true)]);
     }
 
     public function deleteTask(Task $task)

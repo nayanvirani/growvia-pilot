@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Tenant;
 
 use App\Billing\PlanLimits;
 use App\Http\Controllers\Controller;
+use App\Models\AiUsage;
 use App\Models\Approval;
 use App\Models\Product;
 use App\Support\Audit;
@@ -20,13 +21,15 @@ class ClientController extends Controller
     {
         $agency = $this->context->tenant();
         abort_if($agency->parent_id !== null, 404);
-        $clients = $agency->clients()->withCount('users')->withExists(['users as mine' => fn ($q) => $q->whereKey($request->user()->id)])->orderBy('name')->get(['id', 'name', 'status', 'onboarded_at', 'created_at']);
+        $clients = $agency->clients()->withCount('users')->withExists(['users as mine' => fn ($q) => $q->whereKey($request->user()->id)])->orderBy('name')->get(['id', 'name', 'status', 'onboarded_at', 'created_at', 'credit_limit']);
         $count = fn ($query) => $query->whereIn('tenant_id', $clients->modelKeys())->groupBy('tenant_id')->selectRaw('tenant_id, COUNT(*) as n')->toBase()->pluck('n', 'tenant_id');
         $products = $count(Product::acrossTenants());
+        $credits = AiUsage::acrossTenants()->whereIn('tenant_id', $clients->modelKeys())->where('created_at', '>=', now()->startOfMonth())->where('status', '!=', 'failed')
+            ->groupBy('tenant_id')->selectRaw('tenant_id, SUM(credits) as n')->toBase()->pluck('n', 'tenant_id');
         $pending = $count(Approval::acrossTenants()->where('status', 'pending'));
 
         return [
-            'clients' => $clients->map(fn ($c) => $c->only(['id', 'name', 'status', 'users_count', 'created_at']) + ['mine' => (bool) $c->mine, 'onboarded' => $c->onboarded_at !== null, 'products' => $products[$c->id] ?? 0, 'pending' => $pending[$c->id] ?? 0]),
+            'clients' => $clients->map(fn ($c) => $c->only(['id', 'name', 'status', 'users_count', 'created_at', 'credit_limit']) + ['mine' => (bool) $c->mine, 'onboarded' => $c->onboarded_at !== null, 'products' => $products[$c->id] ?? 0, 'pending' => $pending[$c->id] ?? 0, 'credits' => (int) ($credits[$c->id] ?? 0)]),
             'limit' => $this->limits->limit('workspaces'), 'white_label' => $this->limits->limit('white_label') > 0,
             'branding' => ($agency->branding ?? []) + ['name' => null, 'logo_url' => null, 'support_email' => null],
         ];
@@ -47,6 +50,18 @@ class ClientController extends Controller
         $tenant = $this->context->tenant()->clients()->findOrFail($client);
         $tenant->users()->syncWithoutDetaching([$request->user()->id => ['role' => 'owner']]);
         $this->context->run($tenant, fn () => Audit::log('member.joined', $request->user()->email, ['role' => 'owner']));
+
+        return response()->noContent();
+    }
+
+    /** The clients share the AI credits of the agency. A limit keeps one of them from using them all. */
+    public function limit(Request $request, int $client)
+    {
+        $this->ownerOnly();
+        $tenant = $this->context->tenant()->clients()->findOrFail($client);
+        $data = $request->validate(['credit_limit' => 'present|nullable|integer|min:0|max:1000000']);
+        $tenant->update($data);
+        Audit::log('client.credit_limit', $tenant->name, $data);
 
         return response()->noContent();
     }

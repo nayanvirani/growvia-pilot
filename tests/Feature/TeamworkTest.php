@@ -107,7 +107,7 @@ class TeamworkTest extends TestCase
         Notification::assertCount(1); // Nobody is told about a small change or about their own task.
         $this->as($user, $tenant)->getJson('/api/tasks')->assertJsonCount(2, 'data')->assertJsonPath('data.0.user.name', 'Asha')->assertJsonMissingPath('data.0.user.email');
         $this->as($colleague, $tenant)->getJson('/api/tasks?mine=1')->assertJsonCount(1, 'data')->assertJsonPath('data.0.title', 'Take photos');
-        $this->assertSame([['id' => $colleague->id, 'name' => 'Asha']], array_values(array_filter($this->as($user, $tenant)->getJson('/api/people')->assertJsonCount(2)->json(), fn ($p) => $p['name'] === 'Asha')));
+        $this->assertSame([['id' => $colleague->id, 'name' => 'Asha', 'manager' => false]], array_values(array_filter($this->as($user, $tenant)->getJson('/api/people')->assertJsonCount(2)->json(), fn ($p) => $p['name'] === 'Asha')));
 
         $this->as($user, $tenant)->deleteJson("/api/workspace/members/{$colleague->id}")->assertNoContent();
         $this->assertNull($this->inTenant($tenant, fn () => Task::find($id)->user_id));

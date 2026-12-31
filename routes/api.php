@@ -265,6 +265,7 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['run', 'appr
         Route::post('/', 'store');
         Route::put('/brand', 'brand');
         Route::post('/{client}/join', 'join');
+        Route::put('/{client}/limit', 'limit');
     });
     Route::controller(WorkspaceController::class)->prefix('workspace')->group(function () {
         Route::get('/', 'show');
