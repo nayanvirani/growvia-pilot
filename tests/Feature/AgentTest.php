@@ -17,6 +17,7 @@ use App\Models\ServiceProvider;
 use App\Models\Store;
 use App\Models\Workflow;
 use App\Notifications\PlatformNotice;
+use App\Platform\Watch;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
@@ -216,6 +217,50 @@ class AgentTest extends TestCase
         $lead = $this->as($user, $tenant)->postJson('/api/leads', ['company' => 'C', 'source_url' => 'https://d.example/1'])->json('id');
         $this->as($user, $tenant)->postJson("/api/leads/{$lead}/message")->assertCreated();
         Http::assertNotSent(fn (Request $r) => str_contains($r->url(), 'one.example'));
+    }
+
+    public function test_with_only_a_free_tier_that_trains_customer_work_uses_a_template_instead_of_waiting_forever(): void
+    {
+        [$user, $tenant] = $this->workspace();
+        $this->ai('one', 1, ['config' => ['key' => 'k', 'url' => 'https://one.example/v1', 'model' => 'm', 'trains' => true]]);
+        Http::fake(['*' => $this->says($this->draft())]);
+        $lead = $this->as($user, $tenant)->postJson('/api/leads', ['company' => 'Gift House', 'source_url' => 'https://d.example/1'])->json('id');
+        $this->as($user, $tenant)->postJson("/api/leads/{$lead}/message")->assertCreated();
+        Http::assertNothingSent();
+        $this->assertSame('one', $this->ask($tenant)->provider);
+        $this->assertContains('personal', array_column(Watch::problems(), 'key'));
+    }
+
+    public function test_the_super_admin_hears_once_about_credit_limits_and_a_full_stop(): void
+    {
+        Notification::fake();
+        Admin::firstOrCreate(['email' => 'a@example.com'], ['name' => 'A', 'password' => 'secret-pass-1']);
+        [, $tenant] = $this->workspace();
+        $paid = $this->ai('paid', 1);
+        $free = $this->ai('free', 2, ['monthly_limit' => 10]);
+        Http::fake(['paid.example/*' => Http::response(['error' => ['message' => 'Insufficient credits']], 402), '*' => $this->says($this->draft())]);
+        $sent = fn () => Notification::sent(Admin::first(), PlatformNotice::class)->map(fn ($n) => html_entity_decode(strip_tags((string) $n->toMail(Admin::first())->render())))->implode("\n");
+
+        $this->assertSame('free', $this->ask($tenant)->provider);
+        $this->assertStringContainsString('paid has no credit left', $sent());
+        foreach (range(1, 7) as $i) {
+            $this->ask($tenant);
+        }
+        $this->artisan('growvia:tick --sync');
+        $this->artisan('growvia:tick --sync');
+        $this->assertStringContainsString('free has used 8 of 10', $sent());
+        Notification::assertSentTimes(PlatformNotice::class, 2);
+
+        $this->ask($tenant);
+        $this->ask($tenant);
+        try {
+            $this->ask($tenant);
+            $this->fail('expected a break');
+        } catch (AiException) {
+        }
+        $this->artisan('growvia:tick --sync');
+        $this->assertStringContainsString('Every AI provider is resting', $sent());
+        Notification::assertSentTimes(PlatformNotice::class, 3);
     }
 
     public function test_the_next_mail_provider_takes_over(): void

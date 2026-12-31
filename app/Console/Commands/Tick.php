@@ -27,6 +27,7 @@ use App\Models\WorkflowRun;
 use App\Notifications\ApprovalsWaiting;
 use App\Notifications\WeeklyReport;
 use App\Platform\Trouble;
+use App\Platform\Watch;
 use App\Reports\Metrics;
 use App\Reports\Progress;
 use App\Reports\Unusual;
@@ -90,6 +91,7 @@ class Tick extends Command
         $this->reports($context, clone $usable);
 
         if ($this->option('sync')) {
+            rescue(fn () => Watch::mail());
             $this->reminders($context, clone $usable);
             foreach ((clone $usable)->whereIn('id', Trouble::due())->select('*')->with('plan', 'parent.plan')->get() as $tenant) {
                 rescue(fn () => $context->run($tenant, fn () => Trouble::mail($tenant)));

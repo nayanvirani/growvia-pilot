@@ -104,6 +104,8 @@ AI, picture and e-mail providers are kept in an ordered list at `/admin/provider
 - Free tiers that may train on content never receive customer details, unless that rule is switched off.
 - Without an AI provider, drafts come from simple templates. Without an e-mail provider, messages are written to `storage/logs/mail.log` and new accounts need no confirmation.
 
+`App\Platform\Watch` tells the super admins, on the overview and once by e-mail, when a provider has no credit left or rejects its key, when 80% of a monthly limit is used, and when every provider of a kind is resting. When all AI providers in use may train on their input, work with customer details uses the offline templates.
+
 ## The AI agent
 
 `app/Agent` runs one specialist per step: business, brand voice, market, keywords, competitors, listings, buyers, content, campaigns and automations. A step that cannot run is left out with a reason, and the others go on. Competitors need web search and buyers need a business directory; both are set at `/admin`.

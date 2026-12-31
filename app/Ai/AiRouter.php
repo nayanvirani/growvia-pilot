@@ -8,6 +8,7 @@ use App\Ai\Clients\OpenAiCompatible;
 use App\Billing\PlanLimits;
 use App\Models\ServiceProvider;
 use App\Platform\ProviderPool;
+use App\Platform\Watch;
 use App\Support\Audit;
 use Closure;
 
@@ -49,6 +50,9 @@ class AiRouter
         }
         $providers = $this->pool->available();
         if ($request->personal && config('growvia.ai.protect_personal')) {
+            if (Watch::personalBlocked()) {
+                return new AiResult(($request->template)()); // Waiting would never end: none of them may do this.
+            }
             $providers = $providers->reject(fn ($p) => $p->config['trains'] ?? false)->values();
         }
         if ($request->quality && config('growvia.agent.quality_first')) {
@@ -112,7 +116,7 @@ class AiRouter
                 match ($e->type) {
                     'minute' => $pool->rest($p, 'too many requests this minute', now()->addSeconds(max(5, min(3600, $e->retryAfter ?? 60))), $e->getMessage()),
                     'limit' => $pool->rest($p, 'limit reached', $e->retryAfter ? now()->addSeconds($e->retryAfter) : $pool->tomorrow(), $e->getMessage()),
-                    'credit' => $pool->rest($p, 'credit used up', now()->addHours(6), $e->getMessage()),
+                    'credit' => $pool->broke($p, $e->getMessage()),
                     'auth' => $pool->rejected($p, $e->getMessage()),
                     'outage' => $pool->rest($p, 'no answer', now()->addMinutes(5), $e->getMessage()),
                     // The provider works, it only could not handle this request. Try the next, keep this one in use.

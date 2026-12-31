@@ -19,6 +19,7 @@ use App\Models\ServiceProvider;
 use App\Pictures\Catalogue as PictureCatalogue;
 use App\Pictures\PictureClient;
 use App\Platform\ProviderPool;
+use App\Platform\Watch;
 use App\Support\UserError;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -46,6 +47,7 @@ class ProviderController extends Controller
                 'state' => ! $p->enabled ? 'off' : ($p->resting() ? 'resting' : ($p->is($first) ? 'in_use' : 'ready')),
             ]),
             'catalogue' => self::SERVICES[$kind],
+            'personal_blocked' => $kind === 'ai' && Watch::personalBlocked(),
             'log' => DB::table('provider_events')->where('kind', $kind)->latest('id')->limit(15)->get(['message', 'created_at']),
         ];
     }
@@ -70,6 +72,7 @@ class ProviderController extends Controller
         $p->position ??= (int) ServiceProvider::where('kind', $kind)->max('position') + 1;
         // New details deserve a fresh start.
         $p->fill(['resting_until' => null, 'rest_reason' => null, 'last_error' => null])->save();
+        Watch::forget($p);
         AdminLog::record('provider.saved', $p->name, ['kind' => $kind]);
 
         return $this->index($kind);
@@ -94,6 +97,7 @@ class ProviderController extends Controller
         $this->own($kind, $provider);
         $on = $request->validate(['enabled' => 'required|boolean'])['enabled'];
         $provider->update(['enabled' => $on] + ($on ? ['resting_until' => null, 'rest_reason' => null] : []));
+        Watch::forget($provider);
         AdminLog::record($on ? 'provider.switched_on' : 'provider.switched_off', $provider->name, ['kind' => $kind]);
 
         return $this->index($kind);

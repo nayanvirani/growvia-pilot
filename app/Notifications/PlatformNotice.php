@@ -11,6 +11,6 @@ class PlatformNotice extends Message
 
     public function toMail(object $notifiable): MailMessage
     {
-        return $this->mail($this->title)->line($this->text)->action('Open', url($this->link));
+        return $this->mail($this->title)->lines(explode("\n", $this->text))->action('Open', url($this->link));
     }
 }

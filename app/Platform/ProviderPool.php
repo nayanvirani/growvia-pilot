@@ -2,14 +2,11 @@
 
 namespace App\Platform;
 
-use App\Models\Admin;
 use App\Models\ServiceProvider;
-use App\Notifications\PlatformNotice;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\RateLimiter;
 
 /**
@@ -82,9 +79,14 @@ class ProviderPool
     public function rejected(ServiceProvider $p, string $error): void
     {
         $this->rest($p, 'key or login rejected', now()->addDay(), $error);
-        if ($this->kind !== 'mail') {
-            rescue(fn () => Notification::send(Admin::where('active', true)->get(), new PlatformNotice("{$p->name} rejected its key", "{$p->name} no longer accepts the saved key, so the next provider in your list has taken over. Enter a new key to use it again.", "/admin/providers/{$this->kind}")));
-        }
+        rescue(fn () => Watch::mail());
+    }
+
+    /** The credit at the provider is gone. Tried again a few times a day, in case somebody added some. */
+    public function broke(ServiceProvider $p, string $error): void
+    {
+        $this->rest($p, 'credit used up', now()->addHours(6), $error);
+        rescue(fn () => Watch::mail());
     }
 
     public function log(string $message): void

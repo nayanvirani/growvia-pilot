@@ -12,7 +12,7 @@ type Provider = {
     check: Quality | null; config: Record<string, any>; resting_until: string | null; usage: { today: number; month: number; cost: number }; state: 'in_use' | 'ready' | 'resting' | 'off';
 };
 type Service = { name: string; cost: string; offer: string; keys?: string | null; site?: string | null; url?: string | null; host?: string; username?: string; model?: string; daily?: number; monthly?: number; trains?: boolean; price?: number; price_in?: number; price_out?: number; steps?: string[] };
-type Data = { providers: Provider[]; catalogue: Record<string, Service>; log: { message: string; created_at: string }[] };
+type Data = { providers: Provider[]; catalogue: Record<string, Service>; personal_blocked: boolean; log: { message: string; created_at: string }[] };
 type Kind = 'ai' | 'mail' | 'image';
 type Quality = { status: 'running' | 'done' | 'failed'; model: string | null; passed: number; total: number; results: { name: string; ok: boolean; detail: string }[] | null; created_at: string; outdated?: boolean };
 const KINDS: Record<Kind, string> = { ai: 'AI providers', mail: 'E-mail providers', image: 'Picture providers' };
@@ -53,6 +53,7 @@ function Order({ kind, d }: { kind: Kind; d: Data }) {
                     );
                 })}
             </ol>
+            {d.personal_blocked && <Note tone="wait">None of these may see customer details, because free tiers may train on them. Messages to buyers use simple templates until you add a provider that does not train on your content.</Note>}
             {list.filter((p) => p.enabled).length === 1 && <Note tone="wait">With only one provider there is nothing to switch to. Add a second one as a backup.</Note>}
         </Card>
     );
