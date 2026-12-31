@@ -37,9 +37,9 @@ class Writer
         return array_map(fn ($d) => $this->piece(in_array($d['type'], ['email', 'pin'], true) ? $d['type'] : 'social_caption', null, $d, ['product_id' => in_array($d['product_id'], $ids, true) ? $d['product_id'] : null], null), $items);
     }
 
-    public function outreach(Lead $lead, string $offer): ContentItem
+    public function outreach(Lead $lead, string $offer, ?ContentItem $earlier = null): ContentItem
     {
-        $d = $this->ai->run($this->prompts->outreach($lead, $offer))->data;
+        $d = $this->ai->run($earlier ? $this->prompts->reminder($lead, $offer, $earlier) : $this->prompts->outreach($lead, $offer))->data;
 
         return $this->save(['type' => 'outreach', 'lead_id' => $lead->id, 'title' => $d['subject'], 'body' => $d['body'], 'meta' => []], []);
     }

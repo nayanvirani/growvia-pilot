@@ -11,11 +11,9 @@ use App\Models\ContentItem;
 use App\Models\Icp;
 use App\Models\Lead;
 use App\Platform\Providers;
-use App\Support\Audit;
 use App\Support\Csv;
 use App\Support\UserError;
 use App\Tenancy\TenantContext;
-use App\Workflows\WorkflowEngine;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
@@ -25,11 +23,14 @@ class LeadController extends Controller
 
     public function __construct(private Leads $leads) {}
 
-    public function index(Request $request)
+    public function index(Request $request, TenantContext $context)
     {
-        $f = $request->validate(['search' => 'nullable|string|max:100', 'status' => ['nullable', Rule::in([...self::STATUSES, 'suppressed'])], 'icp' => 'nullable|integer', 'fit' => 'nullable|in:good,fair']);
+        $f = $request->validate(['search' => 'nullable|string|max:100', 'status' => ['nullable', Rule::in([...self::STATUSES, 'suppressed'])], 'icp' => 'nullable|integer', 'fit' => 'nullable|in:good,fair', 'follow_up' => 'nullable|in:due,planned']);
+        $today = now($context->tenant()->timezone)->toDateString();
+        $next = fn ($q) => $q->where('type', 'follow_up')->where('status', 'open');
 
-        return Lead::with('sources:id,lead_id,type')
+        return Lead::with('sources:id,lead_id,type')->withMin(['tasks as follow_up_on' => $next], 'due_on')
+            ->when($f['follow_up'] ?? null, fn ($q, $v) => $q->whereHas('tasks', fn ($w) => $next($w)->when($v === 'due', fn ($d) => $d->whereDate('due_on', '<=', $today))))
             ->when($f['search'] ?? null, fn ($q, $v) => $q->whereLike('company', "%{$v}%"))
             ->when($f['status'] ?? null, fn ($q, $v) => $q->where('status', $v), fn ($q) => $q->where('status', '!=', 'suppressed'))
             ->when($f['icp'] ?? null, fn ($q, $v) => $q->where('icp_id', $v))
@@ -39,7 +40,8 @@ class LeadController extends Controller
 
     public function show(Lead $lead)
     {
-        return $lead->load('icp:id,name', 'sources')->toArray() + ['message' => ContentItem::where('lead_id', $lead->id)->where('type', 'outreach')->latest('id')->first(['id', 'title', 'body', 'status', 'warnings'])];
+        return $lead->load('icp:id,name', 'sources')->toArray() + ['message' => ContentItem::where('lead_id', $lead->id)->where('type', 'outreach')->latest('id')->first(['id', 'title', 'body', 'status', 'warnings']),
+            'follow_up_on' => $lead->tasks()->where('type', 'follow_up')->where('status', 'open')->first()?->due_on->toDateString(), 'events' => $lead->events()->with('user:id,name')->latest('id')->limit(50)->get()];
     }
 
     public function store(Request $request)
@@ -50,7 +52,7 @@ class LeadController extends Controller
         return response()->json($this->leads->add(array_diff_key($data, ['source_url' => 1, 'icp_id' => 1]), $data['source_url'], 'manual', $icp), 201);
     }
 
-    public function update(Request $request, Lead $lead, WorkflowEngine $workflows)
+    public function update(Request $request, Lead $lead)
     {
         $data = $request->validate(['status' => ['sometimes', Rule::in(self::STATUSES)], 'icp_id' => 'sometimes|nullable|integer', 'notes' => 'nullable|string|max:5000', 'contact_channel' => 'nullable|string|max:250']);
         if (! empty($data['icp_id'])) {
@@ -59,13 +61,14 @@ class LeadController extends Controller
         if ($lead->status === 'suppressed') {
             throw new UserError('This company is on your do-not-contact list.');
         }
-        $lead->update($data);
-        $moved = $lead->wasChanged('status');
+        $status = $data['status'] ?? $lead->status;
+        $moved = $status !== $lead->status;
+        $lead->update(array_diff_key($data, ['status' => 1]));
         if ($lead->wasChanged('icp_id')) {
             $this->leads->score($lead);
         }
         if ($moved) {
-            $this->moved($lead, $workflows);
+            $this->leads->move($lead, $status);
             if ($lead->icp_id) {
                 $this->leads->rescore($lead->icp()->first()); // Others of its kind learn from the answer.
             }
@@ -75,28 +78,36 @@ class LeadController extends Controller
     }
 
     /** One decision for several companies at once. */
-    public function many(Request $request, WorkflowEngine $workflows)
+    public function many(Request $request)
     {
         $data = $request->validate(['ids' => 'required|array|max:100', 'ids.*' => 'integer', 'status' => ['required', Rule::in([...self::STATUSES, 'suppressed'])]]);
         $leads = Lead::whereIn('id', $data['ids'])->whereNotIn('status', ['suppressed', $data['status']])->get();
         foreach ($leads as $lead) {
-            if ($data['status'] === 'suppressed') {
-                $this->leads->suppress($lead, null);
-                Audit::log('lead.suppressed', $lead->company);
-            } else {
-                $lead->update(['status' => $data['status']]);
-                $this->moved($lead, $workflows);
-            }
+            $data['status'] === 'suppressed' ? $this->leads->suppress($lead, null) : $this->leads->move($lead, $data['status']);
         }
         Icp::whereIn('id', $leads->pluck('icp_id')->filter()->unique())->get()->each(fn ($icp) => $this->leads->rescore($icp));
 
         return ['changed' => $leads->count()];
     }
 
-    private function moved(Lead $lead, WorkflowEngine $workflows): void
+    /** What a person did or heard outside the app. */
+    public function event(Request $request, Lead $lead)
     {
-        Audit::log('lead.status_changed', $lead->company, ['status' => $lead->status]);
-        $workflows->fire('lead.status_changed', ['lead_id' => $lead->id, 'company' => $lead->company, 'status' => $lead->status, 'score' => $lead->fit_score], "lead:{$lead->id}:{$lead->status}:".$lead->updated_at->getTimestamp());
+        $data = $request->validate(['type' => 'required|in:note,call,message', 'text' => 'required_unless:type,message|nullable|string|max:1000']);
+        $this->leads->note($lead, $data['type'], $data['text'] ?? null);
+
+        return response()->json($this->show($lead), 201);
+    }
+
+    public function followUp(Request $request, Lead $lead)
+    {
+        $day = $request->validate(['due_on' => 'present|nullable|date_format:Y-m-d|after:yesterday|before:+2 years'])['due_on'];
+        if ($lead->status === 'suppressed') {
+            throw new UserError('This company is on your do-not-contact list.');
+        }
+        $this->leads->followUp($lead, $day);
+
+        return $this->show($lead);
     }
 
     public function check(Lead $lead)
@@ -108,11 +119,13 @@ class LeadController extends Controller
 
     public function message(Request $request, Lead $lead, Writer $writer, TenantContext $context)
     {
-        $offer = $request->validate(['offer' => 'nullable|string|max:1000'])['offer'] ?? null;
+        $data = $request->validate(['offer' => 'nullable|string|max:1000', 'follow_up' => 'boolean']);
+        $offer = $data['offer'] ?? null;
         if ($lead->status === 'suppressed') {
             throw new UserError('This company is on your do-not-contact list.');
         }
-        $writer->outreach($lead->load('sources'), $offer ?: 'We sell '.lcfirst($context->tenant()->profile['products'] ?? 'our products').' and look for shops that would like to stock them.');
+        $earlier = ($data['follow_up'] ?? false) ? ContentItem::where('lead_id', $lead->id)->where('type', 'outreach')->where('status', 'approved')->latest('id')->first() ?? throw new UserError('Approve and send a first message before you write a reminder.') : null;
+        $writer->outreach($lead->load('sources'), $earlier ? (string) $offer : ($offer ?: 'We sell '.lcfirst($context->tenant()->profile['products'] ?? 'our products').' and look for shops that would like to stock them.'), $earlier);
 
         return response()->json($this->show($lead), 201);
     }
@@ -120,7 +133,6 @@ class LeadController extends Controller
     public function suppress(Request $request, Lead $lead)
     {
         $this->leads->suppress($lead, $request->validate(['reason' => 'nullable|string|max:250'])['reason'] ?? null);
-        Audit::log('lead.suppressed', $lead->company);
 
         return response()->noContent();
     }

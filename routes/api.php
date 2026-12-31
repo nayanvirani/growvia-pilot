@@ -131,6 +131,8 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['run', 'appr
             Route::post('/leads/many', 'many');
             Route::patch('/leads/{lead}', 'update');
             Route::post('/leads/{lead}/check', 'check');
+            Route::post('/leads/{lead}/events', 'event');
+            Route::put('/leads/{lead}/follow-up', 'followUp');
             Route::post('/leads/{lead}/message', 'message')->middleware('throttle:ai');
             Route::post('/leads/{lead}/suppress', 'suppress');
             Route::post('/icps', 'saveIcp');
@@ -201,6 +203,7 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['run', 'appr
         Route::get('/', 'show');
         Route::get('/members', 'members');
         Route::get('/billing', 'billing');
+        Route::get('/receipts/{kind}/{id}', 'receipt')->whereNumber('id');
         Route::get('/activity', 'activity')->middleware('can.do:audit.view');
         Route::get('/export', 'export')->middleware('can.do:workspace.manage');
         Route::patch('/', 'update')->middleware('can.do:workspace.manage');
@@ -268,6 +271,7 @@ Route::prefix('admin')->group(function () use ($twoFactor) {
             Route::post('/workspaces/{tenant}/payments/{payment}/void', 'voidPayment');
             Route::post('/workspaces/{tenant}/topups', 'saveTopup');
             Route::post('/workspaces/{tenant}/topups/{topup}/void', 'voidTopup');
+            Route::get('/workspaces/{tenant}/receipts/{kind}/{id}', 'showReceipt')->whereNumber('id');
             Route::get('/topups', 'topups');
             Route::get('/payments', 'payments');
             Route::get('/payments/export', 'exportPayments');

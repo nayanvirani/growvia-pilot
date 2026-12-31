@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Billing\Billing;
 use App\Billing\PlanLimits;
+use App\Billing\Receipt;
 use App\Http\Controllers\Controller;
 use App\Models\AdminLog;
 use App\Models\CreditTopup;
@@ -12,6 +13,7 @@ use App\Models\Plan;
 use App\Models\Subscription;
 use App\Models\SupportRequest;
 use App\Models\Tenant;
+use App\Notifications\PaymentReceived;
 use App\Platform\Support;
 use App\Support\Audit;
 use App\Support\Csv;
@@ -20,6 +22,8 @@ use App\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Validation\Rule;
 
 class WorkspaceController extends Controller
@@ -94,13 +98,13 @@ class WorkspaceController extends Controller
         if ($data['method'] === 'complimentary') {
             $data['amount'] = 0;
         }
-        $this->billing->change($tenant, function () use ($data, $payment, $request) {
+        $this->billing->change($tenant, function () use ($data, $payment, $request, $tenant) {
             if ($payment) {
                 $row = Payment::findOrFail($payment);
                 abort_if($row->voided_at !== null, 422, 'A voided payment cannot be changed.');
                 $row->update($data);
             } else {
-                Payment::create($data + ['recorded_by' => $request->user('admin')->id]);
+                $this->receipt($tenant, Payment::create($data + ['recorded_by' => $request->user('admin')->id]));
             }
         });
         $this->close($request, $tenant, 'Your payment was received and your plan is up to date.');
@@ -128,8 +132,8 @@ class WorkspaceController extends Controller
             'reference' => 'nullable|string|max:120', 'paid_on' => 'required|date|before_or_equal:+1 day', 'note' => 'nullable|string|max:1000',
         ], ['amount.gt' => 'Enter the amount you received. For free credits choose Complimentary.']);
         $data['amount'] = $data['method'] === 'complimentary' ? 0 : $data['amount'];
-        $this->context->run($tenant, function () use ($data, $request) {
-            CreditTopup::create($data + ['recorded_by' => $request->user('admin')->id]);
+        $this->context->run($tenant, function () use ($data, $request, $tenant) {
+            $this->receipt($tenant, CreditTopup::create($data + ['recorded_by' => $request->user('admin')->id]));
             Audit::alert("{$data['credits']} extra AI credits were added.", 'info', '/settings/plan');
         });
         $this->close($request, $tenant, "{$data['credits']} AI credits were added.");
@@ -153,6 +157,20 @@ class WorkspaceController extends Controller
         $names = Tenant::whereIn('id', $page->pluck('tenant_id'))->pluck('name', 'id');
 
         return $page->through(fn ($p) => $p->toArray() + ['workspace' => $names[$p->tenant_id]]);
+    }
+
+    public function showReceipt(Tenant $tenant, string $kind, int $id)
+    {
+        return $this->context->run($tenant, fn () => Receipt::of($tenant, $kind, $id, voided: true));
+    }
+
+    /** Tells the owners that the money arrived. Free cycles need no receipt. */
+    private function receipt(Tenant $tenant, Payment|CreditTopup $row): void
+    {
+        if ($row->amount > 0) {
+            $owners = $tenant->users()->wherePivot('role', 'owner')->get();
+            DB::afterCommit(fn () => rescue(fn () => Notification::send($owners, new PaymentReceived($tenant->name, $row))));
+        }
     }
 
     /** Recording what a workspace asked for also answers its request. */

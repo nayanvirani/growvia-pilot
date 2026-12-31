@@ -6,12 +6,67 @@ use App\Billing\PlanLimits;
 use App\Models\Icp;
 use App\Models\Lead;
 use App\Models\Suppression;
+use App\Models\Task;
+use App\Support\Audit;
 use App\Support\SafeHttp;
 use App\Support\UserError;
+use App\Tenancy\TenantContext;
+use App\Workflows\WorkflowEngine;
 
 class Leads
 {
-    public function __construct(private PlanLimits $limits) {}
+    /** Days until the first reminder after a message. */
+    private const FOLLOW_UP = 7;
+
+    public function __construct(private PlanLimits $limits, private WorkflowEngine $workflows, private TenantContext $context) {}
+
+    /** Every change of status goes through here, so that the history, tasks and automations stay in step. */
+    public function move(Lead $lead, string $status): void
+    {
+        if ($lead->status === $status) {
+            return;
+        }
+        $lead->update(['status' => $status]);
+        $this->note($lead, 'status', $status);
+        $open = fn (array $types) => $lead->tasks()->where('status', 'open')->whereIn('type', $types);
+        if ($status === 'contacted') {
+            $open(['outreach'])->update(['status' => 'done']);
+            if ($open(['follow_up'])->doesntExist()) {
+                $this->followUp($lead, now($this->context->tenant()->timezone)->addDays(self::FOLLOW_UP)->toDateString());
+            }
+        } elseif (in_array($status, ['replied', 'won', 'lost', 'suppressed'], true)) {
+            $open($status === 'suppressed' ? ['outreach', 'follow_up'] : ['follow_up'])->delete(); // Nobody should be chased after an answer.
+        }
+        Audit::log($status === 'suppressed' ? 'lead.suppressed' : 'lead.status_changed', $lead->company, ['status' => $status]);
+        if ($status !== 'suppressed') {
+            $this->workflows->fire('lead.status_changed', ['lead_id' => $lead->id, 'company' => $lead->company, 'status' => $status, 'score' => $lead->fit_score], "lead:{$lead->id}:{$status}:".$lead->updated_at->getTimestamp());
+        }
+    }
+
+    public function note(Lead $lead, string $type, ?string $text = null): void
+    {
+        $lead->events()->create(['type' => $type, 'text' => $text, 'user_id' => Audit::userId()]);
+    }
+
+    /** One open reminder for each company. It is a normal task, so it shows up where people already look. */
+    public function followUp(Lead $lead, ?string $day): void
+    {
+        $open = ['type' => 'follow_up', 'status' => 'open'];
+        $day ? $lead->tasks()->updateOrCreate($open, ['title' => mb_substr("Follow up with {$lead->company}", 0, 250), 'link' => "/leads/{$lead->id}", 'due_on' => $day]) : $lead->tasks()->where($open)->delete();
+    }
+
+    /** A person ticked a task about a company. Sending the first message also moves the company on. */
+    public function taskDone(Task $task): void
+    {
+        $lead = $task->lead_id ? Lead::find($task->lead_id) : null;
+        if (! $lead || ! in_array($task->type, ['outreach', 'follow_up'], true)) {
+            return;
+        }
+        $this->note($lead, $task->type === 'outreach' ? 'message' : 'follow_up');
+        if ($task->type === 'outreach' && in_array($lead->status, ['new', 'qualified'], true)) {
+            $this->move($lead, 'contacted');
+        }
+    }
 
     /** Company website host when there is one, otherwise name plus country. */
     public static function key(string $company, ?string $website, ?string $country): string
@@ -131,6 +186,6 @@ class Leads
     public function suppress(Lead $lead, ?string $reason): void
     {
         Suppression::firstOrCreate(['dedupe_key' => $lead->dedupe_key], ['reason' => $reason]);
-        $lead->update(['status' => 'suppressed']);
+        $this->move($lead, 'suppressed');
     }
 }

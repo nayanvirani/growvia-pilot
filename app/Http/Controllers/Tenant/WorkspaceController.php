@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Tenant;
 
 use App\Billing\Billing;
 use App\Billing\PlanLimits;
+use App\Billing\Receipt;
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\CreditTopup;
@@ -23,7 +24,7 @@ use Illuminate\Validation\Rule;
 
 class WorkspaceController extends Controller
 {
-    private const EXPORTED = ['Store', 'Product', 'Order', 'OrderItem', 'BrandProfile', 'ResearchProject', 'Icp', 'Lead', 'LeadSource', 'Suppression', 'Campaign', 'CampaignMetric', 'Payment', 'ContentItem', 'Task', 'Workflow', 'Approval', 'Report', 'AgentRun', 'AiUsage', 'Contact', 'CreditTopup', 'Picture', 'SupportRequest'];
+    private const EXPORTED = ['Store', 'Product', 'Order', 'OrderItem', 'BrandProfile', 'ResearchProject', 'Icp', 'Lead', 'LeadSource', 'LeadEvent', 'Suppression', 'Campaign', 'CampaignMetric', 'Payment', 'ContentItem', 'Task', 'Workflow', 'Approval', 'Report', 'AgentRun', 'AiUsage', 'Contact', 'CreditTopup', 'Picture', 'SupportRequest'];
 
     public function __construct(private TenantContext $context) {}
 
@@ -46,7 +47,7 @@ class WorkspaceController extends Controller
     public function update(Request $request)
     {
         $data = $request->validate([
-            'name' => 'sometimes|required|string|max:120', 'timezone' => 'sometimes|required|timezone', 'weekly_report' => 'boolean', 'approval_reminder' => 'boolean', 'onboarded' => 'boolean',
+            'name' => 'sometimes|required|string|max:120', 'timezone' => 'sometimes|required|timezone', 'weekly_report' => 'boolean', 'approval_reminder' => 'boolean', 'billing_details' => 'nullable|string|max:1000', 'onboarded' => 'boolean',
             'profile' => 'sometimes|array:products,countries', 'profile.products' => 'nullable|string|max:1000', 'profile.countries' => 'array|max:50', 'profile.countries.*' => 'string|max:80',
         ]);
         $tenant = $this->context->tenant();
@@ -141,12 +142,17 @@ class WorkspaceController extends Controller
         }
 
         return [
-            'managed_by' => null, 'topups' => CreditTopup::whereNull('voided_at')->latest('paid_on')->latest('id')->get(['id', 'credits', 'amount', 'currency', 'method', 'reference', 'paid_on']),
+            'managed_by' => null, 'billing_details' => $this->context->tenant()->billing_details, 'topups' => CreditTopup::whereNull('voided_at')->latest('paid_on')->latest('id')->get(['id', 'credits', 'amount', 'currency', 'method', 'reference', 'paid_on']),
             'subscription' => Subscription::with('plan')->first(), 'usage' => $limits->summary(),
             'plans' => Plan::where('active', true)->orderBy('sort')->get(['id', 'name', 'price_inr', 'description', 'limits']),
             'payments' => Payment::with('plan:id,name')->whereNull('voided_at')->latest('cycle_start')->latest('id')->get(['id', 'plan_id', 'amount', 'currency', 'method', 'reference', 'paid_on', 'cycle_start', 'cycle_end']),
             'instructions' => config('growvia.billing.instructions'), 'support_email' => config('growvia.support_email'), 'grace_days' => (int) config('growvia.billing.grace_days'),
         ];
+    }
+
+    public function receipt(string $kind, int $id)
+    {
+        return Receipt::of($this->context->tenant(), $kind, $id);
     }
 
     public function activity()

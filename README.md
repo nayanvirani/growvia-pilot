@@ -202,6 +202,7 @@ DB_CONNECTION=pgsql DB_HOST=127.0.0.1 DB_PORT=5432 DB_DATABASE=growvia_pilot_tes
 Rules worth keeping:
 
 - Tenant models are limited to the current workspace. A query without one throws instead of returning everything.
+- Every status change of a lead goes through `Leads::move`, which keeps its history, tasks and automations in step.
 - Outside actions run only through `Approvals`, with the content fixed when approval is requested.
 - Before a listing is changed, the shop's own text is saved on the approval, so it can be undone (Shopify, WooCommerce, Etsy). An undo stops if the shop's text was changed since.
 - AI calls run only through `AiRouter`, which counts plan credits, tokens and cost.

@@ -21,6 +21,16 @@ class Lead extends Model
         return $this->belongsTo(Icp::class);
     }
 
+    public function events(): HasMany
+    {
+        return $this->hasMany(LeadEvent::class);
+    }
+
+    public function tasks(): HasMany
+    {
+        return $this->hasMany(Task::class);
+    }
+
     public function sources(): HasMany
     {
         return $this->hasMany(LeadSource::class);

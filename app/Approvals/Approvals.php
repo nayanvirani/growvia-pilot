@@ -339,7 +339,7 @@ class Approvals
             throw new UserError('This company is on the do-not-contact list.');
         }
         DB::transaction(function () use ($approval, $lead) {
-            Task::create(['type' => 'outreach', 'title' => mb_substr("Send your message to {$lead->company}", 0, 250), 'link' => "/leads/{$lead->id}", 'due_on' => now()->addDays(2), 'details' => ($lead->contact_channel ? "Contact: {$lead->contact_channel}\n\n" : '')."{$approval->payload['subject']}\n\n{$approval->payload['body']}"]);
+            Task::create(['type' => 'outreach', 'lead_id' => $lead->id, 'title' => mb_substr("Send your message to {$lead->company}", 0, 250), 'link' => "/leads/{$lead->id}", 'due_on' => now()->addDays(2), 'details' => ($lead->contact_channel ? "Contact: {$lead->contact_channel}\n\n" : '')."{$approval->payload['subject']}\n\n{$approval->payload['body']}"]);
             $approval->contentItem?->update(['status' => 'approved']);
         });
     }

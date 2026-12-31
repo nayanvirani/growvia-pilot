@@ -15,6 +15,7 @@ const guides = () => import('./Guides');
 const business = () => import('./Business');
 const requests = () => import('./Requests');
 
+const Receipt = page(customers, 'Receipt');
 const PAGES = [
     ['/', page(platform, 'Overview')], ['/plans', page(platform, 'Plans')], ['/settings', page(platform, 'General')], ['/settings/billing', page(platform, 'Billing')], ['/people', page(platform, 'Users')], ['/people/admins', page(platform, 'Admins')], ['/people/activity', page(platform, 'Activity')], ['/account', page(platform, 'Account')], ['/server', page(platform, 'Server')],
     ['/requests', page(requests, 'Requests')], ['/business', page(business, 'Business')], ['/settings/privacy', page(platform, 'Privacy')], ['/settings/backups', page(platform, 'Backups')], ['/business/health', page(business, 'Health')], ['/workspaces/:id/credits', page(customers, 'Credits')],
@@ -37,6 +38,7 @@ export default function App() {
     return (
         <MeContext value={q.data}>
             <Routes>
+                {!blocked && <Route path="/workspaces/:id/receipt/:kind/:entry" element={<Suspense fallback={null}><Receipt /></Suspense>} />}
                 <Route element={<Frame blocked={blocked} />}>
                     {PAGES.filter(([path]) => !blocked || path === '/account').map(([path, Page]) => <Route key={path} path={path} element={<Page />} />)}
                     <Route path="*" element={<Navigate to={blocked ? '/account' : '/'} replace />} />

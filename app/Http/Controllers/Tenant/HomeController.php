@@ -6,6 +6,7 @@ use App\Billing\Billing;
 use App\Billing\PlanLimits;
 use App\Channels\Channels;
 use App\Http\Controllers\Controller;
+use App\Leads\Leads;
 use App\Models\AgentRun;
 use App\Models\Alert;
 use App\Models\Approval;
@@ -77,12 +78,20 @@ class HomeController extends Controller
         return Task::where('status', $status)->when($status === 'open', fn ($q) => $q->orderByRaw('CASE WHEN due_on IS NULL THEN 1 ELSE 0 END')->orderBy('due_on'))->latest('id')->simplePaginate(50);
     }
 
-    public function saveTask(Request $request, ?Task $task = null)
+    public function saveTask(Request $request, Leads $leads, ?Task $task = null)
     {
         $new = ! $task?->exists;
         $data = $request->validate(['title' => ($new ? '' : 'sometimes|').'required|string|max:250', 'details' => 'nullable|string|max:5000', 'due_on' => 'nullable|date', 'status' => 'sometimes|in:open,done']);
 
-        return $new ? Task::create($data)->refresh() : tap($task)->update($data);
+        if ($new) {
+            return Task::create($data)->refresh();
+        }
+        $task->update($data);
+        if ($task->wasChanged('status') && $task->status === 'done') {
+            $leads->taskDone($task);
+        }
+
+        return $task;
     }
 
     public function analytics(Request $request, TenantContext $context)

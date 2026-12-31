@@ -3,14 +3,15 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { download, search, useGet, useSend } from '../lib/api';
 import { ask, toast } from '../lib/feedback';
 import { lines, useForm } from '../lib/form';
-import { day, many } from '../lib/format';
+import { day, many, when } from '../lib/format';
 import { Area, Bullets, Button, Card, Check, CopyButton, Field, Files, Grid, How, Line, Load, Mut, Note, Out, Page, Pager, Pill, Row, Rows, Select, Split, Table, Tabs, type Paged } from '../lib/ui';
 import { useMe } from './me';
 import { Score, Status, useGoal } from './shared';
 
 type Source = { id: number; type: string; source_url: string; collected_at: string; evidence: { title?: string; description?: string; excerpt?: string } | null };
-type Lead = { id: number; company: string; country: string | null; business_type: string | null; fit_score: number; status: string; sources: Source[] };
-type FullLead = Lead & { website: string | null; contact_channel: string | null; description: string | null; notes: string | null; icp_id: number | null; icp: { name: string } | null; score_reasons: { label: string; points: number; max: number }[] | null; message: { id: number; title: string; body: string; status: string; warnings: string[] | null } | null };
+type Lead = { id: number; company: string; country: string | null; business_type: string | null; fit_score: number; status: string; follow_up_on: string | null; sources: Source[] };
+type Event = { id: number; type: string; text: string | null; created_at: string; user: { name: string } | null };
+type FullLead = Lead & { website: string | null; contact_channel: string | null; description: string | null; notes: string | null; icp_id: number | null; icp: { name: string } | null; score_reasons: { label: string; points: number; max: number }[] | null; events: Event[]; message: { id: number; title: string; body: string; status: string; warnings: string[] | null } | null };
 type Icp = { id: number; name: string; product_category: string; company_size: string | null; use_case: string | null; keywords: string[] | null; countries: string[] | null; business_types: string[] | null; exclusions: string[] | null };
 
 const SOURCE: Record<string, string> = { manual: 'Added by hand', import: 'From a file', directory: 'OpenStreetMap', website: 'Its own website' };
@@ -18,6 +19,9 @@ const TABS: [string, string][] = [['Companies', '/leads'], ['Ideal customers', '
 const WHERE: [string, string][] = [['new', 'New'], ['qualified', 'Qualified, a good fit'], ['contacted', 'Contacted'], ['replied', 'Replied'], ['won', 'Won'], ['lost', 'Lost']];
 const useIcps = () => useGet<Icp[]>('/icps').data ?? [];
 const icpOptions = (list: Icp[]): [string | number, string][] => [['', 'None'], ...list.map((i): [number, string] => [i.id, i.name])];
+
+/** Today where the person is, as a plain date. */
+const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 
 export function Leads() {
     const { can } = useMe();
@@ -40,7 +44,7 @@ export function Leads() {
         <Page title="Lead Finder" lead="Shops and companies that could buy from you, each with its source and a score that explains itself."
             actions={<>{can('data.export') && <Button href={download('/leads/export')}>Export CSV</Button>}{can('content.write') && <><Button onClick={() => setImporting(!importing)}>Import a file</Button><Button kind="main" to="/leads/find">Find companies</Button></>}</>}
             agent={goal.can ? { text: 'The agent can search for companies that fit, read their websites and write a message for each. You approve and send them.', action: 'Find buyers for me', busy: goal.busy, onClick: () => goal.ask('Find shops that could stock my products and write a message for each') } : null}>
-            <How steps={['The agent describes your ideal customer. You can change it.', 'Find companies in the directory, import a file or add one by hand.', 'Open a good one, check why it fits and approve the message. You send it yourself.', 'Mark who replied, bought or said no. After three answers, similar companies get a better or lower score.']} />
+            <How steps={['The agent describes your ideal customer. You can change it.', 'Find companies in the directory, import a file or add one by hand.', 'Open a good one, check why it fits and approve the message. You send it yourself.', 'Tick the task once the message is sent. A reminder is set for one week later.', 'Mark who replied, bought or said no. After three answers, similar companies get a better or lower score.']} />
             <Tabs items={TABS} />
             {importing && <Import icps={icps} close={() => setImporting(false)} />}
             <Card>
@@ -50,6 +54,7 @@ export function Leads() {
                         <Select label="Status" value={f.status} onValue={(v) => set('status', v)} options={[['', 'All'], ...WHERE, ['suppressed', 'Do not contact']]} />
                         <Select label="Ideal customer" value={f.icp} onValue={(v) => set('icp', v)} options={[['', 'All'], ...icpOptions(icps).slice(1)]} />
                         <Select label="Fit" value={f.fit} onValue={(v) => set('fit', v)} options={[['', 'Any fit'], ['good', '80 or more'], ['fair', '50 or more']]} />
+                        <Select label="Follow-up" value={f.follow_up} onValue={(v) => set('follow_up', v)} options={[['', 'Any'], ['due', 'Due now'], ['planned', 'Planned']]} />
                     </Grid>
                 </form>
                 <Load q={q}>
@@ -61,8 +66,8 @@ export function Leads() {
                                     {picked.length > 0 && <Row><Button disabled={busy} onClick={() => void move('qualified')}>Good fit</Button><Button disabled={busy} onClick={() => void move('contacted')}>Contacted</Button><Button disabled={busy} onClick={() => void move('lost')}>Not for us</Button><Button kind="danger" disabled={busy} onClick={() => void move('suppressed')}>Do not contact</Button></Row>}
                                 </div>
                             )}
-                            <Table head={['Company', 'Country', 'Fit', 'Status', 'Source', '']} empty={Object.keys(f).length ? 'No company matches. Change the filters.' : 'No companies yet. Press “Find companies”, or let the agent do it.'}
-                                rows={page.data.map((l) => [edit ? <label className="flex items-center gap-2.5"><input type="checkbox" aria-label={`Choose ${l.company}`} checked={picked.includes(l.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, l.id] : picked.filter((id) => id !== l.id))} className="accent-blue size-5 flex-none" />{l.company}</label> : l.company, l.country ?? '', <Score n={l.fit_score} />, <Status of={l.status} />, SOURCE[l.sources[0]?.type] ?? '', <Button to={`/leads/${l.id}`} label={`Open ${l.company}`}>Open</Button>])} />
+                            <Table head={['Company', 'Country', 'Fit', 'Status', 'Follow up', 'Source', '']} empty={Object.keys(f).length ? 'No company matches. Change the filters.' : 'No companies yet. Press “Find companies”, or let the agent do it.'}
+                                rows={page.data.map((l) => [edit ? <label className="flex items-center gap-2.5"><input type="checkbox" aria-label={`Choose ${l.company}`} checked={picked.includes(l.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, l.id] : picked.filter((id) => id !== l.id))} className="accent-blue size-5 flex-none" />{l.company}</label> : l.company, l.country ?? '', <Score n={l.fit_score} />, <Status of={l.status} />, l.follow_up_on ? <span className="whitespace-nowrap">{l.follow_up_on.slice(0, 10) <= today() ? <Pill tone="wait">Now</Pill> : day(l.follow_up_on.slice(0, 10))}</span> : '', SOURCE[l.sources[0]?.type] ?? '', <Button to={`/leads/${l.id}`} label={`Open ${l.company}`}>Open</Button>])} />
                             <Pager page={page} go={(n) => { setPicked([]); setParams({ ...f, page: String(n) }); }} />
                         </>
                     )}
@@ -127,7 +132,10 @@ function LeadPage({ l }: { l: FullLead }) {
                         <Rows>{l.sources.map((s) => <Line key={s.id} title={<Out to={s.source_url}>{SOURCE[s.type] ?? 'Source'}</Out>} text={<>{s.evidence?.description || s.evidence?.title}{(s.evidence?.description || s.evidence?.title) && <br />}Collected {day(s.collected_at)}</>} />)}</Rows>
                         {edit && l.website && <Button busy={now === `${path}/check`} onClick={() => send({ path: `${path}/check`, say: 'Website read' })}>Read its website again</Button>}
                     </Card>
-                    {edit && <Card title="Status"><Select label="Where are you with this company?" value={l.status} onValue={(status) => send({ method: 'PATCH', path, body: { status }, say: 'Saved' })} options={WHERE} /></Card>}
+                    {edit && <Card title="Next step">
+                        <Select label="Where are you with this company?" value={l.status} onValue={(status) => send({ method: 'PATCH', path, body: { status }, say: 'Saved' })} options={WHERE} />
+                        <FollowUp key={l.follow_up_on ?? ''} l={l} />
+                    </Card>}
                 </>
             }>
                 <Card title="Message" action={l.message && <Status of={l.message.status} />}>
@@ -149,14 +157,46 @@ function LeadPage({ l }: { l: FullLead }) {
                     {edit && (
                         <form className="border-line flex flex-col gap-3.5 border-t pt-4" onSubmit={(e) => { e.preventDefault(); write(); }}>
                             <Area label="What do you offer them? (optional)" rows={2} value={offer} onValue={setOffer} placeholder="For example: two free samples and 30% trade discount" />
-                            <Button submit kind={l.message ? 'plain' : 'main'} busy={busy && now === `${path}/message`}>{l.message ? 'Write a new message' : 'Write a message'}</Button>
+                            <Row><Button submit kind={l.message ? 'plain' : 'main'} busy={busy && now === `${path}/message`}>{l.message ? 'Write a new message' : 'Write a message'}</Button>{l.message?.status === 'approved' && l.status === 'contacted' && <Button kind="main" busy={busy && now === `${path}/message`} onClick={() => send({ path: `${path}/message`, body: { offer: offer || null, follow_up: true }, say: 'Reminder written' })}>Write a short reminder</Button>}</Row>
                         </form>
                     )}
                 </Card>
+                <History l={l} edit={can('content.write')} />
                 {l.description && <Card title="About"><p>{l.description}</p></Card>}
                 {can('content.write') && <Card title="Your notes"><Area label="Only your team sees this" value={notes} onValue={setNotes} /><Button disabled={!edit} onClick={() => send({ method: 'PATCH', path, body: { notes }, say: 'Saved' })}>Save note</Button></Card>}
             </Split>
         </Page>
+    );
+}
+
+function FollowUp({ l }: { l: FullLead }) {
+    const { send, busy } = useSend();
+    const [date, setDate] = useState(l.follow_up_on ?? '');
+    const save = (due_on: string | null) => send({ method: 'PUT', path: `/leads/${l.id}/follow-up`, body: { due_on }, say: due_on ? `The reminder is under Tasks on ${day(due_on)}` : 'Reminder removed' });
+    return (
+        <form className="flex flex-col gap-3.5" onSubmit={(e) => { e.preventDefault(); if (date) save(date); }}>
+            {l.follow_up_on && l.follow_up_on <= today() && <Note tone="wait">Time to follow up with {l.company}.</Note>}
+            <Field label="Remind me to follow up on" type="date" min={today()} value={date} onValue={setDate} hint={l.follow_up_on ? undefined : 'When a message is sent, this is set to one week later.'} />
+            <Row>{date && date !== l.follow_up_on && <Button submit busy={busy}>Set the reminder</Button>}{l.follow_up_on && <Button busy={busy} onClick={() => save(null)}>Remove the reminder</Button>}</Row>
+        </form>
+    );
+}
+
+const WHAT: Record<string, string> = { status: 'Status', message: 'Message sent', follow_up: 'Followed up', call: 'Call', note: 'Note' };
+function History({ l, edit }: { l: FullLead; edit: boolean }) {
+    const { send, busy, errors } = useSend();
+    const f = useForm({ type: 'call', text: '' }, errors);
+    return (
+        <Card title="History">
+            {edit && (
+                <form className="flex flex-col gap-3.5" onSubmit={f.submit((v) => send({ path: `/leads/${l.id}/events`, body: v, say: 'Added', then: () => f.set('text', '') }))}>
+                    <Grid min={200}><Select label="What happened?" {...f.at('type')} options={[['call', 'We talked'], ['note', 'Something to remember']]} /></Grid>
+                    <Area label="In a few words" rows={2} {...f.at('text')} placeholder="They want samples in March" required />
+                    <Button submit busy={busy}>Add to the history</Button>
+                </form>
+            )}
+            {l.events.length ? <Rows>{l.events.map((e) => <Line key={e.id} title={e.type === 'status' ? `Marked as ${(WHERE.find(([k]) => k === e.text)?.[1] ?? 'do not contact').toLowerCase()}` : WHAT[e.type]} text={<>{e.type !== 'status' && e.text && <span className="text-ink block break-words whitespace-pre-wrap">{e.text}</span>}{when(e.created_at)}{e.user && `, ${e.user.name}`}</>} />)}</Rows> : <Mut>Nothing yet. Status changes and messages you send are added by themselves.</Mut>}
+        </Card>
     );
 }
 

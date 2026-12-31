@@ -165,6 +165,7 @@ function BillingForm({ values, plans }: { values: Values; plans: PlanRow[] }) {
                     </Card>
                 </Grid>
                 <Card title="How to pay"><Area label="Shown to every workspace on its plan page" rows={5} {...g.at('billing.instructions')} placeholder={'UPI: your UPI ID\nBank: account number, IFSC\nSend the reference to your support e-mail'} hint="You collect the money yourself and then record it under Workspaces." /></Card>
+                <Card title="Your details on receipts"><Area label="Business name, address and tax number" rows={4} {...g.at('billing.receipt_from')} hint="Customers can print a receipt for every payment you record. Left empty, it shows only the name of the platform." /></Card>
                 <Button submit kind="main" busy={g.busy}>Save</Button>
             </form>
         </Page>

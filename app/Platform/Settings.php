@@ -44,6 +44,7 @@ class Settings
                 'growvia.billing.reminder_days' => ['type' => 'int', 'label' => 'Reminder days', 'max' => 60],
                 'growvia.billing.grace_days' => ['type' => 'int', 'label' => 'Grace days', 'max' => 90],
                 'growvia.billing.instructions' => ['type' => 'long', 'label' => 'How to pay'],
+                'growvia.billing.receipt_from' => ['type' => 'long', 'label' => 'Your details on receipts'],
             ],
             'mail' => [
                 'mail.from.name' => ['type' => 'text', 'label' => 'From name', 'required' => true],

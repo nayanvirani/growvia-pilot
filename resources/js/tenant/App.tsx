@@ -22,9 +22,11 @@ const automations = () => import('./Automations');
 const connect = () => import('./Connect');
 const settings = () => import('./Settings');
 const clients = () => import('./Clients');
+const receipt = () => import('./Receipt');
 const customers = () => import('./Customers');
 
 const FULL = [
+    ['/settings/plan/receipt/:kind/:id', page(receipt, 'Receipt')],
     ['/start', page(start, 'Shop')], ['/start/building/:id', page(start, 'Building')], ['/start/result/:id', page(start, 'Result')], ['/start/accounts', page(start, 'Accounts')], ['/start/team', page(start, 'Team')],
 ] as const;
 const FRAMED = [

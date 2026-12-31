@@ -5,7 +5,7 @@ import { lines, useForm } from '../lib/form';
 import { ChangePassword, TwoStep } from '../lib/front';
 import { day, money, number, sentence, when } from '../lib/format';
 import { method } from '../lib/payments';
-import { Bar, Button, Card, Check, Field, Grid, Line, Load, Mut, Note, Page, Pager, Pill, Row, Rows, Select, Split, Steps, Table, Tabs, type Paged } from '../lib/ui';
+import { Area, Bar, Button, Card, Check, Field, Grid, Line, Load, Mut, Note, Page, Pager, Pill, Row, Rows, Select, Split, Steps, Table, Tabs, type Paged } from '../lib/ui';
 import { useMe } from './me';
 import { Status } from './shared';
 import { InviteForm } from './Start';
@@ -112,7 +112,7 @@ export function Team() {
 }
 
 type Limits = Record<string, number>;
-type Billing = {
+type Billing = { billing_details: string | null;
     managed_by: string | null; topups: { id: number; credits: number; amount: string; currency: string; method: string; reference: string | null; paid_on: string }[];
     subscription: { status: string; period_end: string; plan: { id: number; name: string } }; usage: Usage; plans: { id: number; name: string; price_inr: number | null; description: string | null; limits: Limits }[];
     payments: { id: number; amount: string; currency: string; method: string; reference: string | null; paid_on: string; cycle_start: string; cycle_end: string; plan: { name: string } }[]; instructions: string | null; support_email: string | null; grace_days: number;
@@ -148,13 +148,29 @@ export function Plan() {
                                 </Card>
                             </Split>
                             <Card title="Plans" action={can('workspace.manage') && <Button to="/help/ask?kind=plan">Ask for another plan</Button>}><Table head={['Plan', 'Per month', 'Stores', 'AI credits', 'Leads', 'Automations', 'Team', 'Clients']} rows={d.plans.map((p) => [<>{p.name} {p.id === s.plan.id && <Pill tone="ok">Yours</Pill>}</>, p.price_inr === null ? 'On request' : money(p.price_inr), ...['stores', 'ai_credits', 'leads', 'workflows', 'members', 'workspaces'].map((k) => number(p.limits[k]))])} /></Card>
-                            {d.topups.length > 0 && <Card title="Extra AI credits"><Table head={['Added on', 'Credits', 'Method', 'Amount']} rows={d.topups.map((t) => [day(t.paid_on.slice(0, 10)), number(t.credits), [method(t.method), t.reference].filter(Boolean).join(', '), Number(t.amount) ? money(t.amount, t.currency) : 'Free'])} /></Card>}
-                            <Card title="Payments"><Table head={['Paid on', 'Plan and cycle', 'Method', 'Amount']} empty="No payments recorded yet." rows={d.payments.map((p) => [day(p.paid_on.slice(0, 10)), `${p.plan.name}, ${day(p.cycle_start.slice(0, 10))} to ${day(p.cycle_end.slice(0, 10))}`, [method(p.method), p.reference].filter(Boolean).join(', '), Number(p.amount) ? money(p.amount, p.currency) : 'Free'])} /></Card>
+                            {d.topups.length > 0 && <Card title="Extra AI credits"><Table head={['Added on', 'Credits', 'Method', 'Amount', '']} rows={d.topups.map((t) => [day(t.paid_on.slice(0, 10)), number(t.credits), [method(t.method), t.reference].filter(Boolean).join(', '), Number(t.amount) ? money(t.amount, t.currency) : 'Free', Number(t.amount) ? <Button to={`/settings/plan/receipt/credits/${t.id}`} label={`Receipt for ${t.credits} credits`}>Receipt</Button> : ''])} /></Card>}
+                            <Card title="Payments"><Table head={['Paid on', 'Plan and cycle', 'Method', 'Amount', '']} empty="No payments recorded yet." rows={d.payments.map((p) => [day(p.paid_on.slice(0, 10)), `${p.plan.name}, ${day(p.cycle_start.slice(0, 10))} to ${day(p.cycle_end.slice(0, 10))}`, [method(p.method), p.reference].filter(Boolean).join(', '), Number(p.amount) ? money(p.amount, p.currency) : 'Free', Number(p.amount) ? <Button to={`/settings/plan/receipt/payment/${p.id}`} label={`Receipt for ${day(p.paid_on.slice(0, 10))}`}>Receipt</Button> : ''])} /></Card>
+                            <ReceiptDetails key={d.billing_details ?? ''} text={d.billing_details} />
                         </>
                     );
                 }}
             </Load>
         </SettingsFrame>
+    );
+}
+
+function ReceiptDetails({ text }: { text: string | null }) {
+    const { can } = useMe();
+    const { send, busy, errors } = useSend();
+    const f = useForm({ billing_details: text ?? '' }, errors);
+    if (!can('workspace.manage')) return null;
+    return (
+        <Card title="Your details on receipts">
+            <form className="flex flex-col gap-3.5" onSubmit={f.submit((v) => send({ method: 'PATCH', path: '/workspace', body: { billing_details: v.billing_details || null }, say: 'Saved' }))}>
+                <Area label="Company name, address and tax number" rows={4} {...f.at('billing_details')} hint="Shown on all your receipts, also earlier ones. Leave it empty to show the workspace name." />
+                <Button submit busy={busy}>Save</Button>
+            </form>
+        </Card>
     );
 }
 

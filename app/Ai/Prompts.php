@@ -158,6 +158,18 @@ class Prompts
             personal: true, quality: true);
     }
 
+    /** For a company that did not answer. */
+    public function reminder(Lead $lead, string $wish, ContentItem $earlier): AiRequest
+    {
+        $name = $this->context->tenant()->name;
+
+        return $this->make('outreach', 'Write a short, friendly reminder from our business to this company, which has not answered our earlier message. Under 70 words, in the language of the earlier message. Refer to that message, promise nothing that is not in it or in the wish, put no pressure on them, and include a simple way to say no.',
+            ['our_business' => $name, 'wish' => $wish, 'company' => $lead->only(['company', 'country', 'business_type']), 'earlier_message' => $earlier->only(['title', 'body'])],
+            ['subject' => 'string', 'body' => 'string'],
+            fn () => ['subject' => "Re: {$earlier->title}", 'body' => "Hello {$lead->company} team,\n\nI wrote to you a little while ago and wanted to ask if my message reached you.".($wish !== '' ? " {$wish}" : '')."\n\nIf it is not relevant, reply \"no\" and we will not contact you again.\n\nRegards,\n{$name}"],
+            personal: true, quality: true);
+    }
+
     public function campaigns(array $products, array $markets, int $count): AiRequest
     {
         return $this->make('campaigns', "Plan {$count} small marketing campaign(s) for this shop. channel is one of Facebook, Pinterest, E-mail. objective is one measurable goal in one sentence. steps are 3 to 5 short actions.",

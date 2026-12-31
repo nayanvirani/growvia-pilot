@@ -18,7 +18,7 @@ return [
     'low_stock_threshold' => 5,
     'webhook_base_url' => null,
 
-    'billing' => ['trial_days' => 14, 'trial_plan' => 'growth', 'grace_days' => 7, 'reminder_days' => 7, 'instructions' => null],
+    'billing' => ['trial_days' => 14, 'trial_plan' => 'growth', 'grace_days' => 7, 'reminder_days' => 7, 'instructions' => null, 'receipt_from' => null],
 
     'ai' => [
         // When every provider is resting: "wait" or "template".

@@ -6,10 +6,16 @@ import { useForm } from '../lib/form';
 import { day, money, number } from '../lib/format';
 import { Bar, Button, Card, Field, Grid, Load, Mut, Note, Page, Pager, Pill, Row, Select, Split, Steps, Table, type Paged } from '../lib/ui';
 import { method, METHODS } from '../lib/payments';
+import { ReceiptPage } from '../lib/Receipt';
 import { RequestCard, type Asked } from './Requests';
 import { STATUS } from './shared';
 
 const Status = ({ of }: { of: string }) => <Pill tone={STATUS[of]?.[1]}>{STATUS[of]?.[0] ?? of}</Pill>;
+
+export function Receipt() {
+    const { id, kind, entry } = useParams();
+    return <ReceiptPage path={`/workspaces/${id}/receipts/${kind}/${entry}`} back={`/workspaces/${id}`} />;
+}
 
 type WorkspaceRow = { id: number; name: string; timezone: string; users_count: number; plan: string; agency: string | null; status: string; period_end: string };
 export function Workspaces() {
@@ -87,11 +93,11 @@ export function Workspace() {
                             {d.requests.map((r) => <RequestCard key={r.id} r={r} />)}
                             <Card title="Payments and cycles">
                                 <Table head={['Cycle', 'Plan', 'Amount', 'Paid', '']} empty="No payments yet. Collect the money, then press “Record a payment”." rows={d.payments.map((p) => [
-                                    <span className={p.voided_at ? 'line-through opacity-70' : ''}>{day(d10(p.cycle_start))} to {day(d10(p.cycle_end))}</span>, p.plan.name, Number(p.amount) ? money(p.amount, p.currency) : 'Free', <>{day(d10(p.paid_on))}, {method(p.method)}{p.reference && <span className="text-mut block text-sm">{p.reference}</span>}</>,
+                                    <span className={p.voided_at ? 'line-through opacity-70' : ''}>{day(d10(p.cycle_start))} to {day(d10(p.cycle_end))}</span>, p.plan.name, Number(p.amount) ? money(p.amount, p.currency) : 'Free', <>{day(d10(p.paid_on))}, {method(p.method)}{p.reference && <span className="text-mut block text-sm">{p.reference}</span>}{Number(p.amount) > 0 && <Link className="link block text-sm" to={`${path}/receipt/payment/${p.id}`} aria-label={`Receipt for ${day(d10(p.paid_on))}`}>Receipt</Link>}</>,
                                     p.voided_at ? <span className="text-mut text-sm">Voided: {p.void_reason}</span> : <Row><Button to={`${path}/payment?edit=${p.id}`} label="Edit payment">Edit</Button><Button kind="danger" onClick={() => void remove(p)}>Void</Button></Row>,
                                 ])} />
                             </Card>
-                            {d.topups.length > 0 && <Card title="Extra AI credits"><Table head={['Paid on', 'Credits', 'Amount', '']} rows={d.topups.map((t) => [<span className={t.voided_at ? 'line-through opacity-70' : ''}>{day(d10(t.paid_on))}</span>, number(t.credits), <>{Number(t.amount) ? money(t.amount, t.currency) : 'Free'}, {method(t.method)}{t.reference && <span className="text-mut block text-sm">{t.reference}</span>}</>, t.voided_at ? <span className="text-mut text-sm">Voided: {t.void_reason}</span> : <Button kind="danger" onClick={() => void removeTopup(t)} label={`Void ${t.credits} credits`}>Void</Button>])} /></Card>}
+                            {d.topups.length > 0 && <Card title="Extra AI credits"><Table head={['Paid on', 'Credits', 'Amount', '']} rows={d.topups.map((t) => [<span className={t.voided_at ? 'line-through opacity-70' : ''}>{day(d10(t.paid_on))}</span>, number(t.credits), <>{Number(t.amount) ? money(t.amount, t.currency) : 'Free'}, {method(t.method)}{t.reference && <span className="text-mut block text-sm">{t.reference}</span>}</>, t.voided_at ? <span className="text-mut text-sm">Voided: {t.void_reason}</span> : <Row>{Number(t.amount) > 0 && <Button to={`${path}/receipt/credits/${t.id}`} label={`Receipt for ${t.credits} credits`}>Receipt</Button>}<Button kind="danger" onClick={() => void removeTopup(t)} label={`Void ${t.credits} credits`}>Void</Button></Row>])} /></Card>}
                         </Split>
                     </Page>
                 );
