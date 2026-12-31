@@ -1,0 +1,181 @@
+import { useState } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { download, search, useGet, useSend } from '../lib/api';
+import { ask } from '../lib/feedback';
+import { useForm } from '../lib/form';
+import { day, money, number } from '../lib/format';
+import { Bar, Button, Card, Field, Grid, Load, Mut, Note, Page, Pager, Pill, Row, Select, Split, Steps, Table, type Paged } from '../lib/ui';
+import { method, METHODS, STATUS } from './shared';
+
+const Status = ({ of }: { of: string }) => <Pill tone={STATUS[of]?.[1]}>{STATUS[of]?.[0] ?? of}</Pill>;
+
+type WorkspaceRow = { id: number; name: string; timezone: string; users_count: number; plan: string; status: string; period_end: string };
+export function Workspaces() {
+    const [params, setParams] = useSearchParams();
+    const f = Object.fromEntries(params) as Record<string, string>;
+    const [words, setWords] = useState(f.search ?? '');
+    const q = useGet<Paged<WorkspaceRow>>(`/workspaces${search(f)}`);
+    const set = (key: string, v: string) => setParams(Object.fromEntries(Object.entries({ ...f, page: '', [key]: v }).filter(([, x]) => x)), { replace: true });
+    return (
+        <Page title="Workspaces" lead="Every customer. Open one to record a payment or change its cycle.">
+            <Card>
+                <form onSubmit={(e) => { e.preventDefault(); set('search', words); }}>
+                    <Grid min={240}>
+                        <Field label="Search" value={words} onValue={setWords} placeholder="Workspace or member e-mail, then Enter" />
+                        <Select label="Status" value={f.status} onValue={(v) => set('status', v)} options={[['', 'All'], ...Object.entries(STATUS).map(([k, [t]]): [string, string] => [k, t])]} />
+                    </Grid>
+                </form>
+                <Load q={q}>
+                    {(d) => (
+                        <>
+                            <Table head={['Workspace', 'Plan', 'Status', 'Cycle ends', 'People', '']} empty="No workspace found." rows={d.data.map((w) => [w.name, w.plan, <Status of={w.status} />, day(w.period_end, w.timezone), number(w.users_count), <Button to={`/workspaces/${w.id}`} label={`Open ${w.name}`}>Open</Button>])} />
+                            <Pager page={d} go={(n) => setParams({ ...f, page: String(n) })} />
+                        </>
+                    )}
+                </Load>
+            </Card>
+        </Page>
+    );
+}
+
+type Payment = { id: number; tenant_id: number; workspace?: string; plan_id: number; plan: { name: string }; amount: string; currency: string; method: string; reference: string | null; paid_on: string; cycle_start: string; cycle_end: string; note: string | null; voided_at: string | null; void_reason: string | null; recorder: { name: string } | null };
+type Full = {
+    workspace: { id: number; name: string; status: string; timezone: string; shop_url: string | null; created_at: string }; owners: { name: string; email: string }[]; subscription: { status: string; period_end: string; trial_ends_at: string | null; trial_plan_id: number | null; plan: { id: number; name: string } };
+    usage: { key: string; label: string; used: number; limit: number }[]; payments: Payment[]; plans: { id: number; name: string; price_inr: number | null; active: boolean }[]; today: string;
+};
+
+const d10 = (v: string) => v.slice(0, 10);
+
+export function Workspace() {
+    const { id } = useParams();
+    const q = useGet<Full>(`/workspaces/${id}`);
+    const { send, busy } = useSend();
+    const [trial, setTrial] = useState(false);
+    const path = `/workspaces/${id}`;
+    const remove = async (p: Payment) => { const reason = await ask({ title: 'Void this payment?', text: 'The entry stays visible as voided, and its cycle no longer counts.', input: 'Reason', action: 'Void payment', danger: true }); if (reason) send({ path: `${path}/payments/${p.id}/void`, body: { reason }, say: 'Payment voided' }); };
+    return (
+        <Load q={q}>
+            {(d) => {
+                const w = d.workspace;
+                const s = d.subscription;
+                const off = w.status === 'suspended';
+                const suspend = async () => { if (off || (await ask({ title: `Suspend ${w.name}?`, text: 'Nobody can open it, and its background work stops. Nothing is deleted.', action: 'Suspend', danger: true })) !== null) send({ path: `${path}/status`, body: { status: off ? 'active' : 'suspended' }, say: off ? 'Active again' : 'Suspended' }); };
+                return (
+                    <Page title={w.name} back={['Workspaces', '/workspaces']} lead={<>Owner: {d.owners.map((o) => `${o.name}, ${o.email}`).join('; ')}{w.shop_url && <>. Shop: {w.shop_url}</>}</>} actions={<><Button kind={off ? 'plain' : 'danger'} disabled={busy} onClick={() => void suspend()}>{off ? 'Make active again' : 'Suspend'}</Button><Button kind="main" to={`${path}/payment`}>Record a payment</Button></>}>
+                        {off && <Note tone="bad">This workspace is suspended. Nobody can open it.</Note>}
+                        <Split side={
+                            <>
+                                <Card title={`${s.plan.name} plan`} action={<Status of={s.status} />}>
+                                    <p className="text-[17px]">{s.status === 'trialing' ? 'Trial until' : s.status === 'active' ? 'Active until' : 'Ended on'} <b>{day(s.period_end, w.timezone)}</b></p>
+                                    {d.usage.map((u) => <Bar key={u.key} label={u.label} value={u.used} max={u.limit} />)}
+                                    <Button onClick={() => setTrial(!trial)}>Change trial</Button>
+                                    {trial && <Trial d={d} close={() => setTrial(false)} />}
+                                </Card>
+                                <Card title="What happens next"><p>The owner gets a reminder before the end. If no payment is recorded, everything keeps working for the days you set under Settings. After that the workspace is read-only until you record one.</p></Card>
+                            </>
+                        }>
+                            <Card title="Payments and cycles">
+                                <Table head={['Cycle', 'Plan', 'Amount', 'Paid', '']} empty="No payments yet. Collect the money, then press “Record a payment”." rows={d.payments.map((p) => [
+                                    <span className={p.voided_at ? 'line-through opacity-70' : ''}>{day(d10(p.cycle_start))} to {day(d10(p.cycle_end))}</span>, p.plan.name, Number(p.amount) ? money(p.amount, p.currency) : 'Free', <>{day(d10(p.paid_on))}, {method(p.method)}{p.reference && <span className="text-mut block text-sm">{p.reference}</span>}</>,
+                                    p.voided_at ? <span className="text-mut text-sm">Voided: {p.void_reason}</span> : <Row><Button to={`${path}/payment?edit=${p.id}`} label="Edit payment">Edit</Button><Button kind="danger" onClick={() => void remove(p)}>Void</Button></Row>,
+                                ])} />
+                            </Card>
+                        </Split>
+                    </Page>
+                );
+            }}
+        </Load>
+    );
+}
+
+function Trial({ d, close }: { d: Full; close: () => void }) {
+    const { send, busy, errors } = useSend();
+    const f = useForm({ ends_on: d.subscription.trial_ends_at ? new Date(d.subscription.trial_ends_at).toLocaleDateString('en-CA', { timeZone: d.workspace.timezone }) : d.today, plan_id: String(d.subscription.trial_plan_id ?? d.subscription.plan.id) }, errors);
+    return (
+        <form className="flex flex-col gap-3.5" onSubmit={f.submit((v) => send({ method: 'PUT', path: `/workspaces/${d.workspace.id}/trial`, body: { ends_on: v.ends_on, plan_id: Number(v.plan_id) }, say: 'Trial changed', then: close }))}>
+            <Field label="Last day of the trial" type="date" {...f.at('ends_on')} required />
+            <Select label="Plan during the trial" {...f.at('plan_id')} options={d.plans.map((p) => [p.id, p.name])} />
+            <Button submit busy={busy}>Save trial</Button>
+        </form>
+    );
+}
+
+/* ---------- recording a payment ---------- */
+const utc = (v: string) => new Date(`${v}T00:00:00Z`);
+const iso = (d: Date) => d.toISOString().slice(0, 10);
+const plusDays = (v: string, n: number) => { const d = utc(v); d.setUTCDate(d.getUTCDate() + n); return iso(d); };
+/** The last day of a cycle: 31 January plus one month ends on 27 or 28 February, never in March. */
+function lastDay(start: string, months: number): string {
+    const d = utc(start);
+    const date = d.getUTCDate();
+    d.setUTCDate(1);
+    d.setUTCMonth(d.getUTCMonth() + months);
+    d.setUTCDate(Math.min(date, new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate()));
+    return plusDays(iso(d), -1);
+}
+
+export function Pay() {
+    const { id } = useParams();
+    const [params] = useSearchParams();
+    const q = useGet<Full>(`/workspaces/${id}`);
+    return <Load q={q}>{(d) => <PayForm key={params.get('edit') ?? 'new'} d={d} old={d.payments.find((p) => p.id === Number(params.get('edit')))} />}</Load>;
+}
+
+function PayForm({ d, old }: { d: Full; old?: Payment }) {
+    const go = useNavigate();
+    const { send, busy, errors } = useSend();
+    const latest = d.payments.filter((p) => !p.voided_at).map((p) => d10(p.cycle_end)).sort().at(-1);
+    const next = latest && latest >= d.today ? plusDays(latest, 1) : d.today;
+    const price = (plan: string) => d.plans.find((p) => String(p.id) === plan)?.price_inr ?? null;
+    const plan = String(old?.plan_id ?? d.subscription.plan.id);
+    const f = useForm({ plan_id: plan, months: old ? '0' : '1', cycle_start: old ? d10(old.cycle_start) : next, cycle_end: old ? d10(old.cycle_end) : lastDay(next, 1), method: old?.method ?? 'upi', amount: String(old ? Number(old.amount) : (price(plan) ?? '')), currency: old?.currency ?? 'INR', paid_on: old ? d10(old.paid_on) : d.today, reference: old?.reference ?? '', note: old?.note ?? '' }, errors);
+    const v = f.values;
+    /** Plan, length and start fill in the end and the amount. Both can still be changed. */
+    const change = (patch: Partial<typeof v>) => f.setValues((old) => {
+        const n = { ...old, ...patch };
+        const months = Number(n.months);
+        if (months && n.cycle_start) {
+            n.cycle_end = lastDay(n.cycle_start, months);
+            const p = price(n.plan_id);
+            if (p !== null && ('plan_id' in patch || 'months' in patch)) n.amount = String(p * months);
+        }
+        return n;
+    });
+    const back = `/workspaces/${d.workspace.id}`;
+    const free = v.method === 'complimentary';
+    const problem = v.cycle_end && v.cycle_start && v.cycle_end < v.cycle_start;
+    return (
+        <Page title={old ? 'Correct a payment' : 'Record a payment'} lead={`For ${d.workspace.name}. ${old ? 'The cycle is worked out again when you save.' : 'Collect the money first, then enter it here.'}`} back={[d.workspace.name, back]}>
+            <form onSubmit={f.submit((x) => send({ method: old ? 'PUT' : 'POST', path: `/workspaces/${d.workspace.id}/payments${old ? `/${old.id}` : ''}`, body: { plan_id: Number(x.plan_id), method: x.method, amount: free ? 0 : Number(x.amount), currency: x.currency.toUpperCase(), reference: x.reference || null, paid_on: x.paid_on, cycle_start: x.cycle_start, cycle_end: x.cycle_end, note: x.note || null }, say: old ? 'Payment corrected' : 'Payment recorded', then: () => go(back) }))}>
+                <Steps steps={[
+                    { title: 'What did they pay for?', state: 'now', body: <Grid min={240}><Select label="Plan" value={v.plan_id} onValue={(x) => change({ plan_id: x })} error={errors.plan_id} options={d.plans.map((p) => [p.id, `${p.name}${p.price_inr === null ? '' : `, ${money(p.price_inr)} a month`}`])} /><Select label="Cycle length" value={v.months} onValue={(x) => change({ months: x })} options={[['1', '1 month'], ['3', '3 months'], ['6', '6 months'], ['12', '1 year'], ['0', 'Custom dates']]} /></Grid> },
+                    { title: 'Which dates does it cover?', state: 'now', body: <><Grid min={240}><Field label="Starts" type="date" value={v.cycle_start} onValue={(x) => change({ cycle_start: x })} error={errors.cycle_start} required /><Field label="Last day" type="date" value={v.cycle_end} onValue={(x) => f.setValues((o) => ({ ...o, cycle_end: x, months: '0' }))} error={problem ? 'The last day is before the start.' : errors.cycle_end} required /></Grid>{!old && <Mut>{latest && latest >= d.today ? 'Filled in for you: it continues right after the current cycle.' : 'Filled in for you: it starts today.'} Change it if you agreed on something else.</Mut>}</> },
+                    { title: 'How was it paid?', state: 'now', body: <><Grid min={200}><Select label="Method" {...f.at('method')} options={METHODS} />{!free && <><Field label="Amount" type="number" min={0} step="0.01" {...f.at('amount')} required /><Field label="Currency" {...f.at('currency')} required /></>}<Field label={free ? 'Given on' : 'Paid on'} type="date" {...f.at('paid_on')} required />{!free && <Field label="Reference" {...f.at('reference')} hint="Transaction or cheque number" />}</Grid><Field label="Private note (optional)" {...f.at('note')} hint="Only super admins see this" /></> },
+                    { title: 'Check and save', state: 'now', body: <>{!problem && v.cycle_start && v.cycle_end && <Note>{d.workspace.name} is on <b>{d.plans.find((p) => String(p.id) === v.plan_id)?.name}</b> from {day(v.cycle_start)} until <b>{day(v.cycle_end)}</b>. {v.cycle_start > d.today && 'The new cycle starts by itself on that day.'}</Note>}<Row><Button to={back}>Cancel</Button><Button submit kind="main" busy={busy} disabled={!!problem}>{old ? 'Save correction' : 'Record payment'}</Button></Row></> },
+                ]} />
+            </form>
+        </Page>
+    );
+}
+
+export function Payments() {
+    const [params, setParams] = useSearchParams();
+    const f = Object.fromEntries(params) as Record<string, string>;
+    const q = useGet<Paged<Payment>>(`/payments${search(f)}`);
+    const set = (key: string, v: string) => setParams(Object.fromEntries(Object.entries({ ...f, page: '', [key]: v }).filter(([, x]) => x)), { replace: true });
+    return (
+        <Page title="Payments" lead="All payments you recorded. Wrong entries are voided, never erased." actions={<Button href={download(`/payments/export${search({ from: f.from, to: f.to })}`)}>Export CSV</Button>}>
+            <Card>
+                <Grid min={200}><Field label="Paid from" type="date" value={f.from} onValue={(v) => set('from', v)} /><Field label="Paid to" type="date" value={f.to} onValue={(v) => set('to', v)} /></Grid>
+                <Load q={q}>
+                    {(d) => (
+                        <>
+                            <Table head={['Paid on', 'Workspace', 'Plan and cycle', 'Method', 'Amount']} empty="No payments in this period." rows={d.data.map((p) => [day(d10(p.paid_on)), <Link className="link" to={`/workspaces/${p.tenant_id}`}>{p.workspace ?? 'Deleted workspace'}</Link>, `${p.plan.name}, to ${day(d10(p.cycle_end))}`, [method(p.method), p.reference].filter(Boolean).join(', '), <>{Number(p.amount) ? money(p.amount, p.currency) : 'Free'} {p.voided_at && <Pill>Voided</Pill>}</>])} />
+                            <Pager page={d} go={(n) => setParams({ ...f, page: String(n) })} />
+                        </>
+                    )}
+                </Load>
+            </Card>
+        </Page>
+    );
+}

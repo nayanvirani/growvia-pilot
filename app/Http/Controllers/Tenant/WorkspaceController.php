@@ -1,0 +1,178 @@
+<?php
+
+namespace App\Http\Controllers\Tenant;
+
+use App\Billing\Billing;
+use App\Billing\PlanLimits;
+use App\Http\Controllers\Controller;
+use App\Models\AuditLog;
+use App\Models\Invitation;
+use App\Models\Payment;
+use App\Models\Plan;
+use App\Models\Subscription;
+use App\Notifications\WorkspaceInvitation;
+use App\Support\Audit;
+use App\Support\UserError;
+use App\Tenancy\TenantContext;
+use App\Tenancy\Workspaces;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
+
+class WorkspaceController extends Controller
+{
+    private const EXPORTED = ['Store', 'Product', 'Order', 'BrandProfile', 'ResearchProject', 'Icp', 'Lead', 'LeadSource', 'Suppression', 'Campaign', 'CampaignMetric', 'Payment', 'ContentItem', 'Task', 'Workflow', 'Approval', 'Report', 'AgentRun', 'AiUsage'];
+
+    public function __construct(private TenantContext $context) {}
+
+    public function store(Request $request, Workspaces $workspaces)
+    {
+        $data = $request->validate(['name' => 'required|string|max:120']);
+        if ($request->user()->tenants()->wherePivot('role', 'owner')->count() >= 20) {
+            throw new UserError('You already own 20 workspaces.');
+        }
+
+        return response()->json(['id' => $workspaces->create($request->user(), $data['name'])->id], 201);
+    }
+
+    public function show()
+    {
+        return $this->context->tenant()->only(['id', 'name', 'timezone', 'profile', 'shop_url', 'onboarded_at', 'weekly_report']);
+    }
+
+    public function update(Request $request)
+    {
+        $data = $request->validate([
+            'name' => 'sometimes|required|string|max:120', 'timezone' => 'sometimes|required|timezone', 'weekly_report' => 'boolean', 'onboarded' => 'boolean',
+            'profile' => 'sometimes|array:products,countries', 'profile.products' => 'nullable|string|max:1000', 'profile.countries' => 'array|max:50', 'profile.countries.*' => 'string|max:80',
+        ]);
+        $tenant = $this->context->tenant();
+        if ($data['onboarded'] ?? false) {
+            $tenant->onboarded_at ??= now();
+        }
+        if (isset($data['profile'])) {
+            $data['profile'] += $tenant->profile ?? []; // What the agent learned besides these fields is kept.
+        }
+        $tenant->fill(array_diff_key($data, ['onboarded' => 1]))->save();
+        if ($tenant->wasChanged('timezone')) {
+            app(Billing::class)->refresh($tenant); // Cycles start and end at local midnight.
+        }
+        Audit::log('workspace.updated', $tenant->name);
+
+        return $this->show();
+    }
+
+    public function members()
+    {
+        return [
+            'members' => $this->context->tenant()->users()->orderBy('name')->get()->map(fn ($u) => $u->only(['id', 'name', 'email']) + ['role' => $u->pivot->role, 'two_factor' => $u->hasTwoFactor()]),
+            'invitations' => Invitation::whereNull('accepted_at')->where('expires_at', '>', now())->latest('id')->get(['id', 'email', 'role', 'expires_at']),
+        ];
+    }
+
+    public function invite(Request $request, PlanLimits $limits)
+    {
+        $data = $request->validate(['email' => 'required|email|max:190', 'role' => ['required', Rule::in(['admin', 'marketer', 'analyst', 'readonly'])]]);
+        $data['email'] = mb_strtolower($data['email']);
+        $tenant = $this->context->tenant();
+        if ($tenant->users()->where('email', $data['email'])->exists()) {
+            throw new UserError('This person is already in your team.');
+        }
+        Invitation::where('email', $data['email'])->whereNull('accepted_at')->delete();
+        $token = Str::random(48);
+        $limits->within('members', fn () => Invitation::create($data + ['token_hash' => hash('sha256', $token), 'invited_by' => $request->user()->id, 'expires_at' => now()->addDays(7)]));
+        $url = url("/invite/{$token}");
+        Notification::route('mail', $data['email'])->notify(new WorkspaceInvitation($tenant->name, $data['role'] === 'readonly' ? 'a viewer' : $data['role'], $url));
+        Audit::log('member.invited', $data['email'], ['role' => $data['role']]);
+
+        // Shown once, so it can also be shared by hand.
+        return response()->json(['url' => $url], 201);
+    }
+
+    public function cancelInvite(Invitation $invitation)
+    {
+        $invitation->delete();
+        Audit::log('member.invite_cancelled', $invitation->email);
+
+        return response()->noContent();
+    }
+
+    public function updateMember(Request $request, int $user)
+    {
+        $data = $request->validate(['role' => ['required', Rule::in(array_keys(config('growvia.roles')))]]);
+        $member = $this->member($user, $data['role']);
+        $this->context->tenant()->users()->updateExistingPivot($user, $data);
+        Audit::log('member.role_changed', $member->email, $data);
+
+        return response()->noContent();
+    }
+
+    public function removeMember(int $user)
+    {
+        $member = $this->member($user, null);
+        $this->context->tenant()->users()->detach($user);
+        Audit::log('member.removed', $member->email);
+
+        return response()->noContent();
+    }
+
+    /** Only owners change owners, and one owner always stays. */
+    private function member(int $id, ?string $newRole)
+    {
+        $users = fn () => $this->context->tenant()->users();
+        $member = $users()->findOrFail($id);
+        $isOwner = $member->pivot->role === 'owner';
+        abort_if(($isOwner || $newRole === 'owner') && $this->context->role() !== 'owner', 403, 'Only an owner can change owners.');
+        if ($isOwner && $newRole !== 'owner' && $users()->wherePivot('role', 'owner')->count() < 2) {
+            throw new UserError('A workspace needs at least one owner.');
+        }
+
+        return $member;
+    }
+
+    public function billing(PlanLimits $limits)
+    {
+        return [
+            'subscription' => Subscription::with('plan')->first(), 'usage' => $limits->summary(),
+            'plans' => Plan::where('active', true)->orderBy('sort')->get(['id', 'name', 'price_inr', 'description', 'limits']),
+            'payments' => Payment::with('plan:id,name')->whereNull('voided_at')->latest('cycle_start')->latest('id')->get(['id', 'plan_id', 'amount', 'currency', 'method', 'reference', 'paid_on', 'cycle_start', 'cycle_end']),
+            'instructions' => config('growvia.billing.instructions'), 'support_email' => config('growvia.support_email'), 'grace_days' => (int) config('growvia.billing.grace_days'),
+        ];
+    }
+
+    public function activity()
+    {
+        return AuditLog::with('actor:id,name')->latest('id')->simplePaginate(40);
+    }
+
+    /** Written row by row, so a large workspace does not fill the memory. */
+    public function export()
+    {
+        Audit::log('workspace.exported');
+        $tenant = $this->context->tenant();
+
+        return response()->streamDownload(fn () => $this->context->run($tenant, function () {
+            $json = fn ($v) => json_encode($v, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            echo '{"workspace":'.$json($this->show()).',"exported_at":'.$json(now()->toIso8601String());
+            foreach (self::EXPORTED as $model) {
+                $class = "App\\Models\\{$model}";
+                echo ',"'.(new $class)->getTable().'":[';
+                foreach ($class::query()->lazyById(500) as $i => $row) {
+                    echo ($i ? ',' : '').$json($row);
+                }
+                echo ']';
+            }
+            echo '}';
+        }), 'workspace-export.json', ['Content-Type' => 'application/json']);
+    }
+
+    public function destroy(Request $request)
+    {
+        abort_unless($this->context->role() === 'owner', 403, 'Only an owner can delete the workspace.');
+        $request->validate(['password' => 'required|current_password:web', 'name' => ['required', Rule::in([$this->context->tenant()->name])]]);
+        $this->context->tenant()->delete();
+
+        return response()->noContent();
+    }
+}

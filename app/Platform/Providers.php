@@ -1,0 +1,49 @@
+<?php
+
+namespace App\Platform;
+
+use App\Support\UserError;
+
+/** Which stores and channels a super admin has switched on and fully set up. */
+class Providers
+{
+    public const STORES = ['shopify', 'woocommerce', 'etsy', 'alibaba'];
+
+    public const CHANNELS = ['meta', 'google', 'pinterest', 'mailchimp'];
+
+    private const NAMES = ['shopify' => 'Shopify', 'woocommerce' => 'WooCommerce', 'etsy' => 'Etsy', 'alibaba' => 'Alibaba.com', 'meta' => 'Facebook', 'google' => 'Google', 'pinterest' => 'Pinterest', 'mailchimp' => 'Mailchimp', 'directory' => 'The business directory'];
+
+    public static function configured(string $provider): bool
+    {
+        $config = config("growvia.{$provider}");
+
+        return match ($provider) {
+            'woocommerce' => true,
+            'directory' => (bool) $config['endpoint'],
+            default => $config['client_id'] && $config['client_secret'],
+        };
+    }
+
+    public static function ready(string $provider): bool
+    {
+        return config("growvia.{$provider}.enabled") && self::configured($provider);
+    }
+
+    public static function name(string $provider): string
+    {
+        return self::NAMES[$provider] ?? ucfirst($provider);
+    }
+
+    /** @return array<string, bool> */
+    public static function all(): array
+    {
+        return array_map(self::ready(...), array_combine(array_keys(self::NAMES), array_keys(self::NAMES)));
+    }
+
+    public static function assertReady(string $provider): void
+    {
+        if (! self::ready($provider)) {
+            throw new UserError(self::name($provider).' is not switched on yet. Ask your provider to set it up.');
+        }
+    }
+}

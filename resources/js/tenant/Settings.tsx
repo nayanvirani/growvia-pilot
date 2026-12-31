@@ -1,0 +1,154 @@
+import { useState } from 'react';
+import { download, queries, useGet, useSend } from '../lib/api';
+import { ask } from '../lib/feedback';
+import { lines, useForm } from '../lib/form';
+import { ChangePassword, TwoStep } from '../lib/front';
+import { day, money, number, sentence, when } from '../lib/format';
+import { Bar, Button, Card, Check, Field, Grid, Line, Load, Mut, Note, Page, Pager, Pill, Row, Rows, Select, Split, Steps, Table, Tabs, type Paged } from '../lib/ui';
+import { useMe } from './me';
+import { Status } from './shared';
+import { InviteForm } from './Start';
+import { ROLES, type Usage } from './types';
+
+function Frame({ lead, actions, children }: { lead: string; actions?: React.ReactNode; children: React.ReactNode }) {
+    const { can } = useMe();
+    const tabs: [string, string][] = [['Workspace', '/settings'], ['Team', '/settings/team'], ['Plan and usage', '/settings/plan'], ['Your sign-in', '/settings/sign-in']];
+    if (can('audit.view')) tabs.push(['Activity', '/settings/activity']);
+    return <Page title="Settings" lead={lead} actions={actions}><Tabs items={tabs} />{children}</Page>;
+}
+
+type WorkspaceData = { id: number; name: string; timezone: string; profile: { products?: string; countries?: string[] } | null; weekly_report: boolean };
+export function Workspace() {
+    const q = useGet<WorkspaceData>('/workspace');
+    return <Frame lead="Business details used in every draft and report."><Load q={q}>{(w) => <WorkspaceForm key={w.id} w={w} />}</Load></Frame>;
+}
+
+const ZONES = Intl.supportedValuesOf('timeZone');
+
+function WorkspaceForm({ w }: { w: WorkspaceData }) {
+    const { can, workspace, user } = useMe();
+    const { send, busy, errors } = useSend();
+    const f = useForm({ name: w.name, timezone: w.timezone, products: w.profile?.products ?? '', countries: (w.profile?.countries ?? []).join(', '), weekly_report: w.weekly_report }, errors);
+    const edit = can('workspace.manage');
+    const remove = async () => {
+        const name = await ask({ title: `Delete ${w.name} for good?`, text: 'Products, leads, texts, reports and connections are deleted. This cannot be undone.', input: 'Type the workspace name to confirm', action: 'Continue', danger: true });
+        if (!name) return;
+        const password = await ask({ title: 'Confirm it is you', text: user.email, input: 'Your password', action: 'Delete workspace', danger: true });
+        if (password) send({ method: 'DELETE', path: '/workspace', body: { name, password }, then: () => { void queries.resetQueries(); location.assign('/'); } });
+    };
+    return (
+        <>
+            <form className="flex flex-col gap-5" onSubmit={f.submit((v) => send({ method: 'PATCH', path: '/workspace', body: { name: v.name, timezone: v.timezone, weekly_report: v.weekly_report, profile: { products: v.products || null, countries: lines(v.countries) } }, say: 'Saved' }))}>
+                <Card title="Business">
+                    <fieldset disabled={!edit} className="flex flex-col gap-4">
+                        <Grid min={260}>
+                            <Field label="Workspace name" {...f.at('name')} required />
+                            <Select label="Time zone" {...f.at('timezone')} options={(ZONES.includes(w.timezone) ? ZONES : [w.timezone, ...ZONES]).map((z) => [z, z.replaceAll('_', ' ')])} />
+                            <Field label="What you sell" {...f.at('products')} placeholder="Cotton home textiles" />
+                            <Field label="Countries you sell to" {...f.at('countries')} hint="Separate with commas" />
+                        </Grid>
+                        <Check label="E-mail the weekly report to owners and admins" hint="Mondays. Uses 1 AI credit." value={f.values.weekly_report} onValue={(v) => f.set('weekly_report', v)} />
+                    </fieldset>
+                    {edit && <Button submit kind="main" busy={busy}>Save</Button>}
+                </Card>
+            </form>
+            {(edit || workspace.role === 'owner') && (
+                <Card title="Your data">
+                    <p>Download everything in this workspace{workspace.role === 'owner' ? ', or delete it for good' : ''}.</p>
+                    {(errors.password || (errors.name && f.values.name === w.name)) && <Note tone="bad">{errors.password ?? 'The name did not match. Nothing was deleted.'}</Note>}
+                    <Row>{edit && <Button href={download('/workspace/export')}>Download all data</Button>}{workspace.role === 'owner' && <Button kind="danger" onClick={() => void remove()}>Delete workspace</Button>}</Row>
+                </Card>
+            )}
+        </>
+    );
+}
+
+const CAN: [string, string][] = [['content.write', 'Write texts'], ['approvals.review', 'Approve'], ['stores.manage', 'Connect accounts'], ['members.manage', 'Manage team'], ['data.export', 'Export']];
+const ABILITIES: Record<string, string[]> = { owner: CAN.map(([k]) => k), admin: CAN.map(([k]) => k), marketer: ['content.write', 'data.export'], analyst: ['data.export'], readonly: [] };
+
+export function Team() {
+    const { can, user, workspace } = useMe();
+    const edit = can('members.manage');
+    const q = useGet<{ members: { id: number; name: string; email: string; role: string; two_factor: boolean }[]; invitations: { id: number; email: string; role: string; expires_at: string }[] }>(edit ? '/workspace/members' : null);
+    const { send, busy } = useSend();
+    const [inviting, setInviting] = useState(false);
+    const roles = Object.entries(ROLES).filter(([k]) => k !== 'owner' || workspace.role === 'owner');
+    const remove = async (id: number, name: string) => { if ((await ask({ title: `Remove ${name}?`, text: 'They can no longer open this workspace. Their work stays.', action: 'Remove', danger: true })) !== null) send({ method: 'DELETE', path: `/workspace/members/${id}`, say: 'Removed' }); };
+    return (
+        <Frame lead="Who can work here and what each person may do." actions={edit && <Button kind="main" onClick={() => setInviting(!inviting)}>Invite someone</Button>}>
+            {inviting && <Card title="Invite someone"><InviteForm done={() => setInviting(false)} /></Card>}
+            {edit ? (
+                <Load q={q}>
+                    {(d) => (
+                        <>
+                            <Card title="People">
+                                <Table head={['Name', 'Role', 'Two-step sign-in', '']} rows={d.members.map((m) => {
+                                    const locked = m.role === 'owner' && workspace.role !== 'owner';
+                                    return [
+                                        <>{m.name}{m.id === user.id && ' (you)'}<span className="text-mut block text-sm font-normal">{m.email}</span></>,
+                                        locked ? ROLES[m.role] : <select aria-label={`Role of ${m.name}`} className="field" value={m.role} disabled={busy} onChange={(e) => send({ method: 'PATCH', path: `/workspace/members/${m.id}`, body: { role: e.target.value }, say: 'Role changed' })}>{roles.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>,
+                                        <Pill tone={m.two_factor ? 'ok' : 'wait'}>{m.two_factor ? 'On' : 'Off'}</Pill>, !locked && m.id !== user.id && <Button kind="danger" onClick={() => void remove(m.id, m.name)} label={`Remove ${m.name}`}>Remove</Button>,
+                                    ];
+                                })} />
+                            </Card>
+                            {d.invitations.length > 0 && <Card title="Invited"><Rows>{d.invitations.map((i) => <Line key={i.id} title={i.email} text={`${ROLES[i.role]}, link works until ${day(i.expires_at)}`}><Button disabled={busy} onClick={() => send({ method: 'DELETE', path: `/workspace/invitations/${i.id}`, say: 'Invitation cancelled' })}>Cancel invitation</Button></Line>)}</Rows></Card>}
+                        </>
+                    )}
+                </Load>
+            ) : <Note>Owners and admins manage the team. Your role is {ROLES[workspace.role]}.</Note>}
+            <Card title="What each role can do"><Table head={['Role', ...CAN.map(([, t]) => t)]} rows={Object.entries(ABILITIES).map(([r, a]) => [ROLES[r], ...CAN.map(([k]) => (a.includes(k) ? 'Yes' : <span className="text-mut">No</span>))])} /></Card>
+        </Frame>
+    );
+}
+
+type Limits = Record<string, number>;
+type Billing = {
+    subscription: { status: string; period_end: string; plan: { id: number; name: string } }; usage: Usage; plans: { id: number; name: string; price_inr: number | null; description: string | null; limits: Limits }[];
+    payments: { id: number; amount: string; currency: string; method: string; reference: string | null; paid_on: string; cycle_start: string; cycle_end: string; plan: { name: string } }[]; instructions: string | null; support_email: string | null; grace_days: number;
+};
+export function Plan() {
+    const { workspace } = useMe();
+    const q = useGet<Billing>('/workspace/billing');
+    return (
+        <Frame lead="Your plan, what you have used and how to renew.">
+            <Load q={q}>
+                {(d) => {
+                    const s = d.subscription;
+                    return (
+                        <>
+                            <Split side={
+                                <div id="renew" className="flex flex-col gap-3">
+                                    <h2 className="text-lg font-bold">How to renew</h2>
+                                    <Steps steps={[
+                                        { title: 'Pay', state: 'now', body: d.instructions ? <p className="break-words whitespace-pre-wrap">{d.instructions}</p> : <p>Ask your provider for the payment details{d.support_email && <>: <a className="link" href={`mailto:${d.support_email}`}>{d.support_email}</a></>}.</p> },
+                                        { title: 'Send the reference', body: <p>{d.support_email ? <>Write to <a className="link" href={`mailto:${d.support_email}?subject=${encodeURIComponent(`Payment for ${workspace.name}`)}`}>{d.support_email}</a></> : 'Write to your provider'} with your workspace name, <b>{workspace.name}</b>.</p> },
+                                        { title: 'We update your plan', body: <p>You get a notice when it is done.</p> },
+                                    ]} />
+                                </div>
+                            }>
+                                <Card title={`${s.plan.name} plan`} action={<Status of={s.status} />}>
+                                    <p className="text-[17px]">{s.status === 'trialing' ? 'Trial until' : s.status === 'active' ? 'Paid until' : 'Ended on'} <b>{day(s.period_end, workspace.timezone)}</b></p>
+                                    <Mut>{s.status === 'expired' ? 'You can look at everything, but not change it, until your provider records a payment.' : `After that date everything keeps working for ${d.grace_days} days. Then the workspace is read-only until you renew. Nothing is deleted.`}</Mut>
+                                    {d.usage.map((u) => <Bar key={u.key} label={u.label} value={u.used} max={u.limit} />)}
+                                </Card>
+                            </Split>
+                            <Card title="Plans"><Table head={['Plan', 'Per month', 'Stores', 'AI credits', 'Leads', 'Automations', 'Team']} rows={d.plans.map((p) => [<>{p.name} {p.id === s.plan.id && <Pill tone="ok">Yours</Pill>}</>, p.price_inr === null ? 'On request' : money(p.price_inr), ...['stores', 'ai_credits', 'leads', 'workflows', 'members'].map((k) => number(p.limits[k]))])} /></Card>
+                            <Card title="Payments"><Table head={['Paid on', 'Plan and cycle', 'Method', 'Amount']} empty="No payments recorded yet." rows={d.payments.map((p) => [day(p.paid_on.slice(0, 10)), `${p.plan.name}, ${day(p.cycle_start.slice(0, 10))} to ${day(p.cycle_end.slice(0, 10))}`, [sentence(p.method), p.reference].filter(Boolean).join(', '), Number(p.amount) ? money(p.amount, p.currency) : 'Free'])} /></Card>
+                        </>
+                    );
+                }}
+            </Load>
+        </Frame>
+    );
+}
+
+export function SignInSettings() {
+    const { user } = useMe();
+    return <Frame lead={`Protect your own account, ${user.email}.`}><TwoStep on={user.two_factor} /><ChangePassword hint="At least 8 characters with letters and numbers" /></Frame>;
+}
+
+export function Activity() {
+    const [page, setPage] = useState(1);
+    const q = useGet<Paged<{ id: number; action: string; target: string | null; created_at: string; actor: { name: string } | null; actor_name: string | null }>>(`/workspace/activity?page=${page}`);
+    return <Frame lead="Who did what. Owners and admins can see this."><Card><Load q={q}>{(d) => <><Table head={['Time', 'Person', 'What happened']} rows={d.data.map((a) => [when(a.created_at), a.actor?.name ?? a.actor_name ?? 'The app', [sentence(a.action), a.target].filter(Boolean).join(': ')])} /><Pager page={d} go={setPage} /></>}</Load></Card></Frame>;
+}

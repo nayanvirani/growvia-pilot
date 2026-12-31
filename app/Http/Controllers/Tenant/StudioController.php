@@ -1,0 +1,213 @@
+<?php
+
+namespace App\Http\Controllers\Tenant;
+
+use App\Ai\Prompts;
+use App\Ai\Writer;
+use App\Approvals\Approvals;
+use App\Channels\Channels;
+use App\Http\Controllers\Controller;
+use App\Models\Approval;
+use App\Models\BrandProfile;
+use App\Models\Campaign;
+use App\Models\ChannelAccount;
+use App\Models\ContentItem;
+use App\Models\Product;
+use App\Models\ResearchProject;
+use App\Support\UserError;
+use App\Tenancy\TenantContext;
+use App\Workflows\WorkflowEngine;
+use Carbon\CarbonImmutable;
+use Illuminate\Http\Request;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
+
+/** Marketing Studio and Campaigns. */
+class StudioController extends Controller
+{
+    private const CARD = ['id', 'type', 'channel', 'title', 'status', 'scheduled_at', 'published_at', 'campaign_id', 'product_id'];
+
+    public function __construct(private Approvals $approvals, private Writer $writer) {}
+
+    public function index()
+    {
+        return ContentItem::where('type', '!=', 'outreach')->where(fn ($q) => $q->whereNotIn('status', ['published', 'rejected'])->orWhere('updated_at', '>=', now()->subDays(30)))->latest('id')->limit(200)->get(self::CARD);
+    }
+
+    public function calendar(Request $request, TenantContext $context)
+    {
+        $month = $request->validate(['month' => 'required|date_format:Y-m'])['month'];
+        $from = CarbonImmutable::createFromFormat('!Y-m', $month, $context->tenant()->timezone);
+
+        return ContentItem::whereBetween('scheduled_at', [$from->utc(), $from->addMonth()->utc()])->orderBy('scheduled_at')->get(self::CARD);
+    }
+
+    /** Things worth making, taken from the shop's own products and research. No AI credit is used for this. */
+    public function ideas(TenantContext $context)
+    {
+        $products = Product::where('status', 'active')->whereNotIn('id', ContentItem::where('type', '!=', 'listing')->whereNotNull('product_id')->where('created_at', '>=', now()->subDays(30))->select('product_id'))->orderByDesc('score')->limit(6)->get(['id', 'title']);
+        $research = array_column(ResearchProject::where('status', 'complete')->latest('id')->value('findings')['ideas'] ?? [], 'idea');
+        $what = $context->tenant()->profile['category'] ?? 'your products';
+        $ideas = [];
+        foreach (['social_caption' => 'Introduce %s', 'pin' => 'Show %s in use', 'email' => 'Why people like %s', 'ad_copy' => 'Short ads for %s', 'creative_brief' => 'Photo ideas for %s'] as $type => $text) {
+            if ($p = $products->shift()) {
+                $ideas[] = ['type' => $type, 'brief' => sprintf($text, $p->title), 'product_id' => $p->id];
+            }
+        }
+        foreach (array_slice($research, 0, 3) as $idea) {
+            $ideas[] = ['type' => 'social_caption', 'brief' => $idea, 'product_id' => null];
+        }
+        $ideas[] = ['type' => 'blog_outline', 'brief' => "How to choose {$what}", 'product_id' => null];
+
+        return $ideas;
+    }
+
+    public function store(Request $request)
+    {
+        $data = $request->validate(['type' => ['required', Rule::in(array_keys(Prompts::CONTENT_TYPES))], 'brief' => 'required|string|max:1000', 'product_id' => 'nullable|integer', 'campaign_id' => 'nullable|integer', 'parent_id' => 'nullable|integer']);
+        $find = fn (string $model, string $key) => ! empty($data[$key]) ? $model::findOrFail($data[$key]) : null;
+        $product = $find(Product::class, 'product_id');
+        $item = $this->writer->content($data['type'], null, $data['brief'], $product, $find(Campaign::class, 'campaign_id'), $find(ContentItem::class, 'parent_id'));
+        $item->update(['meta' => ($item->meta ?? []) + array_filter(['image_url' => $product?->images[0] ?? null, 'link' => $product?->url])]);
+
+        return response()->json($item->only(['id']), 201);
+    }
+
+    public function show(ContentItem $item)
+    {
+        $wanted = Channels::FOR_TYPE[$item->type] ?? null;
+
+        return $item->load('product:id,title,url,images', 'campaign:id,name')->toArray() + [
+            'open_approval' => Approval::where('content_item_id', $item->id)->whereIn('status', ['pending', 'waiting', 'approved', 'failed'])->latest('id')->first(['id', 'status', 'needs', 'error', 'note']),
+            'provider' => $wanted,
+            'places' => $wanted ? ChannelAccount::where('status', 'connected')->whereIn('provider', $item->type === 'email' ? ['mailchimp'] : ['meta', 'pinterest'])->get()->flatMap(fn ($a) => array_map(fn ($t) => ['account_id' => $a->id, 'provider' => $a->provider, 'target' => $t['id'], 'name' => $t['name'], 'default' => ($a->selected['publish'] ?? null) === $t['id']], $a->options['publish'] ?? []))->values() : [],
+        ];
+    }
+
+    public function update(Request $request, ContentItem $item, Channels $channels)
+    {
+        $data = $request->validate([
+            'title' => 'required|string|max:250', 'body' => 'nullable|string|max:20000', 'scheduled_at' => 'nullable|date', 'link' => 'nullable|url:http,https|max:500', 'image_url' => 'nullable|url:http,https|max:1000', 'campaign_id' => 'nullable|integer',
+            'meta_title' => 'nullable|string|max:250', 'meta_description' => 'nullable|string|max:500', 'hashtags' => 'nullable|array|max:20', 'hashtags.*' => 'string|max:80',
+            'destination' => 'nullable|array:manual,account_id,target', 'destination.manual' => 'boolean', 'destination.account_id' => 'integer', 'destination.target' => 'string|max:190',
+            'answers' => 'nullable|array', 'answers.*' => 'in:yes,no',
+        ]);
+        if ($item->status === 'published') {
+            throw new UserError('This is already online. Make a copy to change it.');
+        }
+        if (! empty($data['campaign_id'])) {
+            Campaign::findOrFail($data['campaign_id']);
+        }
+        $this->approvals->withdraw($item);
+        $meta = array_filter(array_intersect_key($data, array_flip(['link', 'image_url', 'meta_title', 'meta_description', 'hashtags']))) + array_diff_key($item->meta ?? [], array_filter(array_intersect_key($data, array_flip(['link', 'image_url'])), 'is_null'));
+        $place = $data['destination'] ?? null;
+        $item->fill(['title' => $data['title'], 'body' => $data['body'] ?? '', 'scheduled_at' => $data['scheduled_at'] ?? null, 'campaign_id' => $data['campaign_id'] ?? null, 'meta' => $meta, 'status' => 'draft', 'due_notified_at' => null]);
+        if ($item->questions) {
+            // Someone read and saved the text: facts answered "no" are expected to be corrected in it.
+            $item->questions = array_map(fn ($q, $i) => ['answer' => $data['answers'][$i] ?? $q['answer']] + $q, $item->questions, array_keys($item->questions));
+        }
+        $item->destination = match (true) {
+            ! $place => null, $place['manual'] ?? false => ['manual' => true], default => $channels->destination($item, $place),
+        };
+        $item->warnings = Prompts::warnings("{$item->title} {$item->body} ".json_encode($meta, JSON_UNESCAPED_UNICODE), BrandProfile::first());
+        $item->save();
+
+        return $this->show($item);
+    }
+
+    /** Writes the same idea again. The old text is replaced. */
+    public function rewrite(Request $request, ContentItem $item)
+    {
+        $wish = $request->validate(['wish' => 'nullable|string|max:500'])['wish'] ?? '';
+        if (in_array($item->status, ['published', 'scheduled'], true) || $item->type === 'outreach') {
+            throw new UserError('This text cannot be written again.');
+        }
+        $new = $item->type === 'listing' && $item->product ? $this->writer->listing($item->product) : $this->writer->content($item->type, $item->channel, trim(($item->meta['brief'] ?? $item->title)." {$wish}"), $item->product, $item->campaign);
+        $this->approvals->withdraw($item);
+        $item->update(['title' => $new->title, 'body' => $new->body, 'warnings' => $new->warnings, 'questions' => $new->questions, 'status' => 'draft', 'meta' => $new->meta + ($item->meta ?? [])]);
+        $new->delete();
+
+        return $this->show($item);
+    }
+
+    public function send(Request $request, ContentItem $item)
+    {
+        if (in_array($item->status, ['published', 'scheduled'], true)) {
+            throw new UserError('This was already approved.');
+        }
+        $this->approvals->request($item, $request->user()->id);
+
+        return $this->show($item->refresh());
+    }
+
+    /** For texts the owner posted by hand. */
+    public function posted(ContentItem $item)
+    {
+        if ($item->status === 'published' || ! in_array($item->status, ['approved', 'scheduled'], true)) {
+            throw new UserError('Only approved texts can be marked as posted.');
+        }
+        $this->approvals->withdraw($item);
+        $item->update(['status' => 'published', 'published_at' => now()]);
+
+        return $this->show($item);
+    }
+
+    public function destroy(ContentItem $item)
+    {
+        $this->approvals->withdraw($item);
+        $item->delete();
+
+        return response()->noContent();
+    }
+
+    public function brand()
+    {
+        return BrandProfile::firstOrCreate();
+    }
+
+    public function saveBrand(Request $request)
+    {
+        $data = $request->validate(['tone' => 'nullable|string|max:1000', 'audience' => 'nullable|string|max:1000', 'visual_guidelines' => 'nullable|string|max:2000', 'logo_url' => 'nullable|url:http,https|max:500', 'approved_claims' => 'nullable|array|max:50', 'approved_claims.*' => 'string|max:250', 'banned_phrases' => 'nullable|array|max:50', 'banned_phrases.*' => 'string|max:120']);
+
+        return tap(BrandProfile::firstOrCreate())->update($data);
+    }
+
+    public function campaigns()
+    {
+        return Campaign::withCount(['contentItems', 'contentItems as published_count' => fn ($q) => $q->where('status', 'published')])->latest('id')->get(['id', 'name', 'channel', 'objective', 'status']);
+    }
+
+    public function campaign(Campaign $campaign)
+    {
+        $u = $campaign->utm ?? [];
+        $link = $campaign->landing_url ? $campaign->landing_url.(str_contains($campaign->landing_url, '?') ? '&' : '?').http_build_query(array_filter(['utm_source' => $u['source'] ?? null, 'utm_medium' => $u['medium'] ?? null, 'utm_campaign' => $u['campaign'] ?? null])) : null;
+
+        return $campaign->toArray() + ['tracking_link' => $link, 'content' => ContentItem::where('campaign_id', $campaign->id)->latest('id')->get(self::CARD), 'results' => [...Channels::results($campaign->name), ...(($u['campaign'] ?? null) && mb_strtolower($u['campaign']) !== mb_strtolower($campaign->name) ? Channels::results($u['campaign']) : [])]];
+    }
+
+    public function saveCampaign(Request $request, WorkflowEngine $workflows, ?Campaign $campaign = null)
+    {
+        $new = ! $campaign?->exists;
+        $data = $request->validate([
+            'name' => 'required|string|max:120', 'channel' => 'required|string|max:60', 'objective' => 'required|string|max:1000', 'status' => 'sometimes|in:planning,active,paused,finished', 'budget_limit' => 'nullable|numeric|min:0|max:999999999',
+            'landing_url' => 'nullable|url:http,https|max:500', 'utm' => 'nullable|array:source,medium,campaign', 'utm.*' => 'nullable|string|max:100',
+        ]);
+        if ($new) {
+            $data += ['status' => 'planning'];
+            $data['utm'] ??= ['source' => Str::slug($data['channel']), 'medium' => $data['channel'] === 'E-mail' ? 'email' : 'social', 'campaign' => Str::slug($data['name'])];
+        }
+        $campaign = $new ? Campaign::create($data) : tap($campaign)->update($data);
+        if (! $new && $campaign->wasChanged('status')) {
+            $workflows->fire('campaign.status_changed', ['campaign_id' => $campaign->id, 'title' => $campaign->name, 'status' => $campaign->status], "campaign:{$campaign->id}:{$campaign->status}:".$campaign->updated_at->getTimestamp());
+        }
+
+        return $this->campaign($campaign);
+    }
+
+    public function deleteCampaign(Campaign $campaign)
+    {
+        $campaign->delete();
+
+        return response()->noContent();
+    }
+}

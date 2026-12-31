@@ -1,0 +1,27 @@
+<?php
+
+namespace App\Models;
+
+use App\Tenancy\BelongsToTenant;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+class Product extends Model
+{
+    use BelongsToTenant;
+
+    protected function casts(): array
+    {
+        return ['images' => 'array', 'specs' => 'array', 'price' => 'decimal:2'];
+    }
+
+    public function store(): BelongsTo
+    {
+        return $this->belongsTo(Store::class);
+    }
+
+    public function lowStock(): bool
+    {
+        return $this->stock !== null && $this->stock <= config('growvia.low_stock_threshold');
+    }
+}

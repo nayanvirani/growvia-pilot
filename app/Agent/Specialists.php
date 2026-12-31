@@ -1,0 +1,431 @@
+<?php
+
+namespace App\Agent;
+
+use App\Ai\AiRouter;
+use App\Ai\Prompts;
+use App\Ai\WebSearch;
+use App\Ai\Writer;
+use App\Approvals\Approvals;
+use App\Billing\LimitReached;
+use App\Billing\PlanLimits;
+use App\Catalog\Catalog;
+use App\Leads\DirectorySearch;
+use App\Leads\Leads;
+use App\Models\AgentRun;
+use App\Models\BrandProfile;
+use App\Models\Campaign;
+use App\Models\ContentItem;
+use App\Models\Icp;
+use App\Models\Lead;
+use App\Models\Product;
+use App\Models\ResearchProject;
+use App\Models\Store;
+use App\Models\Task;
+use App\Models\Tenant;
+use App\Models\Workflow;
+use App\Platform\Providers;
+use App\Reports\Metrics;
+use App\Support\SafeHttp;
+use App\Support\UserError;
+use App\Tenancy\TenantContext;
+use App\Workflows\WorkflowEngine;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Str;
+
+/** One method per step. Each returns what the owner reads and where to look: [note, link]. */
+class Specialists
+{
+    private const GOOD = 80;
+
+    private AgentRun $run;
+
+    private Tenant $tenant;
+
+    private array $rules;
+
+    public function __construct(private TenantContext $context, private Agent $agent, private AiRouter $ai, private Prompts $prompts, private Writer $writer, private Approvals $approvals, private PlanLimits $limits) {}
+
+    /** @return array{0: string, 1: ?string} */
+    public function run(AgentRun $run, string $key, array $args): array
+    {
+        [$this->run, $this->tenant] = [$run, $this->context->tenant()];
+        $this->rules = Agent::rules($this->tenant);
+
+        return match ($key) {
+            'business' => $this->business(), 'brand' => $this->brand(), 'market' => $this->market(), 'keywords' => $this->keywords(), 'competitors' => $this->competitors(),
+            'listings' => $this->listings($args), 'buyers' => $this->buyers($args), 'outreach' => $this->outreach($args), 'content' => $this->content($args), 'campaigns' => $this->campaigns($args),
+            'automations' => $this->automations(), 'research' => $this->research($args), 'task' => $this->task($args), 'results' => $this->results(),
+        };
+    }
+
+    private function business(): array
+    {
+        $url = $this->run->input['url'] ?? null;
+        $about = trim((string) ($this->run->input['about'] ?? ''));
+        $pages = [];
+        $problem = null;
+        if ($url && $this->rules['sources']['shop']) {
+            try {
+                $shop = app(ShopReader::class)->read($url);
+                $pages = $shop['pages'];
+                $this->tenant->update(['shop_url' => $shop['url']]);
+                // A connected shop has the full data, so the public copy is only used without one.
+                if ($shop['products'] && ! Store::where('platform', '!=', 'web')->where('status', 'connected')->exists()) {
+                    $store = Store::updateOrCreate(['platform' => 'web'], ['domain' => $shop['url'], 'name' => parse_url($shop['url'], PHP_URL_HOST), 'currency' => $shop['currency'], 'status' => 'connected', 'last_synced_at' => now()]);
+                    app(Catalog::class)->saveProducts($store, $shop['products'], quiet: true);
+                }
+            } catch (UserError $e) {
+                $problem = $e->getMessage();
+            }
+        }
+        $products = $this->sample(40);
+        if (! $pages && ! $products && $about === '') {
+            throw new UserError(($problem ? "I could not read the shop: {$problem} " : '').'Connect your store, upload a product file, or tell me in one sentence what you sell.');
+        }
+        $u = $this->ai->run($this->prompts->understand($about ?: (string) $url, $pages, $products, array_map(fn ($c) => $c[0], DirectorySearch::CATEGORIES)))->data;
+        $countries = array_values(array_unique(array_filter(array_column(array_slice($u['markets'], 0, 3), 'country'))));
+        $this->tenant->update(['profile' => ['business_type' => $u['business_type'], 'products' => $u['sells'], 'category' => $u['category'], 'language' => $u['language'], 'countries' => $countries] + ($this->tenant->profile ?? [])]);
+        $this->remember(['understood' => $u]);
+        $count = Product::count();
+
+        return [($count ? $this->many($count, 'product').', ' : '').lcfirst(Str::limit($u['sells'], 90)).($problem && ! $count ? ' (I could not read the shop page, so I used your words)' : ''), '/settings'];
+    }
+
+    private function brand(): array
+    {
+        $u = $this->known();
+        $brand = BrandProfile::firstOrCreate();
+        // Never overwrite what a person already wrote.
+        $brand->update(array_filter(['tone' => $u['tone'], 'audience' => $u['audience'], 'approved_claims' => array_slice($u['claims'], 0, 12), 'banned_phrases' => array_slice($u['avoid'], 0, 12), 'visual_guidelines' => $u['visual_style']], fn ($v, $k) => $v && ! $brand->{$k}, ARRAY_FILTER_USE_BOTH));
+
+        return [Str::limit($brand->tone.', for '.lcfirst((string) $brand->audience), 110), '/studio/brand'];
+    }
+
+    private function market(): array
+    {
+        $u = $this->known();
+        foreach (array_slice($u['buyers'], 0, 2) as $b) {
+            Icp::firstOrCreate(['name' => mb_substr($b['name'], 0, 120)], ['product_category' => mb_substr($u['category'], 0, 120), 'keywords' => array_slice($b['keywords'], 0, 10), 'countries' => array_filter([$b['country']]), 'business_types' => array_values(array_unique(array_filter([$b['business_type'], DirectorySearch::CATEGORIES[$b['directory_category']][0] ?? null]))), 'use_case' => $b['use_case']]);
+        }
+        $countries = implode(' and ', array_column(array_slice($u['markets'], 0, 3), 'country'));
+
+        return [$countries ?: 'No clear country found. Choose one in Settings.', '/leads/ideal'];
+    }
+
+    private function keywords(): array
+    {
+        $u = $this->known();
+        $country = $u['markets'][0]['country'] ?? 'India';
+        $project = ResearchProject::create(['title' => Str::limit(ucfirst($u['category'])." in {$country}", 200), 'category' => mb_substr($u['category'], 0, 200), 'country' => $country, 'question' => 'What do buyers look for, and what do similar shops leave out?', 'status' => 'running']);
+        $this->remember(['research_id' => $project->id]);
+        $this->investigate($project, $u['queries']);
+        $groups = $project->findings['keywords'];
+
+        return [$this->many(array_sum(array_map(fn ($g) => count($g['words']), $groups)), 'keyword').' in '.$this->many(count($groups), 'group'), "/research/{$project->id}"];
+    }
+
+    private function competitors(): array
+    {
+        $project = ResearchProject::find($this->run->state['research_id'] ?? 0);
+        $read = count($project->sources ?? []);
+        if ($read) {
+            return [$this->many($read, 'page').' read', "/research/{$project->id}"];
+        }
+        throw new Skip($this->rules['sources']['web'] ? (WebSearch::ready() ? 'I found no pages I could read. Add addresses in Research Lab if you know some.' : 'Web search is not switched on by your provider yet. The other steps go on.') : 'You told me not to look at public web pages.');
+    }
+
+    private function listings(array $args): array
+    {
+        $max = min(10, max(1, (int) ($args['count'] ?? 10)));
+        $products = Product::where('status', 'active')->where('score', '<', self::GOOD)->whereDoesntHave('store', fn ($q) => $q->where('status', 'disconnected'))
+            ->whereNotIn('id', ContentItem::where('type', 'listing')->whereIn('status', ['draft', 'review', 'approved'])->whereNotNull('product_id')->select('product_id'))->orderBy('score')->limit($max)->get();
+        if ($products->isEmpty()) {
+            throw new Skip(Product::exists() ? 'Your listings are in good shape.' : 'There are no products yet. Connect your store or upload a file.');
+        }
+        $before = $after = $done = 0;
+        foreach ($products as $product) {
+            if (! $this->mayGoOn($done)) {
+                break;
+            }
+            $item = $this->writer->listing($product);
+            $this->approvals->request($item);
+            $before += $product->score;
+            $after += Catalog::score($product->replicate()->fill(['title' => $item->title, 'description' => $item->body, 'meta_title' => $item->meta['meta_title'], 'meta_description' => $item->meta['meta_description']]))['score'];
+            $done++;
+        }
+
+        return [$this->many($done, 'better listing').', average score '.round($before / $done).' to '.round($after / $done), '/approvals?show=listings'];
+    }
+
+    private function buyers(array $args): array
+    {
+        if (! $this->rules['sources']['directory']) {
+            throw new Skip('You told me not to use the business directory.');
+        }
+        if (! Providers::ready('directory')) {
+            throw new Skip('The business directory is not switched on by your provider yet. You can import a list instead.');
+        }
+        $wanted = [];
+        if (isset(DirectorySearch::CATEGORIES[$args['category'] ?? '']) && preg_match('/^[A-Z]{2}$/', $args['country_code'] ?? '')) {
+            $wanted[] = $args;
+        } else {
+            foreach (($this->run->state['understood'] ?? $this->lastUnderstood())['buyers'] ?? [] as $b) {
+                if (isset(DirectorySearch::CATEGORIES[$b['directory_category']]) && preg_match('/^[A-Z]{2}$/', $b['country_code'])) {
+                    $wanted[] = ['category' => $b['directory_category'], 'country_code' => $b['country_code'], 'country' => $b['country'], 'city' => $b['city'], 'icp' => $b['name']];
+                }
+            }
+        }
+        if (! $wanted) {
+            throw new Skip('I do not know yet which companies buy from you. Describe them under Ideal customers.');
+        }
+        $directory = app(DirectorySearch::class);
+        $leads = app(Leads::class);
+        $limit = min(20, max(1, (int) ($args['count'] ?? 20)), $this->limits->left('leads'));
+        if ($limit === 0) {
+            throw new Skip('Your plan has no new leads left this month.');
+        }
+        $ids = [];
+        $checked = 0;
+        foreach (array_slice($wanted, 0, 2) as $w) {
+            $found = $directory->search($w['category'], $w['country_code'], $w['country'], $w['city'] ?: null);
+            $checked += count($found['results']);
+            $new = array_values(array_filter($found['results'], fn ($r) => ! $r['known']));
+            usort($new, fn ($a, $b) => (bool) $b['website'] <=> (bool) $a['website']); // A website lets us check the fit.
+            $icp = Icp::where('name', $w['icp'] ?? '')->first() ?? Icp::first();
+            $ids = [...$ids, ...$directory->save($found['search'], array_column(array_slice($new, 0, $limit - count($ids)), 'id'), $icp)['saved']];
+            if (count($ids) >= $limit) {
+                break;
+            }
+        }
+        if (! $ids) {
+            throw new Skip("I checked {$checked} companies and found no new ones.");
+        }
+        foreach (Lead::whereIn('id', $ids)->whereNotNull('website')->with('icp')->limit(12)->get() as $lead) {
+            rescue(fn () => $leads->enrich($lead), report: false);
+        }
+        $good = Lead::whereIn('id', $ids)->where('fit_score', '>=', 60)->count();
+        // During a full setup the messages are written right away; in a plan they are a step of their own.
+        $written = $this->run->kind !== 'goal' && $good ? $this->messages(Lead::whereIn('id', $ids), '', 6) : 0;
+
+        return [$this->many(count($ids), 'possible buyer').($good ? ", {$good} fit well" : '').($written ? ', '.$this->many($written, 'message').' written' : ''), '/leads'];
+    }
+
+    private function outreach(array $args): array
+    {
+        $written = $this->messages(Lead::query(), (string) ($args['text'] ?? ''), min(10, max(1, (int) ($args['count'] ?? 5))));
+
+        return $written ? [$this->many($written, 'message').' ready to check', '/approvals?show=messages'] : throw new Skip('There are no fitting companies without a message.');
+    }
+
+    private function messages($leads, string $offer, int $max): int
+    {
+        $answer = $this->run->state['answer'] ?? null;
+        $offer = trim(($offer ?: 'We sell '.lcfirst((string) ($this->tenant->profile['products'] ?? 'our products')).' and look for shops that would like to stock them.').($answer ? " {$answer}" : ''));
+        $written = 0;
+        foreach ($leads->with('sources')->whereIn('status', ['new', 'qualified'])->where('fit_score', '>=', 60)->whereNotIn('id', ContentItem::where('type', 'outreach')->whereNotNull('lead_id')->select('lead_id'))->orderByDesc('fit_score')->limit($max)->get() as $lead) {
+            if (! $this->mayGoOn($written)) {
+                break;
+            }
+            $this->approvals->request($this->writer->outreach($lead, $offer));
+            $written++;
+        }
+
+        return $written;
+    }
+
+    private function content(array $args): array
+    {
+        $products = Product::where('status', 'active')->orderByRaw('CASE WHEN images IS NULL THEN 1 ELSE 0 END')->orderByDesc('score')->limit(20)->get(['id', 'title', 'description', 'price', 'currency', 'url', 'images']);
+        $text = (string) ($args['text'] ?? '');
+        if ($products->isEmpty() && $text === '' && ! ($this->tenant->profile['products'] ?? null)) {
+            throw new Skip('I need products or a description of what you sell first.');
+        }
+        $posts = min(7, max(1, (int) ($args['count'] ?? 5)));
+        $emails = $this->run->kind === 'setup' ? 2 : 0;
+        $ideas = array_slice(array_column(ResearchProject::where('status', 'complete')->latest('id')->value('findings')['ideas'] ?? [], 'idea'), 0, 6);
+        $brief = array_values(array_filter([$text, $this->run->state['answer'] ?? null, ...$ideas]));
+        $items = $this->writer->plan($products->map(fn ($p) => ['id' => $p->id, 'title' => $p->title, 'description' => Str::limit((string) $p->description, 400), 'price' => $p->price, 'currency' => $p->currency, 'url' => $p->url])->all(), $brief, $posts, $emails);
+        if (! $items) {
+            throw new Skip('There was nothing to write about yet.');
+        }
+        $byId = $products->keyBy('id');
+        $day = $this->nextFreeDay();
+        $scheduled = [];
+        foreach ($items as $item) {
+            $product = $byId[$item->product_id] ?? null;
+            $item->update(['scheduled_at' => $day->utc(), 'meta' => $item->meta + array_filter(['image_url' => $product?->images[0] ?? null, 'link' => $product?->url ?? $this->tenant->shop_url])]);
+            $approval = $this->approvals->request($item);
+            $this->autopost($item, $approval);
+            $scheduled[] = $day;
+            $day = $this->weekday($day->addDay());
+        }
+        $this->remember(['content_ids' => array_map(fn ($i) => $i->id, $items)]);
+        $mails = count(array_filter($items, fn ($i) => $i->type === 'email'));
+
+        return [implode(' and ', array_filter([$this->many(count($items) - $mails, 'post'), $mails ? $this->many($mails, 'e-mail') : null])).", from {$scheduled[0]->format('j M')} to ".end($scheduled)->format('j M'), '/studio/calendar'];
+    }
+
+    /** Only when the owner allowed it, to the place they chose, one a day, and never with an open doubt. */
+    private function autopost(ContentItem $item, $approval): void
+    {
+        if ($this->rules['mode'] === 'autopost' && $approval->action_type === 'publish_channel' && in_array($approval->needs, ['meta', 'pinterest'], true) && ! empty($approval->payload['account_id']) && ! $item->warnings && ! $item->openQuestions()) {
+            $this->approvals->decide($approval, true, 'Published by your rule for the AI agent', byRule: true);
+        }
+    }
+
+    private function campaigns(array $args): array
+    {
+        $products = $this->sample(15);
+        $text = (string) ($args['text'] ?? '');
+        if (! $products && $text === '') {
+            throw new Skip('I need products first.');
+        }
+        $plans = array_slice($this->ai->run($this->prompts->campaigns($text ? [['title' => $text], ...$products] : $products, $this->tenant->profile['countries'] ?? [], $text ? 1 : 2))->data['campaigns'], 0, 2);
+        $links = $this->tenant->shop_url;
+        foreach ($plans as $c) {
+            $channel = in_array($c['channel'], ['Facebook', 'Pinterest', 'E-mail'], true) ? $c['channel'] : 'Facebook';
+            $campaign = Campaign::firstOrCreate(['name' => mb_substr($c['name'], 0, 120)], ['channel' => $channel, 'objective' => $c['objective'], 'plan' => $c['steps'], 'status' => 'planning', 'landing_url' => $links, 'utm' => ['source' => Str::slug($channel), 'medium' => $channel === 'E-mail' ? 'email' : 'social', 'campaign' => Str::slug($c['name'])]]);
+            ContentItem::whereIn('id', $this->run->state['content_ids'] ?? [])->whereNull('campaign_id')->where('channel', $channel)->update(['campaign_id' => $campaign->id]);
+        }
+
+        return $plans ? [$this->many(count($plans), 'campaign').' with goals and tracking links', '/campaigns'] : throw new Skip('There was nothing to plan yet.');
+    }
+
+    private function automations(): array
+    {
+        $on = [];
+        foreach (['new-products', 'low-stock'] as $key) {
+            $t = WorkflowEngine::TEMPLATES[$key];
+            if (Workflow::where('name', $t['name'])->exists()) {
+                continue;
+            }
+            try {
+                $this->limits->within('workflows', fn () => Workflow::create(['name' => $t['name'], 'trigger' => $t['trigger'], 'steps' => $t['steps'], 'status' => 'active']));
+                $on[] = $t['name'];
+            } catch (LimitReached) {
+                break;
+            }
+        }
+
+        return $on ? [implode(' and ', $on), '/automations'] : throw new Skip('Your routines are already set up.');
+    }
+
+    private function research(array $args): array
+    {
+        $question = (string) ($args['text'] ?? '') ?: 'What do buyers look for?';
+        $project = ResearchProject::create(['title' => Str::limit($question, 200), 'category' => mb_substr($this->tenant->profile['category'] ?? 'Products', 0, 200), 'country' => ($args['country'] ?? '') ?: ($this->tenant->profile['countries'][0] ?? 'India'), 'question' => $question, 'status' => 'running']);
+        $this->investigate($project, [trim("{$project->category} {$project->country} {$question}")]);
+
+        return [Str::limit($project->findings['summary'], 120), "/research/{$project->id}"];
+    }
+
+    private function task(array $args): array
+    {
+        $task = Task::create(['title' => mb_substr(($args['text'] ?? '') ?: 'Follow up', 0, 250), 'type' => 'agent', 'due_on' => now()->addDays(min(90, max(0, (int) ($args['count'] ?? 7))))->toDateString()]);
+
+        return ['Task for '.$task->due_on->format('j M'), '/tasks'];
+    }
+
+    private function results(): array
+    {
+        $summary = app(Metrics::class)->weekly()->summary;
+        foreach (array_slice($summary['next_actions'], 0, 4) as $action) {
+            Task::firstOrCreate(['title' => mb_substr($action, 0, 250), 'status' => 'open'], ['type' => 'agent']);
+        }
+
+        return [$this->many(count($summary['next_actions']), 'next action'), '/analytics'];
+    }
+
+    /** Finds pages, reads them and lets the AI answer. Also used by Research Lab. */
+    public function investigate(ResearchProject $project, array $queries): void
+    {
+        $urls = $project->source_urls ?? [];
+        $web = Agent::rules($this->context->tenant())['sources']['web'];
+        if (! $urls && $web && WebSearch::ready()) {
+            foreach (array_slice(array_filter($queries), 0, 3) as $query) {
+                foreach (rescue(fn () => app(WebSearch::class)->find($query, 5), [], false) as $hit) {
+                    $urls[parse_url($hit['url'], PHP_URL_HOST)] ??= $hit['url']; // One page per website.
+                }
+            }
+            $own = parse_url((string) $this->context->tenant()->shop_url, PHP_URL_HOST);
+            unset($urls[$own]);
+        }
+        $sources = [];
+        foreach (array_slice(array_values($urls), 0, 8) as $url) {
+            if (count($sources) >= 5) {
+                break;
+            }
+            $page = rescue(fn () => SafeHttp::page($url), report: false);
+            if ($page && mb_strlen($page['text']) > 200) {
+                $sources[] = ['url' => $page['url'], 'title' => $page['title'], 'description' => $page['description'], 'text' => $page['text']];
+            }
+        }
+        try {
+            $findings = $this->ai->run($this->prompts->research((string) $project->question, $project->category, $project->country, $sources))->data;
+        } catch (UserError $e) {
+            $project->update(['status' => 'failed', 'error' => $e->getMessage()]);
+            throw $e;
+        }
+        // Only notes about pages that were really read are kept.
+        $findings['competitors'] = array_values(array_filter($findings['competitors'], fn ($c) => isset($sources[$c['source_index']])));
+        $project->update(['status' => 'complete', 'error' => null, 'findings' => $findings, 'researched_at' => now(), 'sources' => array_map(fn ($s) => ['url' => $s['url'], 'title' => $s['title'], 'read_at' => now()->toIso8601String()], $sources)]);
+    }
+
+    /** The cap protects the owner's credits and the platform's cost. Work already done is kept. */
+    private function mayGoOn(int $done): bool
+    {
+        $spent = $this->agent->spent($this->run);
+        $cost = (float) config('growvia.agent.max_cost');
+        if ($spent['credits'] < $this->run->max_credits && ($cost <= 0 || $spent['cost'] < $cost) && $this->limits->left('ai_credits') > 0) {
+            return true;
+        }
+        if ($done > 0) {
+            return false;
+        }
+        throw new Skip($this->limits->left('ai_credits') > 0 ? 'I reached the limit for one run. Start me again for more.' : 'Your AI credits for this month are used up.');
+    }
+
+    private function known(): array
+    {
+        return $this->run->state['understood'] ?? throw new Skip('I could not learn about your business first. Fix the first step, then press Try again.');
+    }
+
+    private function lastUnderstood(): array
+    {
+        return AgentRun::where('kind', 'setup')->latest('id')->value('state')['understood'] ?? [];
+    }
+
+    private function remember(array $facts): void
+    {
+        $this->run->update(['state' => $facts + ($this->run->state ?? [])]);
+    }
+
+    private function sample(int $max): array
+    {
+        return Product::where('status', 'active')->orderByDesc('score')->limit($max)->get(['title', 'description', 'price', 'currency', 'specs'])
+            ->map(fn ($p) => ['title' => $p->title, 'description' => Str::limit((string) $p->description, 200), 'price' => $p->price, 'currency' => $p->currency, 'details' => array_slice($p->specs ?? [], 0, 6)])->all();
+    }
+
+    /** The first weekday without planned content, at 10:00 in the shop's time zone. */
+    private function nextFreeDay(): CarbonImmutable
+    {
+        $day = CarbonImmutable::now($this->tenant->timezone)->addDay()->setTime(10, 0);
+        $last = ContentItem::whereIn('type', ['social_caption', 'pin', 'email'])->whereIn('status', ['review', 'approved', 'scheduled'])->max('scheduled_at');
+        if ($last && ($after = CarbonImmutable::parse($last, 'UTC')->setTimezone($this->tenant->timezone)->addDay()->setTime(10, 0))->gt($day)) {
+            $day = $after;
+        }
+
+        return $this->weekday($day);
+    }
+
+    private function weekday(CarbonImmutable $day): CarbonImmutable
+    {
+        return $day->isWeekend() ? $this->weekday($day->addDay()) : $day;
+    }
+
+    private function many(int $n, string $what): string
+    {
+        return "{$n} {$what}".($n === 1 ? '' : 's');
+    }
+}

@@ -1,0 +1,256 @@
+<?php
+
+namespace App\Stores;
+
+use App\Models\Integration;
+use App\Models\Product;
+use Carbon\CarbonInterface;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
+
+class ShopifyConnector implements Connector
+{
+    private const DOMAIN = '/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/';
+
+    public function capabilities(): array
+    {
+        return ['product_read', 'product_write', 'order_read', 'webhooks'];
+    }
+
+    public static function validDomain(string $shop): bool
+    {
+        return (bool) preg_match(self::DOMAIN, $shop);
+    }
+
+    public function authorizeUrl(string $shop, string $state): string
+    {
+        return "https://{$shop}/admin/oauth/authorize?".http_build_query([
+            'client_id' => config('growvia.shopify.client_id'),
+            'scope' => config('growvia.shopify.scopes'),
+            'redirect_uri' => url('/integrations/shopify/callback'),
+            'state' => $state,
+        ]);
+    }
+
+    /** Validates the HMAC Shopify puts on the OAuth redirect. */
+    public function validCallback(array $query): bool
+    {
+        $hmac = (string) ($query['hmac'] ?? '');
+        unset($query['hmac'], $query['signature']);
+        ksort($query);
+        $message = implode('&', array_map(fn ($k, $v) => "{$k}={$v}", array_keys($query), $query));
+
+        return $hmac !== '' && hash_equals(hash_hmac('sha256', $message, (string) config('growvia.shopify.client_secret')), $hmac);
+    }
+
+    /** @return array{credentials: array, scopes: list<string>, expires_at: mixed} */
+    public function exchangeCode(string $shop, string $code): array
+    {
+        return $this->token($shop, ['code' => $code, 'expiring' => 1]);
+    }
+
+    public function testConnection(Integration $integration): array
+    {
+        return $this->graphql($integration, '{ shop { name currencyCode } }')['shop'];
+    }
+
+    public function fetchProducts(Integration $integration, ?string $cursor, ?CarbonInterface $since): Page
+    {
+        $data = $this->graphql($integration, <<<'GQL'
+            query($after: String, $query: String) {
+              products(first: 50, after: $after, query: $query) {
+                pageInfo { hasNextPage endCursor }
+                nodes {
+                  id title descriptionHtml status totalInventory tracksInventory onlineStoreUrl vendor productType
+                  seo { title description }
+                  media(first: 10) { nodes { preview { image { url } } } }
+                  variants(first: 50) { nodes { id title sku price inventoryQuantity } }
+                }
+              }
+            }
+            GQL, ['after' => $cursor, 'query' => $this->since($since)])['products'];
+
+        return new Page(array_map($this->product(...), $data['nodes']), $data['pageInfo']['hasNextPage'] ? $data['pageInfo']['endCursor'] : null);
+    }
+
+    public function fetchOrders(Integration $integration, ?string $cursor, ?CarbonInterface $since): Page
+    {
+        $data = $this->graphql($integration, <<<'GQL'
+            query($after: String, $query: String) {
+              orders(first: 50, after: $after, query: $query) {
+                pageInfo { hasNextPage endCursor }
+                nodes { id createdAt displayFinancialStatus currentTotalPriceSet { shopMoney { amount currencyCode } } }
+              }
+            }
+            GQL, ['after' => $cursor, 'query' => $this->since($since)])['orders'];
+
+        return new Page(array_map(fn ($o) => [
+            'external_id' => $o['id'],
+            'total' => $o['currentTotalPriceSet']['shopMoney']['amount'],
+            'currency' => $o['currentTotalPriceSet']['shopMoney']['currencyCode'],
+            'status' => strtolower($o['displayFinancialStatus'] ?? 'unknown'),
+            'placed_at' => $o['createdAt'],
+        ], $data['nodes']), $data['pageInfo']['hasNextPage'] ? $data['pageInfo']['endCursor'] : null);
+    }
+
+    public function publishProduct(Integration $integration, Product $product, array $changes): void
+    {
+        $input = ['id' => $product->external_id];
+        if (isset($changes['title'])) {
+            $input['title'] = $changes['title'];
+        }
+        if (isset($changes['description'])) {
+            $input['descriptionHtml'] = nl2br(e($changes['description']), false);
+        }
+        $seo = array_filter(['title' => $changes['meta_title'] ?? null, 'description' => $changes['meta_description'] ?? null]);
+        if ($seo) {
+            $input['seo'] = $seo;
+        }
+        $result = $this->graphql($integration, 'mutation($product: ProductUpdateInput!) { productUpdate(product: $product) { userErrors { field message } } }', ['product' => $input]);
+        $this->assertNoUserErrors($result['productUpdate']);
+    }
+
+    public function registerWebhooks(Integration $integration, string $url): void
+    {
+        // Product and order events are used as a "something changed" signal that starts an incremental sync.
+        foreach (['PRODUCTS_CREATE', 'PRODUCTS_UPDATE', 'ORDERS_CREATE', 'ORDERS_UPDATED', 'APP_UNINSTALLED'] as $topic) {
+            $result = $this->graphql($integration, 'mutation($topic: WebhookSubscriptionTopic!, $webhookSubscription: WebhookSubscriptionInput!) { webhookSubscriptionCreate(topic: $topic, webhookSubscription: $webhookSubscription) { userErrors { field message } } }', ['topic' => $topic, 'webhookSubscription' => ['uri' => $url]]);
+            $errors = $result['webhookSubscriptionCreate']['userErrors'];
+            if ($errors && ! str_contains($errors[0]['message'], 'already been taken')) {
+                $this->assertNoUserErrors($result['webhookSubscriptionCreate']);
+            }
+        }
+    }
+
+    public function verifyWebhook(Integration $integration, Request $request): ?array
+    {
+        $secret = (string) config('growvia.shopify.client_secret');
+        $expected = base64_encode(hash_hmac('sha256', $request->getContent(), $secret, true));
+        if ($secret === '' || ! hash_equals($expected, (string) $request->header('X-Shopify-Hmac-Sha256')) || $request->header('X-Shopify-Shop-Domain') !== $integration->store->domain) {
+            return null;
+        }
+
+        return [(string) $request->header('X-Shopify-Webhook-Id'), (string) $request->header('X-Shopify-Topic')];
+    }
+
+    public function parseWebhook(string $topic, array $payload): ?array
+    {
+        return match (true) {
+            $topic === 'app/uninstalled' => ['resource' => 'uninstalled'],
+            str_starts_with($topic, 'products/'), str_starts_with($topic, 'orders/') => ['resource' => 'resync'],
+            default => null,
+        };
+    }
+
+    public function revoke(Integration $integration): void
+    {
+        $token = $integration->credentials['access_token'] ?? null;
+        if ($token) {
+            $this->http()->withHeaders(['X-Shopify-Access-Token' => $token])->delete("https://{$integration->store->domain}/admin/api_permissions/current.json");
+        }
+    }
+
+    private function product(array $p): array
+    {
+        $variants = $p['variants']['nodes'];
+
+        return [
+            'external_id' => $p['id'],
+            'sku' => ($variants[0]['sku'] ?? '') ?: null,
+            'title' => $p['title'],
+            'description' => trim(html_entity_decode(strip_tags($p['descriptionHtml'] ?? ''))),
+            'meta_title' => $p['seo']['title'] ?? null,
+            'meta_description' => $p['seo']['description'] ?? null,
+            'price' => $variants[0]['price'] ?? null,
+            'stock' => ($p['tracksInventory'] ?? false) ? $p['totalInventory'] : null,
+            'status' => strtolower($p['status']) === 'active' ? 'active' : 'draft',
+            'url' => $p['onlineStoreUrl'] ?? null,
+            'images' => array_values(array_filter(array_map(fn ($m) => $m['preview']['image']['url'] ?? null, $p['media']['nodes']))),
+            'variants' => count($variants),
+            'specs' => array_values(array_filter([['name' => 'Vendor', 'value' => $p['vendor'] ?? ''], ['name' => 'Type', 'value' => $p['productType'] ?? '']], fn ($a) => $a['value'] !== '')),
+        ];
+    }
+
+    private function since(?CarbonInterface $since): ?string
+    {
+        return $since ? "updated_at:>='".$since->copy()->utc()->toIso8601ZuluString()."'" : null;
+    }
+
+    private function graphql(Integration $integration, string $query, array $variables = []): array
+    {
+        $url = "https://{$integration->store->domain}/admin/api/".config('growvia.shopify.version').'/graphql.json';
+        try {
+            $response = $this->http()->withHeaders(['X-Shopify-Access-Token' => $this->accessToken($integration)])
+                ->post($url, ['query' => $query, 'variables' => (object) $variables]);
+        } catch (ConnectionException) {
+            throw new ConnectorException('Shopify did not respond.', 'retryable');
+        }
+        if (! $response->successful()) {
+            throw ConnectorException::fromResponse('Shopify', $response);
+        }
+        // GraphQL reports throttling and permission problems with HTTP 200.
+        if ($errors = $response->json('errors')) {
+            $code = $errors[0]['extensions']['code'] ?? '';
+            throw new ConnectorException('Shopify: '.($errors[0]['message'] ?? 'unknown error'), match ($code) {
+                'THROTTLED' => 'rate_limit', 'ACCESS_DENIED' => 'permission', 'INTERNAL_SERVER_ERROR' => 'retryable', default => 'validation',
+            });
+        }
+
+        return $response->json('data');
+    }
+
+    private function accessToken(Integration $integration): string
+    {
+        if (! $integration->expires_at || $integration->expires_at->gt(now()->addMinutes(5))) {
+            return $integration->credentials['access_token'];
+        }
+
+        // Each refresh replaces the refresh token, so only one process may do it.
+        return Cache::lock("shopify-refresh:{$integration->id}", 30)->block(20, function () use ($integration) {
+            $integration->refresh();
+            if ($integration->expires_at?->gt(now()->addMinutes(5))) {
+                return $integration->credentials['access_token'];
+            }
+            $integration->update($this->token($integration->store->domain, [
+                'grant_type' => 'refresh_token', 'refresh_token' => $integration->credentials['refresh_token'] ?? '',
+            ]));
+
+            return $integration->credentials['access_token'];
+        });
+    }
+
+    private function token(string $shop, array $params): array
+    {
+        try {
+            $response = $this->http()->asForm()->post("https://{$shop}/admin/oauth/access_token", [
+                'client_id' => config('growvia.shopify.client_id'), 'client_secret' => config('growvia.shopify.client_secret'),
+            ] + $params);
+        } catch (ConnectionException) {
+            throw new ConnectorException('Shopify did not respond.', 'retryable');
+        }
+        if (! $response->successful() || ! $response->json('access_token')) {
+            throw $response->serverError() ? ConnectorException::fromResponse('Shopify', $response) : new ConnectorException('Shopify did not accept the authorization. Reconnect the store.', 'revoked');
+        }
+
+        return [
+            'credentials' => ['access_token' => $response->json('access_token'), 'refresh_token' => $response->json('refresh_token')],
+            'scopes' => explode(',', (string) $response->json('scope')),
+            'expires_at' => $response->json('expires_in') ? now()->addSeconds((int) $response->json('expires_in')) : null,
+        ];
+    }
+
+    private function http(): PendingRequest
+    {
+        return Http::timeout(30)->connectTimeout(8)->acceptJson()->withoutRedirecting();
+    }
+
+    private function assertNoUserErrors(array $payload): void
+    {
+        if ($payload['userErrors'] ?? []) {
+            throw new ConnectorException('Shopify: '.$payload['userErrors'][0]['message'], 'validation');
+        }
+    }
+}

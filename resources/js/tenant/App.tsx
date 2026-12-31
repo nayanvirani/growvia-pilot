@@ -1,0 +1,69 @@
+import { lazy, Suspense } from 'react';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { ApiError, useGet } from '../lib/api';
+import { Front } from '../lib/front';
+import { Button } from '../lib/ui';
+import { Account, Verify } from './Account';
+import { Frame } from './Frame';
+import { MeContext } from './me';
+import type { Me } from './types';
+
+/* Each area is its own file, loaded when it is first opened. */
+const page = <K extends string>(load: () => Promise<Record<K, () => React.ReactNode>>, name: K) => lazy(() => load().then((m) => ({ default: m[name] })));
+const start = () => import('./Start');
+const agent = () => import('./Agent');
+const home = () => import('./Home');
+const products = () => import('./Products');
+const research = () => import('./Research');
+const leads = () => import('./Leads');
+const studio = () => import('./Studio');
+const automations = () => import('./Automations');
+const connect = () => import('./Connect');
+const settings = () => import('./Settings');
+
+const FULL = [
+    ['/start', page(start, 'Shop')], ['/start/building/:id', page(start, 'Building')], ['/start/result/:id', page(start, 'Result')], ['/start/accounts', page(start, 'Accounts')], ['/start/team', page(start, 'Team')],
+] as const;
+const FRAMED = [
+    ['/', page(home, 'Home')], ['/tasks', page(home, 'Tasks')], ['/analytics', page(home, 'Analytics')], ['/approvals', page(home, 'Approvals')],
+    ['/agent', page(agent, 'Agent')], ['/agent/rules', page(agent, 'Rules')], ['/agent/plan/:id', page(agent, 'Plan')],
+    ['/products', page(products, 'Products')], ['/products/:id', page(products, 'Product')],
+    ['/research', page(research, 'Research')], ['/research/new', page(research, 'Ask')], ['/research/:id', page(research, 'Findings')],
+    ['/leads', page(leads, 'Leads')], ['/leads/ideal', page(leads, 'Ideal')], ['/leads/find', page(leads, 'Find')], ['/leads/:id', page(leads, 'Lead')],
+    ['/studio', page(studio, 'Studio')], ['/studio/calendar', page(studio, 'Calendar')], ['/studio/brand', page(studio, 'Brand')], ['/studio/new', page(studio, 'Create')], ['/studio/:id', page(studio, 'Editor')],
+    ['/campaigns', page(studio, 'Campaigns')], ['/campaigns/:id', page(studio, 'Campaign')],
+    ['/automations', page(automations, 'Automations')], ['/automations/runs', page(automations, 'Runs')], ['/automations/:id', page(automations, 'Builder')],
+    ['/connect', page(connect, 'Integrations')], ['/connect/:provider', page(connect, 'Connect')],
+    ['/settings', page(settings, 'Workspace')], ['/settings/team', page(settings, 'Team')], ['/settings/plan', page(settings, 'Plan')], ['/settings/sign-in', page(settings, 'SignInSettings')], ['/settings/activity', page(settings, 'Activity')],
+] as const;
+
+export default function App() {
+    const { pathname, search } = useLocation();
+    const open = /^\/(login|register|forgot-password|reset-password|invite)(\/|$)/.test(pathname);
+    const q = useGet<Me>('/me');
+    if (q.isPending) return null;
+    const signedIn = !!q.data && !q.error;
+    if (!signedIn && !open) {
+        if (q.error instanceof ApiError && q.error.status !== 401) return <Front title="This did not load" lead={q.error.message}><Button onClick={() => void q.refetch()}>Try again</Button></Front>;
+        return <Navigate to={`/login${pathname === '/' ? '' : `?next=${encodeURIComponent(pathname + search)}`}`} replace />;
+    }
+    if (!signedIn || pathname.startsWith('/invite')) return <Account signedIn={signedIn} email={q.data?.user.email} />;
+    if (open) return <Navigate to={safe(new URLSearchParams(search).get('next'))} replace />;
+    if (!q.data!.user.verified) return <Verify email={q.data!.user.email} />;
+    return (
+        <MeContext value={q.data!}>
+            <Suspense fallback={null}>
+                <Routes>
+                    {FULL.map(([path, Page]) => <Route key={path} path={path} element={<Page />} />)}
+                    <Route element={<Frame />}>
+                        {FRAMED.map(([path, Page]) => <Route key={path} path={path} element={<Page />} />)}
+                        <Route path="*" element={<Navigate to="/" replace />} />
+                    </Route>
+                </Routes>
+            </Suspense>
+        </MeContext>
+    );
+}
+
+/** Only paths inside this app, never another website. */
+const safe = (next: string | null) => (next && /^\/(?![/\\])/.test(next) ? next : '/');

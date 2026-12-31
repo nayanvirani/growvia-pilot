@@ -1,0 +1,90 @@
+<?php
+
+namespace App\Http\Controllers\Tenant;
+
+use App\Agent\Agent;
+use App\Billing\PlanLimits;
+use App\Http\Controllers\Controller;
+use App\Models\AgentRun;
+use App\Models\Approval;
+use App\Models\ContentItem;
+use App\Support\Audit;
+use App\Tenancy\TenantContext;
+use Illuminate\Http\Request;
+
+class AgentController extends Controller
+{
+    public function __construct(private Agent $agent, private TenantContext $context) {}
+
+    public function index(PlanLimits $limits)
+    {
+        return [
+            'enabled' => (bool) config('growvia.agent.enabled'), 'rules' => Agent::rules($this->context->tenant()), 'next_at' => $this->context->tenant()->agent_next_at,
+            'credits' => ['used' => $this->agent->used(), 'left' => $limits->left('ai_credits'), 'plan' => $limits->limit('ai_credits')],
+            'runs' => AgentRun::where('status', '!=', 'draft')->latest('id')->limit(8)->get(['id', 'kind', 'title', 'status', 'steps', 'created_at', 'finished_at']),
+            'waiting' => Approval::whereIn('status', ['pending', 'waiting'])->selectRaw('status, action_type, needs, COUNT(*) as n')->groupBy('status', 'action_type', 'needs')->toBase()->get(),
+        ];
+    }
+
+    public function setup(Request $request)
+    {
+        $data = $request->validate(['url' => 'nullable|string|max:255', 'about' => 'nullable|string|max:500']);
+
+        return response()->json($this->agent->setup($data), 201);
+    }
+
+    public function plan(Request $request)
+    {
+        return response()->json($this->agent->plan($request->validate(['goal' => 'required|string|min:5|max:500'])['goal']), 201);
+    }
+
+    public function show(AgentRun $run)
+    {
+        // Facts to confirm before the matching drafts can be approved together.
+        $doubts = $run->status !== 'done' ? [] : Approval::with('contentItem:id,title,questions')->where('status', 'pending')->whereIn('content_item_id', ContentItem::where('agent_run_id', $run->id)->whereNotNull('questions')->select('id'))->limit(20)->get(['id', 'content_item_id'])
+            ->filter(fn ($a) => $a->contentItem->openQuestions())->map(fn ($a) => ['approval_id' => $a->id] + $a->contentItem->only(['id', 'title', 'questions']))->values();
+
+        return $run->only(['id', 'kind', 'title', 'goal', 'status', 'steps', 'started_at', 'finished_at']) + [
+            'question' => $run->state['question'] ?? null, 'resume_at' => $run->state['resume_at'] ?? null, 'spent' => $this->agent->spent($run)['credits'], 'doubts' => $doubts,
+            'pending' => Approval::where('status', 'pending')->whereIn('content_item_id', ContentItem::where('agent_run_id', $run->id)->select('id'))->count(),
+        ];
+    }
+
+    public function begin(Request $request, AgentRun $run)
+    {
+        $this->agent->begin($run, $request->validate(['answer' => 'nullable|string|max:500'])['answer'] ?? null);
+
+        return $this->show($run->refresh());
+    }
+
+    public function control(AgentRun $run, string $action)
+    {
+        match ($action) {
+            'pause' => $this->agent->pause($run), 'resume' => $this->agent->resume($run), 'stop' => $this->agent->stop($run),
+        };
+
+        return $this->show($run->refresh());
+    }
+
+    public function retry(AgentRun $run, int $step)
+    {
+        $this->agent->retry($run, $step);
+
+        return $this->show($run->refresh());
+    }
+
+    public function rules(Request $request)
+    {
+        $data = $request->validate([
+            'mode' => 'required|in:prepare,autopost,suggest', 'schedule' => 'required|in:weekly,daily,manual', 'max_credits' => 'required|integer|between:0,100000',
+            'sources' => 'required|array:shop,web,directory', 'sources.*' => 'boolean',
+        ]);
+        $tenant = $this->context->tenant();
+        $tenant->agent = $data;
+        $tenant->agent_next_at = $tenant->onboarded_at ? Agent::nextAt($tenant) : null;
+        $tenant->save();
+        Audit::log('agent.rules_changed', null, ['mode' => $data['mode'], 'schedule' => $data['schedule']]);
+
+        return $this->index(app(PlanLimits::class));
+    }
+}

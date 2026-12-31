@@ -1,0 +1,134 @@
+<?php
+
+namespace App\Catalog;
+
+use App\Models\Approval;
+use App\Models\ContentItem;
+use App\Models\Order;
+use App\Models\Product;
+use App\Models\Store;
+use App\Workflows\WorkflowEngine;
+use Illuminate\Support\Facades\DB;
+
+/** Saves shop data a page at a time and starts automations for real changes. */
+class Catalog
+{
+    private const TRACKED = ['title', 'description', 'price', 'status', 'stock', 'meta_title', 'meta_description'];
+
+    public function __construct(private WorkflowEngine $workflows) {}
+
+    /**
+     * Existing rows are read with one query for the whole page and unchanged rows are not written.
+     *
+     * @param  list<array<string, mixed>>  $items
+     * @param  bool  $quiet  First import: nothing "happened", so no automation starts
+     */
+    public function saveProducts(Store $store, array $items, bool $quiet = false): void
+    {
+        $known = $store->products()->whereIn('external_id', array_column($items, 'external_id'))->get()->keyBy('external_id');
+        $threshold = config('growvia.low_stock_threshold');
+        $events = [];
+        DB::transaction(function () use ($store, $items, $known, $quiet, $threshold, &$events) {
+            foreach ($items as $data) {
+                $data['title'] = mb_substr($data['title'], 0, 250);
+                foreach (['sku', 'meta_title'] as $short) {
+                    $data[$short] = isset($data[$short]) ? mb_substr($data[$short], 0, 250) : null;
+                }
+                $p = $known[$data['external_id']] ?? new Product(['store_id' => $store->id]);
+                $isNew = ! $p->exists;
+                $oldStock = $p->stock;
+                $p->fill($data);
+                $p->currency ??= $store->currency;
+                $p->score = self::score($p)['score'];
+                $changed = $isNew || $p->isDirty(self::TRACKED);
+                $p->save();
+                $known[$data['external_id']] = $p;
+                if ($quiet || ! $changed) {
+                    continue;
+                }
+                $version = $p->id.':'.md5(json_encode($p->only(self::TRACKED)).$p->updated_at?->getTimestamp());
+                $context = ['product_id' => $p->id, 'title' => $p->title, 'price' => $p->price, 'stock' => $p->stock, 'score' => $p->score];
+                $events[] = $isNew ? ['product.created', $context, "product:{$p->id}"] : ['product.updated', $context, "product:{$version}"];
+                if ($p->stock !== null && $p->stock <= $threshold && ($isNew || $oldStock === null || $oldStock > $threshold)) {
+                    $events[] = ['product.low_stock', $context, "stock:{$version}"];
+                }
+            }
+        });
+        $this->workflows->fireAll($events);
+    }
+
+    /** @param list<array<string, mixed>> $items */
+    public function saveOrders(Store $store, array $items, bool $quiet = false): void
+    {
+        $known = Order::where('store_id', $store->id)->whereIn('external_id', array_column($items, 'external_id'))->get()->keyBy('external_id');
+        $events = [];
+        DB::transaction(function () use ($store, $items, $known, $quiet, &$events) {
+            foreach ($items as $data) {
+                $o = $known[$data['external_id']] ?? new Order(['store_id' => $store->id]);
+                $isNew = ! $o->exists;
+                $o->fill($data)->save();
+                $known[$data['external_id']] = $o;
+                if ($isNew && ! $quiet) {
+                    $events[] = ['order.created', ['order_id' => $o->id, 'total' => $o->total, 'currency' => $o->currency, 'status' => $o->status], "order:{$o->id}"];
+                }
+            }
+        });
+        $this->workflows->fireAll($events);
+    }
+
+    /**
+     * Products read from the public website are replaced by the real ones once the shop is connected.
+     * Drafts and approvals move along; anything without a match stays with the website copy.
+     */
+    public function adopt(Store $store): void
+    {
+        $web = Store::where('platform', 'web')->first();
+        if (! $web || $web->is($store)) {
+            return;
+        }
+        $clean = fn (?string $v) => mb_strtolower(trim((string) $v));
+        $path = fn (?string $url) => rtrim((string) parse_url((string) $url, PHP_URL_PATH), '/');
+        $real = $store->products()->get(['id', 'title', 'url', 'sku']);
+        $byUrl = $real->filter(fn ($p) => $path($p->url) !== '')->keyBy(fn ($p) => $path($p->url));
+        $bySku = $real->filter(fn ($p) => $p->sku)->keyBy(fn ($p) => $clean($p->sku));
+        $byTitle = $real->keyBy(fn ($p) => $clean($p->title));
+        DB::transaction(function () use ($web, $clean, $path, $byUrl, $bySku, $byTitle) {
+            foreach ($web->products()->get(['id', 'title', 'url', 'sku']) as $old) {
+                $match = $byUrl[$path($old->url)] ?? ($old->sku ? $bySku[$clean($old->sku)] ?? null : null) ?? $byTitle[$clean($old->title)] ?? null;
+                if (! $match) {
+                    continue;
+                }
+                ContentItem::where('product_id', $old->id)->update(['product_id' => $match->id]);
+                foreach (Approval::where('action_type', 'publish_product')->whereIn('status', ['pending', 'waiting'])->where('payload->product_id', $old->id)->get() as $approval) {
+                    $approval->update(['payload' => ['product_id' => $match->id] + $approval->payload]);
+                }
+                $old->delete();
+            }
+            if (! $web->products()->exists()) {
+                $web->delete();
+            }
+        });
+    }
+
+    /** @return array{score: int, checks: list<array{label: string, passed: bool, points: int}>} */
+    public static function score(Product $p): array
+    {
+        $images = count($p->images ?? []);
+        $checks = [
+            ['Title has 20 to 70 characters', mb_strlen($p->title) >= 20 && mb_strlen($p->title) <= 70, 20],
+            ['Description has 150 characters or more', mb_strlen((string) $p->description) >= 150, 25],
+            ['Has a photo', $images >= 1, 15],
+            ['Has three or more photos', $images >= 3, 5],
+            ['Has a price', $p->price !== null, 10],
+            ['Has a product code (SKU)', (bool) $p->sku, 5],
+            ['Has details like size or material', (bool) $p->specs, 5],
+            ['Has a title for Google', (bool) $p->meta_title, 7],
+            ['Has a description for Google', (bool) $p->meta_description, 8],
+        ];
+
+        return [
+            'score' => array_sum(array_map(fn ($c) => $c[1] ? $c[2] : 0, $checks)),
+            'checks' => array_map(fn ($c) => ['label' => $c[0], 'passed' => $c[1], 'points' => $c[2]], $checks),
+        ];
+    }
+}

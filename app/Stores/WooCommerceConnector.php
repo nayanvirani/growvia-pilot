@@ -1,0 +1,144 @@
+<?php
+
+namespace App\Stores;
+
+use App\Models\Integration;
+use App\Models\Product;
+use App\Support\SafeHttp;
+use Carbon\CarbonInterface;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Response;
+use Illuminate\Http\Request;
+
+class WooCommerceConnector implements Connector
+{
+    private const PER_PAGE = 50;
+
+    public function capabilities(): array
+    {
+        return ['product_read', 'product_write', 'order_read', 'webhooks'];
+    }
+
+    public function testConnection(Integration $integration): array
+    {
+        $this->request($integration, 'get', 'products', ['per_page' => 1]);
+
+        return ['ok' => true];
+    }
+
+    public function fetchProducts(Integration $integration, ?string $cursor, ?CarbonInterface $since): Page
+    {
+        return $this->paginate($integration, 'products', $cursor, $since, $this->product(...));
+    }
+
+    public function fetchOrders(Integration $integration, ?string $cursor, ?CarbonInterface $since): Page
+    {
+        return $this->paginate($integration, 'orders', $cursor, $since, $this->order(...));
+    }
+
+    public function publishProduct(Integration $integration, Product $product, array $changes): void
+    {
+        $body = array_filter([
+            'name' => $changes['title'] ?? null,
+            'description' => isset($changes['description']) ? nl2br(e($changes['description']), false) : null,
+        ], fn ($v) => $v !== null);
+        $this->request($integration, 'put', 'products/'.rawurlencode($product->external_id), $body);
+    }
+
+    public function registerWebhooks(Integration $integration, string $url): void
+    {
+        $existing = collect($this->request($integration, 'get', 'webhooks', ['per_page' => 100])->json())
+            ->where('delivery_url', $url)->pluck('topic')->all();
+        foreach (array_diff(['product.created', 'product.updated', 'order.created', 'order.updated'], $existing) as $topic) {
+            $this->request($integration, 'post', 'webhooks', [
+                'name' => 'CommercePilot '.$topic, 'topic' => $topic, 'delivery_url' => $url,
+                'secret' => $integration->credentials['webhook_secret'],
+            ]);
+        }
+    }
+
+    public function verifyWebhook(Integration $integration, Request $request): ?array
+    {
+        $expected = base64_encode(hash_hmac('sha256', $request->getContent(), $integration->credentials['webhook_secret'] ?? '', true));
+        if (empty($integration->credentials['webhook_secret']) || ! hash_equals($expected, (string) $request->header('X-WC-Webhook-Signature'))) {
+            return null;
+        }
+
+        return [(string) $request->header('X-WC-Webhook-Delivery-ID'), (string) $request->header('X-WC-Webhook-Topic')];
+    }
+
+    public function parseWebhook(string $topic, array $payload): ?array
+    {
+        return match (true) {
+            in_array($topic, ['product.created', 'product.updated'], true) => ['resource' => 'products', 'item' => $this->product($payload)],
+            in_array($topic, ['order.created', 'order.updated'], true) => ['resource' => 'orders', 'item' => $this->order($payload)],
+            default => null,
+        };
+    }
+
+    public function revoke(Integration $integration): void
+    {
+        // REST keys can only be revoked by the merchant in WooCommerce settings; we erase our copy.
+    }
+
+    private function paginate(Integration $integration, string $path, ?string $cursor, ?CarbonInterface $since, callable $map): Page
+    {
+        $page = max(1, (int) $cursor);
+        $query = ['per_page' => self::PER_PAGE, 'page' => $page, 'orderby' => 'id', 'order' => 'asc'];
+        if ($since) {
+            $query += ['modified_after' => $since->copy()->utc()->format('Y-m-d\TH:i:s'), 'dates_are_gmt' => 'true'];
+        }
+        $rows = $this->request($integration, 'get', $path, $query)->json();
+
+        return new Page(array_map($map, $rows), count($rows) === self::PER_PAGE ? (string) ($page + 1) : null);
+    }
+
+    private function request(Integration $integration, string $method, string $path, array $data = []): Response
+    {
+        $url = rtrim((string) $integration->store->domain, '/').'/wp-json/wc/v3/'.$path;
+        try {
+            $response = SafeHttp::client($url, httpsOnly: true)
+                ->withBasicAuth($integration->credentials['consumer_key'], $integration->credentials['consumer_secret'])
+                ->acceptJson()->{$method}($url, $data);
+        } catch (ConnectionException) {
+            throw new ConnectorException('WooCommerce did not respond.', 'retryable');
+        }
+        if (! $response->successful()) {
+            throw ConnectorException::fromResponse('WooCommerce', $response);
+        }
+        if (! is_array($response->json())) {
+            throw new ConnectorException('That address did not answer like a WooCommerce store.', 'validation');
+        }
+
+        return $response;
+    }
+
+    private function product(array $p): array
+    {
+        return [
+            'external_id' => (string) $p['id'],
+            'sku' => ($p['sku'] ?? '') ?: null,
+            'title' => ($p['name'] ?? '') ?: 'Untitled',
+            'description' => trim(html_entity_decode(strip_tags(($p['description'] ?? '') ?: ($p['short_description'] ?? '')))),
+            'price' => is_numeric($p['price'] ?? null) ? $p['price'] : null,
+            'stock' => isset($p['stock_quantity']) ? (int) $p['stock_quantity'] : null,
+            'status' => ($p['status'] ?? '') === 'publish' ? 'active' : 'draft',
+            'url' => $p['permalink'] ?? null,
+            'images' => array_values(array_filter(array_column($p['images'] ?? [], 'src'))),
+            'variants' => count($p['variations'] ?? []),
+            'specs' => array_map(fn ($a) => ['name' => $a['name'] ?? '', 'value' => implode(', ', $a['options'] ?? [])], $p['attributes'] ?? []),
+        ];
+    }
+
+    /** Buyer names, addresses and e-mails are deliberately not kept. */
+    private function order(array $o): array
+    {
+        return [
+            'external_id' => (string) $o['id'],
+            'total' => $o['total'] ?? 0,
+            'currency' => $o['currency'] ?? 'INR',
+            'status' => $o['status'] ?? 'unknown',
+            'placed_at' => isset($o['date_created_gmt']) ? $o['date_created_gmt'].'Z' : null,
+        ];
+    }
+}

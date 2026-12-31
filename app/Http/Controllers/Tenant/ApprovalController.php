@@ -1,0 +1,48 @@
+<?php
+
+namespace App\Http\Controllers\Tenant;
+
+use App\Approvals\Approvals;
+use App\Http\Controllers\Controller;
+use App\Models\Approval;
+use Illuminate\Http\Request;
+
+class ApprovalController extends Controller
+{
+    private const GROUPS = ['listings' => ['publish_product'], 'posts' => ['publish_channel', 'approve_content'], 'messages' => ['send_outreach']];
+
+    public function __construct(private Approvals $approvals) {}
+
+    public function index(Request $request)
+    {
+        $show = $request->validate(['show' => 'nullable|in:all,listings,posts,messages,history'])['show'] ?? 'all';
+        $open = Approval::where('status', 'pending')->selectRaw('action_type, COUNT(*) as n')->groupBy('action_type')->toBase()->pluck('n', 'action_type');
+        $sum = fn (array $types) => array_sum(array_map(fn ($t) => (int) ($open[$t] ?? 0), $types));
+        $query = Approval::with('contentItem:id,type,warnings,questions,agent_run_id,status', 'requester:id,name', 'reviewer:id,name')
+            ->when($show === 'history', fn ($q) => $q->where('status', '!=', 'pending'), fn ($q) => $q->where('status', 'pending')->when(isset(self::GROUPS[$show]), fn ($w) => $w->whereIn('action_type', self::GROUPS[$show])));
+
+        return ['counts' => ['all' => (int) $open->sum()] + array_map($sum, self::GROUPS), 'page' => $query->latest('id')->simplePaginate(20)];
+    }
+
+    public function decide(Request $request, Approval $approval)
+    {
+        $data = $request->validate(['approve' => 'required|boolean', 'note' => 'nullable|string|max:1000', 'confirmed' => 'boolean']);
+        if ($data['approve'] && ($data['confirmed'] ?? false) && $item = $approval->contentItem) {
+            $item->update(['questions' => array_map(fn ($q) => ['answer' => $q['answer'] ?? 'yes'] + $q, $item->questions ?? [])]);
+        }
+
+        return $this->approvals->decide($approval, $data['approve'], $data['note'] ?? null);
+    }
+
+    public function all(Request $request)
+    {
+        return $this->approvals->decideAll($request->validate(['approve' => 'required|boolean'])['approve']);
+    }
+
+    public function retry(Approval $approval)
+    {
+        $this->approvals->retry($approval);
+
+        return $approval->refresh();
+    }
+}

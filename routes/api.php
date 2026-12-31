@@ -1,0 +1,236 @@
+<?php
+
+use App\Http\Controllers\Admin;
+use App\Http\Controllers\OAuthController;
+use App\Http\Controllers\Tenant\AccountController;
+use App\Http\Controllers\Tenant\AgentController;
+use App\Http\Controllers\Tenant\ApprovalController;
+use App\Http\Controllers\Tenant\AutomationController;
+use App\Http\Controllers\Tenant\ConnectController;
+use App\Http\Controllers\Tenant\HomeController;
+use App\Http\Controllers\Tenant\LeadController;
+use App\Http\Controllers\Tenant\ProductController;
+use App\Http\Controllers\Tenant\ResearchController;
+use App\Http\Controllers\Tenant\StudioController;
+use App\Http\Controllers\Tenant\WorkspaceController;
+use App\Http\Controllers\TwoFactorController;
+use Illuminate\Support\Facades\Route;
+
+$twoFactor = function () {
+    Route::controller(TwoFactorController::class)->prefix('two-factor')->middleware('throttle:auth')->group(function () {
+        Route::post('/start', 'start');
+        Route::post('/confirm', 'confirm');
+        Route::post('/disable', 'disable');
+    });
+};
+
+/* ---------- workspace accounts ---------- */
+Route::controller(AccountController::class)->group(function () {
+    Route::get('/options', 'options');
+    Route::get('/invitations/{token}', 'invitation')->middleware('throttle:auth');
+    Route::middleware('throttle:auth')->group(function () {
+        Route::post('/register', 'register');
+        Route::post('/login', 'login');
+        Route::post('/login/code', 'code');
+        Route::post('/forgot-password', 'forgot');
+        Route::post('/reset-password', 'reset');
+    });
+    Route::middleware('auth:web')->group(function () {
+        Route::get('/me', 'me');
+        Route::post('/logout', 'logout');
+        Route::put('/password', 'password')->middleware('throttle:auth');
+        Route::post('/verify-email/again', 'resend')->middleware('throttle:3,1');
+        Route::post('/invitations/{token}/accept', 'accept');
+    });
+});
+Route::middleware('auth:web')->group($twoFactor);
+Route::post('/workspaces', [WorkspaceController::class, 'store'])->middleware(['auth:web', 'verified']);
+
+/* ---------- workspace ---------- */
+Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['run', 'approval', 'product', 'store', 'account', 'project', 'lead', 'icp', 'item', 'campaign', 'workflow', 'task', 'user', 'invitation', 'step'])->group(function () {
+    Route::controller(HomeController::class)->group(function () {
+        Route::get('/home', 'index');
+        Route::get('/notices', 'notices');
+        Route::post('/alerts/read', 'read');
+        Route::get('/tasks', 'tasks');
+        Route::post('/tasks', 'saveTask')->middleware('can.do:content.write');
+        Route::patch('/tasks/{task}', 'saveTask')->middleware('can.do:content.write');
+        Route::get('/analytics', 'analytics');
+        Route::post('/analytics/report', 'report')->middleware(['can.do:content.write', 'throttle:ai']);
+        Route::get('/analytics/export', 'exportReports')->middleware('can.do:data.export');
+    });
+    Route::controller(AgentController::class)->prefix('agent')->group(function () {
+        Route::get('/', 'index');
+        Route::get('/runs/{run}', 'show');
+        Route::middleware('can.do:content.write')->group(function () {
+            Route::post('/setup', 'setup')->middleware('throttle:ai');
+            Route::post('/plan', 'plan')->middleware('throttle:ai');
+            Route::post('/runs/{run}/begin', 'begin');
+            Route::post('/runs/{run}/{action}', 'control')->whereIn('action', ['pause', 'resume', 'stop']);
+            Route::post('/runs/{run}/steps/{step}/retry', 'retry');
+        });
+        Route::put('/rules', 'rules')->middleware('can.do:workspace.manage');
+    });
+    Route::controller(ApprovalController::class)->prefix('approvals')->group(function () {
+        Route::get('/', 'index');
+        Route::middleware('can.do:approvals.review')->group(function () {
+            Route::post('/all', 'all');
+            Route::post('/{approval}', 'decide');
+            Route::post('/{approval}/retry', 'retry');
+        });
+    });
+    Route::controller(ProductController::class)->prefix('products')->group(function () {
+        Route::get('/', 'index');
+        Route::get('/export', 'export')->middleware('can.do:data.export');
+        Route::get('/{product}', 'show');
+        Route::post('/{product}/improve', 'improve')->middleware(['can.do:content.write', 'throttle:ai']);
+    });
+    Route::controller(ConnectController::class)->prefix('connect')->group(function () {
+        Route::get('/', 'index');
+        Route::get('/csv/template', 'template');
+        Route::middleware('can.do:stores.manage')->group(function () {
+            Route::post('/csv', 'csv');
+            Route::post('/woocommerce', 'woocommerce');
+            Route::post('/stores/{store}/check', 'checkStore');
+            Route::post('/stores/{store}/sync', 'syncStore');
+            Route::delete('/stores/{store}', 'disconnectStore');
+            Route::put('/channels/{account}', 'choose');
+            Route::post('/channels/{account}/refresh', 'refreshChannel');
+            Route::delete('/channels/{account}', 'disconnectChannel');
+        });
+    });
+    Route::post('/connect/{provider}/start', [OAuthController::class, 'start'])->whereIn('provider', ['shopify', 'etsy', 'alibaba', 'meta', 'google', 'pinterest', 'mailchimp'])->middleware('can.do:stores.manage');
+    Route::controller(ResearchController::class)->prefix('research')->group(function () {
+        Route::get('/', 'index');
+        Route::get('/{project}', 'show');
+        Route::middleware('can.do:content.write')->group(function () {
+            Route::post('/', 'store')->middleware('throttle:ai');
+            Route::post('/{project}/again', 'again')->middleware('throttle:ai');
+            Route::post('/{project}/task', 'task');
+            Route::delete('/{project}', 'destroy');
+        });
+    });
+    Route::controller(LeadController::class)->group(function () {
+        Route::get('/leads', 'index');
+        Route::get('/leads/directory', 'directory');
+        Route::get('/leads/export', 'export')->middleware('can.do:data.export');
+        Route::get('/leads/{lead}', 'show');
+        Route::get('/icps', 'icps');
+        Route::middleware('can.do:content.write')->group(function () {
+            Route::post('/leads', 'store');
+            Route::post('/leads/import', 'import');
+            Route::post('/leads/search', 'search')->middleware('throttle:ai');
+            Route::post('/leads/save', 'save');
+            Route::patch('/leads/{lead}', 'update');
+            Route::post('/leads/{lead}/check', 'check');
+            Route::post('/leads/{lead}/message', 'message')->middleware('throttle:ai');
+            Route::post('/leads/{lead}/suppress', 'suppress');
+            Route::post('/icps', 'saveIcp');
+            Route::put('/icps/{icp}', 'saveIcp');
+            Route::delete('/icps/{icp}', 'deleteIcp');
+        });
+    });
+    Route::controller(StudioController::class)->group(function () {
+        Route::get('/content', 'index');
+        Route::get('/content/calendar', 'calendar');
+        Route::get('/content/ideas', 'ideas');
+        Route::get('/content/{item}', 'show');
+        Route::get('/brand', 'brand');
+        Route::get('/campaigns', 'campaigns');
+        Route::get('/campaigns/{campaign}', 'campaign');
+        Route::middleware('can.do:content.write')->group(function () {
+            Route::post('/content', 'store')->middleware('throttle:ai');
+            Route::put('/content/{item}', 'update');
+            Route::post('/content/{item}/rewrite', 'rewrite')->middleware('throttle:ai');
+            Route::post('/content/{item}/send', 'send');
+            Route::post('/content/{item}/posted', 'posted');
+            Route::delete('/content/{item}', 'destroy');
+            Route::put('/brand', 'saveBrand');
+            Route::post('/campaigns', 'saveCampaign');
+            Route::put('/campaigns/{campaign}', 'saveCampaign');
+            Route::delete('/campaigns/{campaign}', 'deleteCampaign');
+        });
+    });
+    Route::controller(AutomationController::class)->prefix('automations')->group(function () {
+        Route::get('/', 'index');
+        Route::get('/runs', 'runs');
+        Route::get('/{workflow}', 'show');
+        Route::middleware('can.do:workflows.manage')->group(function () {
+            Route::post('/', 'save');
+            Route::post('/draft', 'draft')->middleware('throttle:ai');
+            Route::post('/templates/{key}', 'useTemplate');
+            Route::put('/{workflow}', 'save');
+            Route::post('/{workflow}/status', 'status');
+            Route::post('/{workflow}/run', 'run');
+            Route::post('/runs/{run}/retry', 'retry');
+            Route::delete('/{workflow}', 'destroy');
+        });
+    });
+    Route::controller(WorkspaceController::class)->prefix('workspace')->group(function () {
+        Route::get('/', 'show');
+        Route::get('/members', 'members');
+        Route::get('/billing', 'billing');
+        Route::get('/activity', 'activity')->middleware('can.do:audit.view');
+        Route::get('/export', 'export')->middleware('can.do:workspace.manage');
+        Route::patch('/', 'update')->middleware('can.do:workspace.manage');
+        Route::delete('/', 'destroy');
+        Route::middleware('can.do:members.manage')->group(function () {
+            Route::post('/invitations', 'invite');
+            Route::delete('/invitations/{invitation}', 'cancelInvite');
+            Route::patch('/members/{user}', 'updateMember');
+            Route::delete('/members/{user}', 'removeMember');
+        });
+    });
+});
+
+/* ---------- super admin ---------- */
+Route::prefix('admin')->group(function () use ($twoFactor) {
+    Route::middleware('throttle:auth')->group(function () {
+        Route::post('/login', [Admin\AccountController::class, 'login']);
+        Route::post('/login/code', [Admin\AccountController::class, 'code']);
+    });
+    Route::middleware(['auth:admin', 'super'])->group(function () use ($twoFactor) {
+        $twoFactor();
+        Route::controller(Admin\AccountController::class)->group(function () {
+            Route::get('/me', 'me');
+            Route::post('/logout', 'logout');
+            Route::put('/password', 'password');
+            Route::get('/admins', 'admins');
+            Route::post('/admins', 'saveAdmin');
+            Route::put('/admins/{admin}', 'saveAdmin');
+            Route::get('/users', 'users');
+            Route::post('/users/{user}/reset-two-factor', 'resetTwoFactor');
+        });
+        Route::controller(Admin\PlatformController::class)->group(function () {
+            Route::get('/overview', 'overview');
+            Route::get('/settings', 'settings');
+            Route::put('/settings/{group}', 'saveSettings');
+            Route::post('/test/{what}', 'test')->whereIn('what', ['search', 'directory']);
+            Route::get('/plans', 'plans');
+            Route::post('/plans', 'savePlan');
+            Route::put('/plans/{plan}', 'savePlan');
+            Route::get('/activity', 'activity');
+        });
+        Route::controller(Admin\ProviderController::class)->prefix('providers/{kind}')->whereIn('kind', ['ai', 'mail'])->group(function () {
+            Route::get('/', 'index');
+            Route::post('/', 'save');
+            Route::post('/test', 'test');
+            Route::post('/test-all', 'testAll');
+            Route::put('/order', 'order');
+            Route::put('/{provider}', 'save')->whereNumber('provider');
+            Route::post('/{provider}/toggle', 'toggle')->whereNumber('provider');
+            Route::delete('/{provider}', 'destroy')->whereNumber('provider');
+        });
+        Route::controller(Admin\WorkspaceController::class)->group(function () {
+            Route::get('/workspaces', 'index');
+            Route::get('/workspaces/{tenant}', 'show');
+            Route::post('/workspaces/{tenant}/status', 'status');
+            Route::put('/workspaces/{tenant}/trial', 'trial');
+            Route::post('/workspaces/{tenant}/payments', 'savePayment');
+            Route::put('/workspaces/{tenant}/payments/{payment}', 'savePayment');
+            Route::post('/workspaces/{tenant}/payments/{payment}/void', 'voidPayment');
+            Route::get('/payments', 'payments');
+            Route::get('/payments/export', 'exportPayments');
+        });
+    });
+});

@@ -1,0 +1,257 @@
+import { useState } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { download, search, useGet, useSend } from '../lib/api';
+import { ask, toast } from '../lib/feedback';
+import { lines, useForm } from '../lib/form';
+import { day, many } from '../lib/format';
+import { Area, Bullets, Button, Card, Check, CopyButton, Field, Files, Grid, How, Line, Load, Mut, Note, Out, Page, Pager, Pill, Row, Rows, Select, Split, Table, Tabs, type Paged } from '../lib/ui';
+import { useMe } from './me';
+import { Score, Status, useGoal } from './shared';
+
+type Source = { id: number; type: string; source_url: string; collected_at: string; evidence: { title?: string; description?: string; excerpt?: string } | null };
+type Lead = { id: number; company: string; country: string | null; business_type: string | null; fit_score: number; status: string; sources: Source[] };
+type FullLead = Lead & { website: string | null; contact_channel: string | null; description: string | null; notes: string | null; icp_id: number | null; icp: { name: string } | null; score_reasons: { label: string; points: number; max: number }[] | null; message: { id: number; title: string; body: string; status: string; warnings: string[] | null } | null };
+type Icp = { id: number; name: string; product_category: string; company_size: string | null; use_case: string | null; keywords: string[] | null; countries: string[] | null; business_types: string[] | null; exclusions: string[] | null };
+
+const SOURCE: Record<string, string> = { manual: 'Added by hand', import: 'From a file', directory: 'OpenStreetMap', website: 'Its own website' };
+const TABS: [string, string][] = [['Companies', '/leads'], ['Ideal customers', '/leads/ideal']];
+const WHERE: [string, string][] = [['new', 'New'], ['qualified', 'Qualified, a good fit'], ['contacted', 'Contacted'], ['replied', 'Replied'], ['won', 'Won'], ['lost', 'Lost']];
+const useIcps = () => useGet<Icp[]>('/icps').data ?? [];
+const icpOptions = (list: Icp[]): [string | number, string][] => [['', 'None'], ...list.map((i): [number, string] => [i.id, i.name])];
+
+export function Leads() {
+    const { can } = useMe();
+    const goal = useGoal();
+    const [params, setParams] = useSearchParams();
+    const f = Object.fromEntries(params) as Record<string, string>;
+    const [words, setWords] = useState(f.search ?? '');
+    const [importing, setImporting] = useState(false);
+    const icps = useIcps();
+    const q = useGet<Paged<Lead>>(`/leads${search(f)}`);
+    const set = (key: string, value: string) => setParams(Object.fromEntries(Object.entries({ ...f, page: '', [key]: value }).filter(([, v]) => v)), { replace: true });
+    return (
+        <Page title="Lead Finder" lead="Shops and companies that could buy from you, each with its source and a score that explains itself."
+            actions={<>{can('data.export') && <Button href={download('/leads/export')}>Export CSV</Button>}{can('content.write') && <><Button onClick={() => setImporting(!importing)}>Import a file</Button><Button kind="main" to="/leads/find">Find companies</Button></>}</>}
+            agent={goal.can ? { text: 'The agent can search for companies that fit, read their websites and write a message for each. You approve and send them.', action: 'Find buyers for me', busy: goal.busy, onClick: () => goal.ask('Find shops that could stock my products and write a message for each') } : null}>
+            <How steps={['The agent describes your ideal customer. You can change it.', 'Find companies in the directory, import a file or add one by hand.', 'Open a good one, check why it fits and approve the message. You send it yourself.']} />
+            <Tabs items={TABS} />
+            {importing && <Import icps={icps} close={() => setImporting(false)} />}
+            <Card>
+                <form onSubmit={(e) => { e.preventDefault(); set('search', words); }}>
+                    <Grid min={170}>
+                        <Field label="Search" value={words} onValue={setWords} placeholder="Company, then Enter" />
+                        <Select label="Status" value={f.status} onValue={(v) => set('status', v)} options={[['', 'All'], ...WHERE, ['suppressed', 'Do not contact']]} />
+                        <Select label="Ideal customer" value={f.icp} onValue={(v) => set('icp', v)} options={[['', 'All'], ...icpOptions(icps).slice(1)]} />
+                        <Select label="Fit" value={f.fit} onValue={(v) => set('fit', v)} options={[['', 'Any fit'], ['good', '80 or more'], ['fair', '50 or more']]} />
+                    </Grid>
+                </form>
+                <Load q={q}>
+                    {(page) => (
+                        <>
+                            <Table head={['Company', 'Country', 'Fit', 'Status', 'Source', '']} empty={Object.keys(f).length ? 'No company matches. Change the filters.' : 'No companies yet. Press “Find companies”, or let the agent do it.'}
+                                rows={page.data.map((l) => [l.company, l.country ?? '', <Score n={l.fit_score} />, <Status of={l.status} />, SOURCE[l.sources[0]?.type] ?? '', <Button to={`/leads/${l.id}`} label={`Open ${l.company}`}>Open</Button>])} />
+                            <Pager page={page} go={(n) => setParams({ ...f, page: String(n) })} />
+                        </>
+                    )}
+                </Load>
+            </Card>
+        </Page>
+    );
+}
+
+function Import({ icps, close }: { icps: Icp[]; close: () => void }) {
+    const { send, busy, errors } = useSend<{ saved: number; skipped: string[] }>();
+    const [file, setFile] = useState<File | null>(null);
+    const [icp, setIcp] = useState('');
+    const [result, setResult] = useState<{ saved: number; skipped: string[] } | null>(null);
+    const go = () => {
+        if (!file) return toast('Choose a file first.', 'bad');
+        const body = new FormData();
+        body.append('file', file);
+        if (icp) body.append('icp_id', icp);
+        send({ path: '/leads/import', body, then: setResult });
+    };
+    return (
+        <Card title="Import a file" action={<Button onClick={close}>Close</Button>}>
+            {result ? <><Note tone={result.saved ? 'ok' : 'wait'}>{many(result.saved, 'company', 'companies')} added.</Note>{result.skipped.length > 0 && <><b>Left out</b><Bullets items={result.skipped} /></>}</> : (
+                <>
+                    <Files label="CSV file" onFile={setFile} error={errors.file} hint="Needed columns: company, source_url (the page where you found it). Optional: website, country, business_type, contact_channel, description" />
+                    <Select label="Score them against" value={icp} onValue={setIcp} options={icpOptions(icps)} />
+                    <Button kind="main" busy={busy} onClick={go}>Import</Button>
+                </>
+            )}
+        </Card>
+    );
+}
+
+export function Lead() {
+    const { id } = useParams();
+    const q = useGet<FullLead>(`/leads/${id}`);
+    return <Load q={q}>{(l) => <LeadPage key={`${l.id}-${l.message?.id}`} l={l} />}</Load>;
+}
+
+function LeadPage({ l }: { l: FullLead }) {
+    const { can } = useMe();
+    const icps = useIcps();
+    const { send, now, busy } = useSend();
+    const [offer, setOffer] = useState('');
+    const [notes, setNotes] = useState(l.notes ?? '');
+    const path = `/leads/${l.id}`;
+    const edit = can('content.write') && l.status !== 'suppressed';
+    const write = () => send({ path: `${path}/message`, body: { offer: offer || null }, say: 'Message written' });
+    const never = async () => { if ((await ask({ title: `Never contact ${l.company}?`, text: 'It goes on your do-not-contact list. It is not shown in searches again and cannot be added again.', action: 'Do not contact', danger: true })) !== null) send({ path: `${path}/suppress`, body: {}, say: 'On your do-not-contact list' }); };
+    const site = l.website ? (/^https?:/.test(l.website) ? l.website : `https://${l.website}`) : null;
+    return (
+        <Page title={l.company} back={['Lead Finder', '/leads']} lead={<>{[l.business_type, l.country].filter(Boolean).join(' in ') || 'Company'}{site && <>, <Out to={site}>{l.website!.replace(/^https?:\/\/(www\.)?|\/$/g, '')}</Out></>}</>} actions={edit && <Button kind="danger" onClick={() => void never()}>Do not contact</Button>}>
+            {l.status === 'suppressed' && <Note tone="bad">This company is on your do-not-contact list. No message can be written.</Note>}
+            <Split side={
+                <>
+                    <Card title={<>Why the fit is <Score n={l.fit_score} /></>}>
+                        <Rows>{(l.score_reasons ?? []).map((r) => <Line key={r.label} title={r.label}><span className="text-mut">{r.points} of {r.max}</span></Line>)}</Rows>
+                        {edit && <Select label="Scored against" value={l.icp_id ?? ''} onValue={(v) => send({ method: 'PATCH', path, body: { icp_id: v ? Number(v) : null } })} options={icpOptions(icps)} />}
+                    </Card>
+                    <Card title="Where this comes from">
+                        <Rows>{l.sources.map((s) => <Line key={s.id} title={<Out to={s.source_url}>{SOURCE[s.type] ?? 'Source'}</Out>} text={<>{s.evidence?.description || s.evidence?.title}{(s.evidence?.description || s.evidence?.title) && <br />}Collected {day(s.collected_at)}</>} />)}</Rows>
+                        {edit && l.website && <Button busy={now === `${path}/check`} onClick={() => send({ path: `${path}/check`, say: 'Website read' })}>Read its website again</Button>}
+                    </Card>
+                    {edit && <Card title="Status"><Select label="Where are you with this company?" value={l.status} onValue={(status) => send({ method: 'PATCH', path, body: { status }, say: 'Saved' })} options={WHERE} /></Card>}
+                </>
+            }>
+                <Card title="Message" action={l.message && <Status of={l.message.status} />}>
+                    {l.message ? (
+                        <>
+                            <Mut small>Written from the public information on this page. You send it yourself after approval.</Mut>
+                            <b>{l.message.title}</b>
+                            <div className="bg-ground rounded-lg p-4 break-words whitespace-pre-wrap">{l.message.body}</div>
+                            {(l.message.warnings ?? []).map((w) => <Note key={w} tone="wait">{w}</Note>)}
+                            <Row>
+                                {edit && ['draft', 'rejected'].includes(l.message.status) && <Button kind="main" busy={now?.endsWith('/send')} onClick={() => send({ path: `/content/${l.message!.id}/send`, say: 'Sent for approval' })}>Send for approval</Button>}
+                                {l.message.status === 'review' && <Button kind="main" to="/approvals?show=messages">Decide now</Button>}
+                                {l.message.status === 'approved' && <CopyButton value={`${l.message.title}\n\n${l.message.body}`}>Copy message</CopyButton>}
+                                {edit && <Button to={`/studio/${l.message.id}`}>Edit</Button>}
+                            </Row>
+                            {l.message.status === 'approved' && l.contact_channel && <Mut>Send it to: {l.contact_channel}</Mut>}
+                        </>
+                    ) : <Mut>No message yet.</Mut>}
+                    {edit && (
+                        <form className="border-line flex flex-col gap-3.5 border-t pt-4" onSubmit={(e) => { e.preventDefault(); write(); }}>
+                            <Area label="What do you offer them? (optional)" rows={2} value={offer} onValue={setOffer} placeholder="For example: two free samples and 30% trade discount" />
+                            <Button submit kind={l.message ? 'plain' : 'main'} busy={busy && now === `${path}/message`}>{l.message ? 'Write a new message' : 'Write a message'}</Button>
+                        </form>
+                    )}
+                </Card>
+                {l.description && <Card title="About"><p>{l.description}</p></Card>}
+                {can('content.write') && <Card title="Your notes"><Area label="Only your team sees this" value={notes} onValue={setNotes} /><Button disabled={!edit} onClick={() => send({ method: 'PATCH', path, body: { notes }, say: 'Saved' })}>Save note</Button></Card>}
+            </Split>
+        </Page>
+    );
+}
+
+const COUNTRIES = 'IN DE FR GB US CA AU NL BE AT CH IT ES PT SE NO DK FI IE PL CZ GR AE SA QA SG MY TH ID JP KR NZ ZA BR MX TR'.split(' ');
+const named = new Intl.DisplayNames(['en'], { type: 'region' });
+const countryOptions = COUNTRIES.map((c): [string, string] => [c, named.of(c)!]).sort((a, b) => a[1].localeCompare(b[1]));
+type Found = { id: string; company: string; website: string | null; city: string | null; business_type: string; source_url: string; known: boolean };
+
+export function Find() {
+    const go = useNavigate();
+    const { can } = useMe();
+    const icps = useIcps();
+    const dir = useGet<{ ready: boolean; categories: Record<string, string> }>('/leads/directory');
+    const { send, now, errors } = useSend();
+    const f = useForm({ category: 'gift', country_code: 'IN', city: '' }, errors);
+    const [found, setFound] = useState<{ search: string; results: Found[] } | null>(null);
+    const [picked, setPicked] = useState<string[]>([]);
+    const [icp, setIcp] = useState('');
+    const m = useForm({ company: '', source_url: '', website: '', country: '', business_type: '', contact_channel: '', icp_id: '' }, errors);
+    if (!can('content.write')) return <Note tone="wait">Your role can look at companies, but not add them.</Note>;
+    const free = found?.results.filter((r) => !r.known) ?? [];
+    return (
+        <Page title="Find companies" lead="Search the business directory, then keep only the companies that fit." back={['Lead Finder', '/leads']}>
+            <Load q={dir}>
+                {(d) => d.ready ? (
+                    <Card title="Search the directory">
+                        <form className="flex flex-col gap-4" onSubmit={f.submit((v) => send({ path: '/leads/search', body: { ...v, city: v.city || null, country: named.of(v.country_code) }, then: (r) => { setFound(r); setPicked([]); } }))}>
+                            <Grid min={200}>
+                                <Select label="Kind of business" {...f.at('category')} options={Object.entries(d.categories)} />
+                                <Select label="Country" {...f.at('country_code')} options={countryOptions} />
+                                <Field label="City (optional)" {...f.at('city')} hint="In the local language, for example München" />
+                            </Grid>
+                            <Button submit kind="main" busy={now === '/leads/search'}>Search</Button>
+                            {now === '/leads/search' && <Mut>Searching. A whole country can take up to half a minute.</Mut>}
+                        </form>
+                    </Card>
+                ) : <Note tone="wait">The business directory is not switched on by your provider yet. You can add companies by hand below, or import a file.</Note>}
+            </Load>
+            {found && (
+                <Card title={`${many(found.results.length, 'company', 'companies')} found`} action={free.length > 1 && <Button onClick={() => setPicked(picked.length === free.length ? [] : free.map((r) => r.id))}>{picked.length === free.length ? 'Choose none' : 'Choose all'}</Button>}>
+                    <div className="flex max-h-[520px] flex-col gap-3 overflow-y-auto">
+                        {found.results.map((r) => r.known ? <div key={r.id} className="flex items-center gap-2.5"><Pill>Already added</Pill>{r.company}</div> : <Check key={r.id} label={<b>{r.company}</b>} hint={[r.city, r.website ?? 'No website listed'].filter(Boolean).join(', ')} value={picked.includes(r.id)} onValue={(on) => setPicked(on ? [...picked, r.id] : picked.filter((x) => x !== r.id))} />)}
+                        {!found.results.length && <Mut>Nothing found. Try another city, or leave the city empty.</Mut>}
+                    </div>
+                    {free.length > 0 && (
+                        <>
+                            <Select label="Score them against" value={icp} onValue={setIcp} options={icpOptions(icps)} />
+                            <Button kind="main" disabled={!picked.length} busy={now === '/leads/save'} onClick={() => send({ path: '/leads/save', body: { search: found.search, ids: picked, icp_id: icp || null }, then: (r) => { toast(`${many(r.saved, 'company', 'companies')} added${r.skipped?.length ? `. Left out: ${r.skipped.length}` : ''}`); go('/leads'); } })}>Add {picked.length || ''} to my list</Button>
+                        </>
+                    )}
+                    <Mut small>Data © OpenStreetMap contributors, ODbL. Companies marked “Do not contact” are never shown.</Mut>
+                </Card>
+            )}
+            <Card title="Add one by hand">
+                <form className="flex flex-col gap-4" onSubmit={m.submit((v) => send({ path: '/leads', body: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, x || null])), say: 'Company added', then: (r) => go(`/leads/${r.id}`) }))}>
+                    <Grid min={240}>
+                        <Field label="Company" {...m.at('company')} required />
+                        <Field label="Where did you find it?" type="url" {...m.at('source_url')} placeholder="https://" hint="A public page. It is kept as the source." required />
+                        <Field label="Website" {...m.at('website')} />
+                        <Field label="Country" {...m.at('country')} />
+                        <Field label="Kind of business" {...m.at('business_type')} />
+                        <Field label="How to reach them" {...m.at('contact_channel')} hint="A general address or phone number, not a private one" />
+                        <Select label="Score against" {...m.at('icp_id')} options={icpOptions(icps)} />
+                    </Grid>
+                    <Button submit busy={now === '/leads'}>Add company</Button>
+                </form>
+            </Card>
+        </Page>
+    );
+}
+
+export function Ideal() {
+    const { can } = useMe();
+    const q = useGet<Icp[]>('/icps');
+    const [adding, setAdding] = useState(false);
+    return (
+        <Page title="Ideal customers" lead="Who you want to sell to. Every company is scored against this." actions={can('content.write') && <Button onClick={() => setAdding(true)}>Add another</Button>}>
+            <Tabs items={TABS} />
+            {adding && <IcpForm close={() => setAdding(false)} />}
+            <Load q={q}>{(list) => <>{list.map((i) => <IcpForm key={i.id} icp={i} />)}{!list.length && !adding && <Card><Mut>None yet. The AI agent describes your ideal customers during setup, or add one yourself.</Mut><Row>{can('content.write') && <Button kind="main" onClick={() => setAdding(true)}>Describe one</Button>}<Link className="link" to="/start">Run the setup</Link></Row></Card>}</>}</Load>
+        </Page>
+    );
+}
+
+function IcpForm({ icp, close }: { icp?: Icp; close?: () => void }) {
+    const { can } = useMe();
+    const { send, now, errors } = useSend();
+    const list = (v?: string[] | null) => (v ?? []).join(', ');
+    const f = useForm({ name: icp?.name ?? '', product_category: icp?.product_category ?? '', company_size: icp?.company_size ?? '', use_case: icp?.use_case ?? '', keywords: list(icp?.keywords), countries: list(icp?.countries), business_types: list(icp?.business_types), exclusions: list(icp?.exclusions) }, errors);
+    const path = icp ? `/icps/${icp.id}` : '/icps';
+    const remove = async () => { if ((await ask({ title: `Delete “${icp!.name}”?`, text: 'Companies scored against it stay in your list.', action: 'Delete', danger: true })) !== null) send({ method: 'DELETE', path, say: 'Deleted' }); };
+    return (
+        <Card title={icp?.name ?? 'New ideal customer'}>
+            <form className="flex flex-col gap-4" onSubmit={f.submit((v) => send({ method: icp ? 'PUT' : 'POST', path, body: { ...v, keywords: lines(v.keywords), countries: lines(v.countries), business_types: lines(v.business_types), exclusions: lines(v.exclusions) }, say: 'Saved. The scores were worked out again.', then: close }))}>
+                <fieldset className="flex flex-col gap-4" disabled={!can('content.write')}>
+                    <Grid min={240}>
+                        <Field label="Name" {...f.at('name')} placeholder="German home stores" required />
+                        <Field label="What they would buy" {...f.at('product_category')} placeholder="Home textiles" required />
+                        <Field label="Countries" {...f.at('countries')} hint="Separate with commas" />
+                        <Field label="Kinds of business" {...f.at('business_types')} hint="For example: Gift shops, Interior decoration" />
+                        <Field label="Company size" {...f.at('company_size')} />
+                        <Field label="How will they use it?" {...f.at('use_case')} />
+                    </Grid>
+                    <Field label="Words that show a fit" {...f.at('keywords')} hint="The app looks for these on the company’s own website" />
+                    <Field label="Leave out" {...f.at('exclusions')} hint="A company that uses one of these words scores 0" />
+                </fieldset>
+                {can('content.write') && <Row><Button submit kind="main" busy={now === path}>Save</Button>{icp ? <Button kind="danger" onClick={() => void remove()}>Delete</Button> : <Button onClick={close}>Cancel</Button>}</Row>}
+            </form>
+        </Card>
+    );
+}

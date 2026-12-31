@@ -1,0 +1,113 @@
+<?php
+
+namespace App\Http\Controllers\Tenant;
+
+use App\Billing\Billing;
+use App\Billing\PlanLimits;
+use App\Channels\Channels;
+use App\Http\Controllers\Controller;
+use App\Models\AgentRun;
+use App\Models\Alert;
+use App\Models\Approval;
+use App\Models\ChannelAccount;
+use App\Models\ContentItem;
+use App\Models\Lead;
+use App\Models\Product;
+use App\Models\Report;
+use App\Models\Store;
+use App\Models\Task;
+use App\Models\WorkflowRun;
+use App\Reports\Metrics;
+use App\Support\Csv;
+use App\Tenancy\TenantContext;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+
+/** Command Center, notices, tasks and analytics. */
+class HomeController extends Controller
+{
+    public function index(PlanLimits $limits)
+    {
+        $week = now()->subDays(7);
+
+        return [
+            'products' => Metrics::counts(Product::class, ['total' => '1 = 1', 'weak' => 'score < 50']),
+            'leads' => Metrics::counts(Lead::class, ['total' => "status <> 'suppressed'", 'qualified' => "status = 'qualified'"]),
+            'content' => Metrics::counts(ContentItem::class, ['open' => "status IN ('draft', 'review', 'approved')", 'scheduled' => "status = 'scheduled'"]),
+            'runs' => Metrics::counts(WorkflowRun::class, ['total' => 'created_at >= ?', 'failed' => "status = 'failed' AND created_at >= ?"], [$week, $week]),
+            'tasks' => Metrics::counts(Task::class, ['open' => "status = 'open'", 'due' => "status = 'open' AND due_on <= ?"], [now()->toDateString()]),
+            'pending' => Approval::where('status', 'pending')->count(),
+            'approvals' => Approval::where('status', 'pending')->latest('id')->limit(4)->get(['id', 'title', 'action_type']),
+            'weakest' => Product::where('score', '<', 80)->orderBy('score')->limit(4)->get(['id', 'title', 'score', 'images']),
+            'connections' => [
+                ...Store::where('status', '!=', 'disconnected')->get(['id', 'name', 'platform', 'status', 'last_synced_at'])->map(fn ($s) => $s->only(['name', 'status']) + ['kind' => $s->platform, 'at' => $s->last_synced_at]),
+                ...ChannelAccount::get(['id', 'name', 'provider', 'status', 'synced_at'])->map(fn ($a) => $a->only(['name', 'status']) + ['kind' => $a->provider, 'at' => $a->synced_at]),
+            ],
+            'usage' => $limits->summary(),
+            'agent' => AgentRun::latest('id')->first(['id', 'kind', 'title', 'status', 'steps']),
+        ];
+    }
+
+    /** Small and frequent: the frame around every page reads it. */
+    public function notices(TenantContext $context, Billing $billing)
+    {
+        $sub = $billing->current($context->tenant());
+
+        return [
+            'plan' => $sub->only(['status', 'period_end']) + ['grace_days' => (int) config('growvia.billing.grace_days')],
+            'pending' => Approval::where('status', 'pending')->count(), 'unread' => Alert::whereNull('read_at')->count(),
+            'items' => Alert::latest('id')->limit(15)->get(['id', 'level', 'message', 'link', 'read_at', 'created_at']),
+            'working' => config('queue.default') === 'sync' || (int) Cache::get('worker:main', 0) > now()->subMinutes(5)->getTimestamp(),
+            'to_connect' => (Store::whereNotIn('platform', ['web'])->where('status', 'connected')->exists() ? 0 : 1) + (ChannelAccount::where('status', 'connected')->exists() ? 0 : 1),
+        ];
+    }
+
+    public function read()
+    {
+        Alert::whereNull('read_at')->update(['read_at' => now()]);
+
+        return response()->noContent();
+    }
+
+    public function tasks(Request $request)
+    {
+        $status = $request->validate(['status' => 'nullable|in:open,done'])['status'] ?? 'open';
+
+        return Task::where('status', $status)->when($status === 'open', fn ($q) => $q->orderByRaw('CASE WHEN due_on IS NULL THEN 1 ELSE 0 END')->orderBy('due_on'))->latest('id')->simplePaginate(50);
+    }
+
+    public function saveTask(Request $request, ?Task $task = null)
+    {
+        $new = ! $task?->exists;
+        $data = $request->validate(['title' => ($new ? '' : 'sometimes|').'required|string|max:250', 'details' => 'nullable|string|max:5000', 'due_on' => 'nullable|date', 'status' => 'sometimes|in:open,done']);
+
+        return $new ? Task::create($data)->refresh() : tap($task)->update($data);
+    }
+
+    public function analytics()
+    {
+        return [
+            'scores' => Metrics::counts(Product::class, ['good' => 'score >= 80', 'fair' => 'score >= 50 AND score < 80', 'weak' => 'score < 50']),
+            'channels' => Channels::results(),
+            'revenue' => Metrics::revenue(30),
+            'has_orders' => Store::whereIn('platform', ['shopify', 'woocommerce', 'etsy'])->where('status', 'connected')->exists(),
+            'reports' => Report::latest('id')->limit(12)->get(),
+        ];
+    }
+
+    public function report(Metrics $metrics)
+    {
+        return response()->json($metrics->weekly(), 201);
+    }
+
+    public function exportReports()
+    {
+        return Csv::download('reports.csv', ['from', 'to', 'figure', 'this_week', 'week_before'], (function () {
+            foreach (Report::latest('id')->lazy() as $r) {
+                foreach ($r->metrics['compare'] as $label => [$now, $before]) {
+                    yield [$r->period_start->toDateString(), $r->period_end->toDateString(), $label, $now, $before];
+                }
+            }
+        })());
+    }
+}

@@ -1,0 +1,61 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/figtree';
+
+@theme {
+    --font-sans: 'Figtree Variable', 'Segoe UI', system-ui, sans-serif;
+    --color-ink: #14233a;
+    --color-mut: #506078;
+    --color-line: #dce3ec;
+    --color-edge: #aebbcb;
+    --color-ground: #f4f7fb;
+    --color-navy: #17365d;
+    --color-blue: #1f5fd0;
+    --color-sky: #e8f0fd;
+    --color-amber: #ffc44d;
+    --color-ok: #11603a;
+    --color-ok-soft: #dff3e7;
+    --color-wait: #754700;
+    --color-wait-soft: #fff0d2;
+    --color-bad: #9e281b;
+    --color-bad-soft: #fce4e1;
+    --color-info: #174aa6;
+    --color-off: #46556b;
+    --color-off-soft: #e9edf3;
+}
+
+@layer base {
+    body {
+        @apply bg-ground text-ink font-sans text-[15px] leading-normal antialiased;
+    }
+    button:not(:disabled),
+    summary,
+    label:has(input, select) {
+        cursor: pointer;
+    }
+    :focus-visible {
+        outline: 3px solid var(--color-blue);
+        outline-offset: 2px;
+    }
+    dialog::backdrop {
+        background: rgb(20 35 58 / 0.45);
+    }
+}
+
+@layer components {
+    .field {
+        @apply border-edge text-ink min-h-11 w-full rounded-lg border bg-white px-3 py-2 text-base;
+    }
+    .field[aria-invalid='true'] {
+        @apply border-bad;
+    }
+    .link {
+        @apply text-blue font-semibold underline-offset-2 hover:underline;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    * {
+        animation: none !important;
+        transition: none !important;
+    }
+}

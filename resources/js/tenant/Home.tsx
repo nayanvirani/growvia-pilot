@@ -1,0 +1,311 @@
+import { useState } from 'react';
+import { Link, Navigate, useSearchParams } from 'react-router-dom';
+import { download, search, useGet, useSend } from '../lib/api';
+import { ask, toast } from '../lib/feedback';
+import { useForm } from '../lib/form';
+import { day, many, money, number, sentence, when } from '../lib/format';
+import { Area, Bar, Bullets, Button, Card, Check, CopyButton, Field, Grid, How, Line, Load, Mut, Note, Out, Page, Pager, Pill, Row, Rows, Split, Table, Tabs, type Paged } from '../lib/ui';
+
+import { useMe } from './me';
+import { Score, Status, useGoal } from './shared';
+import { FIGURES, PROVIDERS, type Question, type Run, type Usage } from './types';
+
+/* ---------- Command Center ---------- */
+type Overview = {
+    products: { total: number; weak: number }; leads: { total: number; qualified: number }; content: { open: number; scheduled: number }; runs: { total: number; failed: number }; tasks: { open: number; due: number }; pending: number;
+    approvals: { id: number; title: string; action_type: string }[]; weakest: { id: number; title: string; score: number }[]; connections: { name: string; status: string; kind: string; at: string | null }[]; usage: Usage; agent: Run | null;
+};
+export const ACTION: Record<string, string> = { publish_product: 'Changes your store listing', publish_channel: 'Goes out through your account', approve_content: 'You use this text yourself', send_outreach: 'Creates a task. You send it yourself' };
+
+const Figure = ({ n, label, text, to }: { n: number; label: string; text: string; to: string }) => (
+    <Link to={to} className="border-line hover:border-blue flex flex-col gap-0.5 rounded-xl border bg-white px-4.5 py-4">
+        <span>{label}</span><span className="text-[32px] leading-tight font-bold">{number(n)}</span><span className="text-mut text-sm">{text}</span>
+    </Link>
+);
+
+export function Home() {
+    const { user, workspace, can } = useMe();
+    const q = useGet<Overview>('/home', (d) => (d?.agent && ['queued', 'running'].includes(d.agent.status) ? 5000 : false));
+    if (!workspace.onboarded && can('content.write')) return <Navigate to="/start" replace />;
+    const hour = new Date().getHours();
+    const hello = `Good ${hour < 12 ? 'morning' : hour < 18 ? 'afternoon' : 'evening'}, ${user.name.split(' ')[0]}`;
+    return (
+        <Load q={q}>
+            {(d) => {
+                const busy = d.agent && ['queued', 'running', 'paused'].includes(d.agent.status);
+                const link = d.agent?.kind === 'setup' ? `/start/building/${d.agent.id}` : `/agent/plan/${d.agent?.id}`;
+                const agent = busy ? { text: `The agent is working on: ${d.agent!.title}.`, action: 'See how far it is', to: link }
+                    : d.pending ? { text: `${many(d.pending, 'thing')} prepared for you. You only need to check ${d.pending === 1 ? 'it' : 'them'}.`, action: d.pending === 1 ? 'Check it' : 'Check them', to: '/approvals' }
+                    : !d.products.total ? { text: 'Give the agent your shop address and it prepares everything else.', action: 'Build everything for me', to: '/start' }
+                    : { text: 'Everything is checked. Tell the agent what you want next, in your own words.', action: 'Tell the agent', to: '/agent' };
+                return (
+                    <Page title={hello} lead="What needs you today, and how your shop is doing." agent={can('content.write') ? agent : null}>
+                        <Split side={
+                            <>
+                                <Card title="Connections" action={<Link className="link" to="/connect">All</Link>}>
+                                    <Rows>
+                                        {d.connections.map((c, i) => <Line key={i} title={c.name} text={`${PROVIDERS[c.kind] ?? c.kind}${c.at ? `, ${when(c.at)}` : ''}`}>{c.status === 'connected' ? <Pill tone="ok">Working</Pill> : <Button to={`/connect/${c.kind}`}>Fix it</Button>}</Line>)}
+                                        {!d.connections.some((c) => ['meta', 'pinterest', 'mailchimp', 'google'].includes(c.kind)) && <Line title="Marketing channel" text="Not connected"><Button to="/connect">Connect</Button></Line>}
+                                    </Rows>
+                                </Card>
+                                <Card title="Your week">
+                                    <Rows>
+                                        <Line title={`${many(d.tasks.open, 'task')} open`} text={d.tasks.due ? `${number(d.tasks.due)} due today or earlier` : 'Nothing due today'}><Button to="/tasks">Open</Button></Line>
+                                        <Line title="Weekly report" text="Your figures in plain words"><Button to="/analytics">Read</Button></Line>
+                                    </Rows>
+                                </Card>
+                            </>
+                        }>
+                            <Card title="Needs your decision">
+                                {d.approvals.length ? <Rows>{d.approvals.map((a) => <Line key={a.id} title={a.title} text={ACTION[a.action_type]}><Button to="/approvals" label={`Review ${a.title}`}>Review</Button></Line>)}</Rows> : <Mut>Nothing is waiting for you.</Mut>}
+                            </Card>
+                            <Card title="Listings with the most to gain">
+                                {d.weakest.length ? <Rows>{d.weakest.map((p) => <Line key={p.id} title={p.title}><Score n={p.score} /><Button to={`/products/${p.id}`} label={`Open ${p.title}`}>Open</Button></Line>)}</Rows> : d.products.total ? <Mut>All listings score 80 or more.</Mut> : <><Mut>No products yet.</Mut><Button to="/connect" kind="main">Add your products</Button></>}
+                            </Card>
+                        </Split>
+                        <Grid min={190}>
+                            <Figure n={d.products.total} label="Products" text={`${number(d.products.weak)} need work`} to="/products" />
+                            <Figure n={d.leads.total} label="Leads" text={`${number(d.leads.qualified)} qualified`} to="/leads" />
+                            <Figure n={d.content.open} label="Texts in progress" text={`${number(d.content.scheduled)} scheduled`} to="/studio" />
+                            <Figure n={d.runs.total} label="Automation runs, 7 days" text={`${number(d.runs.failed)} failed`} to="/automations/runs" />
+                        </Grid>
+                        <Card title="Usage this month"><Grid min={190}>{d.usage.map((u) => <Bar key={u.key} label={u.label} value={u.used} max={u.limit} />)}</Grid></Card>
+                    </Page>
+                );
+            }}
+        </Load>
+    );
+}
+
+/* ---------- Approvals ---------- */
+type Approval = {
+    id: number; title: string; action_type: string; status: string; needs: string | null; error: string | null; note: string | null; created_at: string; reviewed_at: string | null; payload: Record<string, any>;
+    content_item: { id: number; type: string; warnings: string[] | null; questions: Question[] | null; agent_run_id: number | null } | null; requester: { name: string } | null; reviewer: { name: string } | null;
+};
+type Counts = { all: number; listings: number; posts: number; messages: number };
+const FIELDS: Record<string, string> = { title: 'Title', description: 'Description', meta_title: 'Title for Google', meta_description: 'Description for Google' };
+
+export function Approvals() {
+    const { can } = useMe();
+    const [params, setParams] = useSearchParams();
+    const show = params.get('show') ?? 'all';
+    const page = Number(params.get('page')) || 1;
+    const q = useGet<{ counts: Counts; page: Paged<Approval> }>(`/approvals${search({ show, page })}`);
+    const { send, now } = useSend<{ done: number; left: number }>();
+    const all = async (approve: boolean) => {
+        const sure = await ask({ title: approve ? 'Approve everything without open questions?' : 'Reject everything?', text: approve ? 'Listings and posts go out at their planned time, or as soon as the matching account is connected.' : 'Nothing of this will be published. The drafts stay in the studio.', action: approve ? 'Approve all' : 'Reject all', danger: !approve });
+        if (sure !== null) send({ path: '/approvals/all', body: { approve }, then: (r) => toast(r.left ? `${r.done} done. ${r.left} still need your answer.` : `${r.done} done`) });
+    };
+    const tab = (label: string, key: string, n?: number): [string, string, boolean] => [n === undefined ? label : `${label} (${n})`, `/approvals${key === 'all' ? '' : `?show=${key}`}`, show === key];
+    return (
+        <Page title="Approvals" lead="Nothing leaves this workspace until an owner or admin approves it here.">
+            <How steps={['Read what will change and where it goes.', 'Tick the facts marked in yellow if they are true.', 'Approve it, or reject it with a note. Approved items run at once or at the time shown.']} />
+            <Load q={q}>
+                {({ counts, page: list }) => (
+                    <>
+                        {counts.all > 1 && show !== 'history' && can('approvals.review') && (
+                            <Card title={`${many(counts.all, 'thing')} ready`}>
+                                <p>{[counts.listings && many(counts.listings, 'listing'), counts.posts && many(counts.posts, 'post or text', 'posts and texts'), counts.messages && many(counts.messages, 'message to a buyer', 'messages to buyers')].filter(Boolean).join(', ')}. Items with an open question are left for you to read.</p>
+                                <Row><Button kind="main" busy={now === '/approvals/all'} onClick={() => void all(true)}>Approve all without questions</Button><Button kind="danger" onClick={() => void all(false)}>Reject all</Button></Row>
+                            </Card>
+                        )}
+                        <Tabs items={[tab('All', 'all', counts.all), tab('Listings', 'listings', counts.listings), tab('Posts and texts', 'posts', counts.posts), tab('Messages', 'messages', counts.messages), tab('History', 'history')]} />
+                        {list.data.map((a) => (show === 'history' ? <Past key={a.id} a={a} /> : <Decision key={a.id} a={a} />))}
+                        {!list.data.length && <Card><Mut>{show === 'history' ? 'Nothing was decided yet.' : 'Nothing is waiting for you.'}</Mut></Card>}
+                        <Pager page={list} go={(n) => setParams({ show, page: String(n) })} />
+                    </>
+                )}
+            </Load>
+        </Page>
+    );
+}
+
+const Text = ({ children }: { children: string }) => <div className="bg-ground max-h-72 overflow-y-auto rounded-lg p-3.5 break-words whitespace-pre-wrap">{children}</div>;
+
+function What({ a }: { a: Approval }) {
+    const p = a.payload;
+    if (a.action_type === 'publish_product') {
+        const changed = Object.keys(FIELDS).filter((k) => p.changes[k] && p.changes[k] !== p.before[k]);
+        return changed.length ? changed.map((k) => (
+            <div key={k} className="flex flex-col gap-2">
+                <b>{FIELDS[k]}</b>
+                <Grid min={260}>
+                    <div><Mut small>Now</Mut><Text>{p.before[k] || 'Empty'}</Text></div>
+                    <div><Mut small>After approval</Mut><div className="bg-ok-soft max-h-72 overflow-y-auto rounded-lg p-3.5 break-words whitespace-pre-wrap">{p.changes[k]}</div></div>
+                </Grid>
+            </div>
+        )) : <Mut>Nothing would change.</Mut>;
+    }
+    return (
+        <>
+            {(p.subject || p.title) && <b>{p.subject || p.title}</b>}
+            <Text>{p.body || 'No text'}</Text>
+            {a.action_type === 'publish_channel' && (
+                <Mut small>
+                    {p.target_name ? `Goes to ${p.target_name}. ` : `Goes out after you connect ${PROVIDERS[p.provider] ?? p.provider}. `}
+                    {p.publish_at ? `Planned for ${when(p.publish_at)}. ` : 'As soon as you approve it. '}
+                    {p.link && <Out to={p.link}>Link</Out>}{p.link && p.image_url && ', '}{p.image_url && <Out to={p.image_url}>photo</Out>}
+                </Mut>
+            )}
+        </>
+    );
+}
+
+function Decision({ a }: { a: Approval }) {
+    const { can } = useMe();
+    const { send, busy } = useSend();
+    const [note, setNote] = useState('');
+    const item = a.content_item;
+    const open = (item?.questions ?? []).filter((x) => x.answer !== 'yes');
+    const [sure, setSure] = useState<Record<number, boolean>>({});
+    const ready = open.every((_, i) => sure[i]);
+    const decide = (approve: boolean) => send({ path: `/approvals/${a.id}`, body: { approve, note: note || null, confirmed: approve && open.length > 0 }, say: approve ? (a.action_type === 'send_outreach' ? 'Approved. The message is under Tasks.' : 'Approved') : 'Rejected' });
+    return (
+        <Card title={a.title}>
+            <Mut small>{item?.agent_run_id ? 'Prepared by your AI agent' : a.requester ? `Asked by ${a.requester.name}` : 'Prepared by an automation'}, {when(a.created_at)}. {ACTION[a.action_type]}.</Mut>
+            <What a={a} />
+            {(item?.warnings ?? []).map((w) => <Note key={w} tone="wait">{w}</Note>)}
+            {open.length > 0 && (
+                <div className="bg-wait-soft flex flex-col gap-3 rounded-xl p-4">
+                    <b>Is this true?</b>
+                    {open.map((x, i) => <Check key={i} label={x.text} value={sure[i]} onValue={(v) => setSure({ ...sure, [i]: v })} />)}
+                    <p className="text-sm">Something is wrong? <Link className="link" to={`/studio/${item!.id}`}>Correct the text</Link></p>
+                </div>
+            )}
+            {can('approvals.review') ? (
+                <>
+                    <Field label="Note (optional)" value={note} onValue={setNote} />
+                    <Row>
+                        <Button kind="main" busy={busy} disabled={!ready} onClick={() => decide(true)}>{a.action_type === 'publish_product' ? 'Approve and update store' : 'Approve'}</Button>
+                        {item && a.action_type !== 'send_outreach' && <Button to={`/studio/${item.id}`}>Edit text</Button>}
+                        <Button kind="danger" busy={busy} onClick={() => decide(false)}>Reject</Button>
+                    </Row>
+                </>
+            ) : <Mut>An owner or admin decides this.</Mut>}
+        </Card>
+    );
+}
+
+function Past({ a }: { a: Approval }) {
+    const { can } = useMe();
+    const { send, busy } = useSend();
+    return (
+        <Card title={a.title} action={<Status of={a.status} />}>
+            <Mut small>{a.reviewed_at ? `${a.reviewer ? a.reviewer.name : 'Your agent’s rule'}, ${when(a.reviewed_at)}` : when(a.created_at)}{a.note ? `. Note: ${a.note}` : ''}</Mut>
+            {a.error && <Note tone="bad">{a.error}</Note>}
+            {a.status === 'waiting' && <Note tone="wait">Approved. It goes out after you connect {a.needs === 'store' ? 'your store' : PROVIDERS[a.needs ?? '']}. <Link className="font-bold underline" to={a.needs === 'store' ? '/connect' : `/connect/${a.needs}`}>Connect now</Link></Note>}
+            {a.status === 'failed' && can('approvals.review') && <Row><Button busy={busy} onClick={() => send({ path: `/approvals/${a.id}/retry`, say: 'Trying again' })}>Try again</Button>{a.content_item && <Button to={`/studio/${a.content_item.id}`}>Open the text</Button>}</Row>}
+        </Card>
+    );
+}
+
+/* ---------- Tasks ---------- */
+type Task = { id: number; title: string; details: string | null; due_on: string | null; status: string; link: string | null };
+const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+
+export function Tasks() {
+    const { can } = useMe();
+    const [params, setParams] = useSearchParams();
+    const done = params.get('show') === 'done';
+    const q = useGet<Paged<Task>>(`/tasks${search({ status: done ? 'done' : 'open', page: params.get('page') })}`);
+    const [adding, setAdding] = useState(false);
+    const { send, busy, errors } = useSend();
+    const f = useForm({ title: '', details: '', due_on: '' }, errors);
+    const group = (title: string, list: Task[]) => list.length > 0 && <Card title={title} key={title}><div className="divide-line flex flex-col divide-y">{list.map((t) => <OneTask key={t.id} t={t} />)}</div></Card>;
+    return (
+        <Page title="Tasks" lead="Work for people: messages to send, texts to post by hand and follow-ups." actions={can('content.write') && <Button kind="main" onClick={() => setAdding(!adding)}>Add task</Button>}>
+            {adding && (
+                <Card title="New task">
+                    <form className="flex flex-col gap-4" onSubmit={f.submit((v) => send({ path: '/tasks', body: { ...v, due_on: v.due_on || null }, say: 'Task added', then: () => { setAdding(false); f.setValues({ title: '', details: '', due_on: '' }); } }))}>
+                        <Field label="What needs to be done?" {...f.at('title')} required autoFocus />
+                        <Area label="Details (optional)" {...f.at('details')} />
+                        <Field label="Due (optional)" type="date" {...f.at('due_on')} />
+                        <Row><Button submit kind="main" busy={busy}>Add task</Button><Button onClick={() => setAdding(false)}>Cancel</Button></Row>
+                    </form>
+                </Card>
+            )}
+            <Tabs items={[['Open', '/tasks', !done], ['Done', '/tasks?show=done', done]]} />
+            <Load q={q}>
+                {(list) => (
+                    <>
+                        {done ? group('Done', list.data) : [group('Due now', list.data.filter((t) => t.due_on && t.due_on.slice(0, 10) <= today())), group('Later', list.data.filter((t) => !t.due_on || t.due_on.slice(0, 10) > today()))]}
+                        {!list.data.length && <Card><Mut>{done ? 'No finished tasks yet.' : 'No open tasks. When you approve a message to a buyer, it appears here.'}</Mut></Card>}
+                        <Pager page={list} go={(n) => setParams({ ...(done ? { show: 'done' } : {}), page: String(n) })} />
+                    </>
+                )}
+            </Load>
+        </Page>
+    );
+}
+
+function OneTask({ t }: { t: Task }) {
+    const { can } = useMe();
+    const { send, busy } = useSend();
+    return (
+        <div className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+                {can('content.write') ? <Check label={<b>{t.title}</b>} hint={t.due_on ? `Due ${day(t.due_on.slice(0, 10))}` : 'No date'} value={t.status === 'done'} onValue={() => !busy && send({ method: 'PATCH', path: `/tasks/${t.id}`, body: { status: t.status === 'done' ? 'open' : 'done' }, say: t.status === 'done' ? 'Open again' : 'Done' })} /> : <b>{t.title}</b>}
+                {t.link && <Button to={t.link} label={`Open ${t.title}`}>Open</Button>}
+            </div>
+            {t.details && <details className="pl-7.5"><summary className="link min-h-7 w-fit">Show the text</summary><div className="flex flex-col gap-2.5 pt-2"><Text>{t.details}</Text><CopyButton value={t.details}>Copy</CopyButton></div></details>}
+        </div>
+    );
+}
+
+/* ---------- Analytics ---------- */
+type Metric = { id: number; source: string; campaign_name: string; figures: Record<string, number | string | null>; created_at: string };
+type Report = { id: number; period_start: string; period_end: string; metrics: { compare: Record<string, [number, number]>; revenue: Money[]; pending: number }; summary: { headline: string; next_actions: string[] } | null };
+type Money = { currency: string; total: number; orders: number };
+
+export const figures = (f: Metric['figures']) => Object.entries(f).filter(([k, v]) => k !== 'currency' && v !== null).map(([k, v]) => `${sentence(k)} ${k === 'spend' || k === 'revenue' ? money(v, f.currency as string) : number(v)}`).join(', ');
+
+export function Analytics() {
+    const { can } = useMe();
+    const q = useGet<{ scores: { good: number; fair: number; weak: number }; channels: Metric[]; revenue: Money[]; has_orders: boolean; reports: Report[] }>('/analytics');
+    const { send, busy } = useSend();
+    const goal = useGoal();
+    const [open, setOpen] = useState<number | null>(null);
+    return (
+        <Page title="Analytics" lead="Only figures your connected accounts report. Nothing is estimated."
+            agent={goal.can ? { text: 'The agent can read these figures and plan what to do next.', action: 'Plan my next steps', busy: goal.busy, onClick: () => goal.ask('Look at my weakest listings and plan what to improve in the next two weeks') } : null}
+            actions={<>{can('data.export') && <Button href={download('/analytics/export')}>Export CSV</Button>}{can('content.write') && <Button kind="main" busy={busy} onClick={() => send({ path: '/analytics/report', say: 'Report created' })}>Create report now</Button>}</>}>
+            <Load q={q}>
+                {(d) => {
+                    const total = d.scores.good + d.scores.fair + d.scores.weak;
+                    const shown = d.reports.find((r) => r.id === open) ?? d.reports[0];
+                    return (
+                        <>
+                            <Card title={shown && shown !== d.reports[0] ? `Week to ${day(shown.period_end.slice(0, 10))}` : 'This week in words'}>
+                                {shown ? (
+                                    <>
+                                        <p className="text-[17px]">{shown.summary?.headline}</p>
+                                        {!!shown.summary?.next_actions.length && <><b>What to do next</b><Bullets items={shown.summary.next_actions} /></>}
+                                        <Table head={['Figure', 'This week', 'Week before']} rows={Object.entries(shown.metrics.compare).map(([k, [a, b]]) => [k, number(a), number(b)])} />
+                                        <Mut small>Report of {day(shown.period_end.slice(0, 10))}</Mut>
+                                    </>
+                                ) : <Mut>Your first report comes next Monday. You can also create one now. It uses 1 AI credit.</Mut>}
+                            </Card>
+                            <Split side={
+                                <>
+                                    <Card title="Orders, last 30 days">
+                                        {d.revenue.length ? <Rows>{d.revenue.map((r) => <Line key={r.currency} title={money(r.total, r.currency)} text={many(r.orders, 'order')} />)}</Rows> : d.has_orders ? <Mut>No orders in the last 30 days.</Mut> : <><Mut>Connect Shopify, WooCommerce or Etsy to see orders here.</Mut><Button to="/connect">Connect a store</Button></>}
+                                    </Card>
+                                    {d.reports.length > 1 && <Card title="Past reports"><Rows>{d.reports.map((r) => <Line key={r.id} title={day(r.period_end.slice(0, 10))}><Button onClick={() => { setOpen(r.id); scrollTo({ top: 0, behavior: 'smooth' }); }} label={`Open report of ${day(r.period_end.slice(0, 10))}`}>Open</Button></Line>)}</Rows></Card>}
+                                </>
+                            }>
+                                <Card title="Listing scores">
+                                    <Bar label="Good, 80 or more" value={d.scores.good} max={total} text={many(d.scores.good, 'product')} color="bg-ok" />
+                                    <Bar label="Fair, 50 to 79" value={d.scores.fair} max={total} text={many(d.scores.fair, 'product')} color="bg-[#C77F00]" />
+                                    <Bar label="Weak, below 50" value={d.scores.weak} max={total} text={many(d.scores.weak, 'product')} color="bg-bad" />
+                                </Card>
+                                <Card title="Channel results, last 30 days">
+                                    <Table head={['Campaign', 'Source', 'What it reports']} rows={d.channels.map((m) => [m.campaign_name, FIGURES[m.source] ?? m.source, figures(m.figures)])} empty={<>No connected account reports results yet. <Link className="link" to="/connect">Connect one</Link></>} />
+                                </Card>
+                            </Split>
+                        </>
+                    );
+                }}
+            </Load>
+        </Page>
+    );
+}

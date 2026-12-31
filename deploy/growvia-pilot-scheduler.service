@@ -1,0 +1,13 @@
+[Unit]
+Description=CommercePilot AI scheduler (planned posts, billing dates, reports, hourly updates)
+After=network-online.target mysql.service
+
+[Service]
+WorkingDirectory=@APP@
+ExecStart=@PHP@ artisan schedule:work
+Restart=always
+RestartSec=10
+UMask=0002
+
+[Install]
+WantedBy=default.target

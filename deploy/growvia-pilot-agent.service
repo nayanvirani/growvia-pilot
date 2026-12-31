@@ -1,0 +1,14 @@
+[Unit]
+Description=CommercePilot AI agent worker
+After=network-online.target mysql.service
+
+[Service]
+WorkingDirectory=@APP@
+ExecStart=@PHP@ artisan queue:work --queue=agent --tries=3 --timeout=300 --sleep=2 --max-time=3600
+Restart=always
+RestartSec=5
+# Files it creates in storage stay writable for the web server group.
+UMask=0002
+
+[Install]
+WantedBy=default.target

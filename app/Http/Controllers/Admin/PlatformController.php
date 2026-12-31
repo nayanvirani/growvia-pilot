@@ -1,0 +1,137 @@
+<?php
+
+namespace App\Http\Controllers\Admin;
+
+use App\Ai\WebSearch;
+use App\Http\Controllers\Controller;
+use App\Leads\DirectorySearch;
+use App\Models\AdminLog;
+use App\Models\AiUsage;
+use App\Models\Payment;
+use App\Models\Plan;
+use App\Models\ServiceProvider;
+use App\Models\Subscription;
+use App\Models\SyncRun;
+use App\Models\Tenant;
+use App\Platform\Providers;
+use App\Platform\Settings;
+use App\Support\UserError;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+
+/** Overview, settings, plans and the activity log. */
+class PlatformController extends Controller
+{
+    public function overview(Request $request)
+    {
+        $month = now()->startOfMonth();
+        $active = fn () => Tenant::where('status', 'active')->select('id');
+        $ending = Subscription::acrossTenants()->with('plan:id,name', 'tenant:id,name')->whereIn('tenant_id', $active())
+            ->where(fn ($q) => $q->whereIn('status', ['past_due', 'expired'])->orWhere(fn ($w) => $w->whereIn('status', ['active', 'trialing'])->where('period_end', '<=', now()->addDays(14))))->orderBy('period_end')->limit(10)->get();
+        $alive = fn (string $queue) => config('queue.default') === 'sync' || (int) Cache::get("worker:{$queue}", 0) > now()->subMinutes(5)->getTimestamp();
+        $providers = ServiceProvider::where('enabled', true)->orderBy('position')->get()->groupBy('kind');
+        $ai = AiUsage::acrossTenants()->where('created_at', '>=', $month)->selectRaw('COUNT(*) as requests, COALESCE(SUM(cost), 0) as cost')->toBase()->first();
+
+        return [
+            'workspaces' => Subscription::acrossTenants()->whereIn('tenant_id', $active())->groupBy('status')->selectRaw('status, COUNT(*) as n')->toBase()->pluck('n', 'status'),
+            'collected' => Payment::acrossTenants()->whereNull('voided_at')->where('amount', '>', 0)->where('paid_on', '>=', $month->toDateString())->groupBy('currency')->selectRaw('currency, SUM(amount) as total, COUNT(*) as payments')->toBase()->get(),
+            'ai' => ['requests' => (int) $ai->requests, 'cost' => (float) $ai->cost],
+            'ending' => $ending->map(fn ($s) => ['id' => $s->tenant_id, 'name' => $s->tenant->name, 'plan' => $s->plan->name, 'status' => $s->status, 'period_end' => $s->period_end]),
+            'resting' => $providers->flatten()->filter->resting()->values()->map->only(['kind', 'name', 'rest_reason', 'resting_until']),
+            'system' => ['main' => $alive('main'), 'agent' => $alive('agent'), 'failed_jobs' => DB::table('failed_jobs')->count(), 'last_sync' => SyncRun::acrossTenants()->where('status', 'succeeded')->max('finished_at')],
+            'checklist' => [
+                'server' => str_starts_with((string) config('app.url'), 'https://') && $alive('main') && $alive('agent'), 'two_factor' => $request->user('admin')->hasTwoFactor(), 'billing' => (bool) config('growvia.billing.instructions'),
+                'mail' => count($providers['mail'] ?? []), 'ai' => count($providers['ai'] ?? []), 'agent' => config('growvia.agent.enabled') && WebSearch::ready() && isset($providers['ai']),
+                'store' => array_any(['shopify', 'etsy', 'alibaba'], Providers::ready(...)), 'channel' => array_any(Providers::CHANNELS, Providers::ready(...)), 'workspace' => Tenant::whereNotNull('onboarded_at')->exists(),
+            ],
+        ];
+    }
+
+    public function settings()
+    {
+        $names = ['shopify', 'woocommerce', 'etsy', 'alibaba', 'meta', 'google', 'pinterest', 'mailchimp', 'directory'];
+
+        return [
+            'values' => Settings::show(), 'address' => rtrim(config('app.url'), '/'), 'search_ready' => WebSearch::ready(),
+            'status' => array_combine($names, array_map(fn ($n) => ['configured' => Providers::configured($n), 'enabled' => (bool) config("growvia.{$n}.enabled")], $names)),
+        ];
+    }
+
+    public function saveSettings(Request $request, string $group)
+    {
+        $fields = Settings::groups()[$group] ?? abort(404);
+        $input = $request->validate(['values' => 'required|array'])['values'];
+        $values = $errors = [];
+        // Secrets that were not touched are not sent back, so they stay as they were.
+        foreach (array_intersect_key($fields, $input) as $key => $field) {
+            $value = is_string($input[$key]) ? trim($input[$key]) : $input[$key];
+            $value = $value === '' ? null : $value;
+            $check = Validator::make(['v' => $value], ['v' => Settings::rules($field)], [], ['v' => mb_strtolower($field['label'])]);
+            if ($check->fails()) {
+                $errors[$key] = $check->errors()->first();
+            } else {
+                $values[$key] = $value === null ? null : match ($field['type']) {
+                    'bool' => (bool) $value, 'int' => (int) $value, 'number' => (float) $value, default => (string) $value
+                };
+            }
+        }
+        if (($values['growvia.admin_2fa'] ?? false) && ! $request->user('admin')->hasTwoFactor()) {
+            $errors['growvia.admin_2fa'] = 'Turn on two-step sign-in for your own account first.';
+        }
+        if ($errors) {
+            throw ValidationException::withMessages($errors);
+        }
+        Settings::save($group, $values);
+        if ($group === 'billing') {
+            Subscription::acrossTenants()->update(['next_change_at' => now()]); // Grace and reminder dates depend on these.
+        }
+        AdminLog::record('settings.saved', $group, ['fields' => implode(', ', array_map(fn ($k) => $fields[$k]['label'], array_keys($values)))]);
+
+        return $this->settings();
+    }
+
+    public function test(string $what, WebSearch $search, DirectorySearch $directory)
+    {
+        return ['message' => match ($what) {
+            'search' => ($n = count($search->find('handmade cotton table linen shop', 5))) ? "Working. {$n} pages found." : throw new UserError('The search answered, but found nothing.'),
+            'directory' => $directory->ping(),
+        }];
+    }
+
+    public function plans()
+    {
+        $used = Tenant::groupBy('plan_id')->selectRaw('plan_id, COUNT(*) as n')->toBase()->pluck('n', 'plan_id');
+
+        return Plan::orderBy('sort')->get()->map(fn ($p) => $p->toArray() + ['workspaces' => $used[$p->id] ?? 0]);
+    }
+
+    public function savePlan(Request $request, ?Plan $plan = null)
+    {
+        $keys = ['stores', 'ai_credits', 'leads', 'workflows', 'members'];
+        $data = $request->validate([
+            'name' => 'required|string|max:60', 'description' => 'nullable|string|max:250', 'price_inr' => 'nullable|integer|min:0|max:100000000', 'active' => 'boolean', 'sort' => 'integer|min:0|max:1000',
+            'limits' => 'required|array:'.implode(',', $keys), ...array_fill_keys(array_map(fn ($k) => "limits.{$k}", $keys), 'required|integer|min:0|max:100000000'),
+        ]);
+        if ($plan?->exists) {
+            if (! ($data['active'] ?? true) && config('growvia.billing.trial_plan') === $plan->slug) {
+                throw new UserError('New workspaces start on this plan. Choose another trial plan first.');
+            }
+            $plan->update($data);
+        } else {
+            $slug = Str::slug($data['name']) ?: 'plan';
+            $plan = Plan::create($data + ['slug' => Plan::where('slug', $slug)->exists() ? $slug.'-'.Str::lower(Str::random(4)) : $slug]);
+        }
+        AdminLog::record('plan.saved', $plan->name);
+
+        return $this->plans();
+    }
+
+    public function activity()
+    {
+        return AdminLog::with('admin:id,name')->latest('id')->simplePaginate(40);
+    }
+}

@@ -1,0 +1,33 @@
+<?php
+
+use App\Http\Middleware\RequireAbility;
+use App\Http\Middleware\ResolveTenant;
+use App\Http\Middleware\SuperAdmin;
+use App\Support\UserError;
+use Illuminate\Foundation\Application;
+use Illuminate\Foundation\Configuration\Exceptions;
+use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Request;
+use Illuminate\Routing\Middleware\SubstituteBindings;
+use Illuminate\Support\Facades\Route;
+
+return Application::configure(basePath: dirname(__DIR__))
+    ->withRouting(
+        web: __DIR__.'/../routes/web.php',
+        commands: __DIR__.'/../routes/console.php',
+        health: '/up',
+        // The browser app is on the same address, so its API uses the normal session and CSRF protection.
+        then: fn () => Route::middleware(['web', 'throttle:api'])->prefix('api')->group(__DIR__.'/../routes/api.php'),
+    )
+    ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->alias(['tenant' => ResolveTenant::class, 'can.do' => RequireAbility::class, 'super' => SuperAdmin::class]);
+        // The tenant must be known before route models are looked up.
+        $middleware->prependToPriorityList(SubstituteBindings::class, ResolveTenant::class);
+        $middleware->preventRequestForgery(except: ['webhooks/*']);
+        $middleware->redirectGuestsTo('/login');
+    })
+    ->withExceptions(function (Exceptions $exceptions): void {
+        $exceptions->shouldRenderJsonWhen(fn (Request $request) => $request->is('api/*') || $request->expectsJson());
+        $exceptions->dontReport(UserError::class);
+        $exceptions->render(fn (UserError $e) => response()->json(['message' => $e->getMessage()], 422));
+    })->create();

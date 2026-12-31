@@ -1,0 +1,327 @@
+<?php
+
+namespace App\Agent;
+
+use App\Ai\AiException;
+use App\Ai\AiRouter;
+use App\Ai\Prompts;
+use App\Billing\Billing;
+use App\Jobs\RunAgent;
+use App\Leads\DirectorySearch;
+use App\Models\AgentRun;
+use App\Models\AiUsage;
+use App\Models\Approval;
+use App\Models\Icp;
+use App\Models\Tenant;
+use App\Notifications\AgentFinished;
+use App\Support\Audit;
+use App\Support\UserError;
+use App\Tenancy\TenantContext;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * The master agent. It plans the steps, runs one specialist per queued job and keeps going when one of them
+ * fails. Everything it makes is a draft: publishing and contacting people stays behind approvals.
+ */
+class Agent
+{
+    /** Key => title and what it does, in the order of a full setup. */
+    public const SETUP = [
+        'business' => ['Business', 'Reads your shop and learns what you sell'],
+        'brand' => ['Brand voice', 'Learns how you speak to customers'],
+        'market' => ['Market', 'Picks the best countries and buyers'],
+        'keywords' => ['Keywords', 'Finds the words buyers search for'],
+        'competitors' => ['Competitors', 'Finds and reads similar shops'],
+        'listings' => ['Listings', 'Rewrites weak titles and descriptions'],
+        'buyers' => ['Buyers', 'Finds companies that could order'],
+        'content' => ['Content', 'Writes posts, e-mails and image ideas'],
+        'campaigns' => ['Campaigns', 'Plans goals and tracking links'],
+        'automations' => ['Automations', 'Turns on routines that fit your shop'],
+    ];
+
+    /** What a plan made from the owner's sentence may use, with the arguments each tool reads. */
+    public const TOOLS = [
+        'buyers' => 'Find companies in the business directory. category: one of the directory keys, country, country_code, city: large city in the local language, count: at most 20',
+        'outreach' => 'Write messages to the best matching companies already found. text: what we offer, count: at most 10',
+        'research' => 'Answer a market question from public pages. text: the question, country',
+        'listings' => 'Rewrite the weakest product listings. count: at most 10',
+        'content' => 'Write social posts. text: what they are about, count: at most 7',
+        'campaigns' => 'Plan one campaign. text: its goal',
+        'task' => 'Remind the owner to do something. text: the task, count: days from now',
+    ];
+
+    public const RULES = ['mode' => 'prepare', 'schedule' => 'weekly', 'max_credits' => 100, 'sources' => ['shop' => true, 'web' => true, 'directory' => true]];
+
+    private const OPEN = ['queued', 'running', 'paused'];
+
+    public function __construct(private TenantContext $context, private AiRouter $ai, private Prompts $prompts, private Billing $billing) {}
+
+    public static function rules(Tenant $tenant): array
+    {
+        return array_replace_recursive(self::RULES, $tenant->agent ?? []);
+    }
+
+    /** @param array{url?: ?string, about?: ?string} $input */
+    public function setup(array $input): AgentRun
+    {
+        $steps = array_map(fn ($key) => ['key' => $key, 'title' => self::SETUP[$key][0], 'about' => self::SETUP[$key][1], 'args' => [], 'status' => 'todo', 'note' => null, 'link' => null], array_keys(self::SETUP));
+
+        return $this->start('setup', 'Set up your workspace', $steps, $input);
+    }
+
+    /** Makes a plan from one sentence. Nothing runs until the owner presses Start. */
+    public function plan(string $goal): AgentRun
+    {
+        $this->assertOn();
+        $tenant = $this->context->tenant();
+        $plan = $this->ai->run($this->prompts->goal($goal, self::TOOLS, ['directory_categories' => array_map(fn ($c) => $c[0], DirectorySearch::CATEGORIES), 'profile' => $tenant->profile, 'ideal_customers' => Icp::limit(5)->pluck('name')->all(), 'target_countries' => $tenant->profile['countries'] ?? []]))->data;
+        $steps = [];
+        foreach (array_slice($plan['steps'], 0, 6) as $s) {
+            if (isset(self::TOOLS[$s['tool']])) {
+                $steps[] = ['key' => $s['tool'], 'title' => mb_substr($s['title'], 0, 200), 'about' => $s['why'], 'args' => array_filter(array_diff_key($s, ['tool' => 1, 'title' => 1, 'why' => 1])), 'status' => 'todo', 'note' => null, 'link' => null];
+            }
+        }
+        if (! $steps) {
+            throw new UserError('I could not turn that into a plan. Try saying what you want to reach, for example "more gift shops in Germany".');
+        }
+
+        return AgentRun::create(['kind' => 'goal', 'title' => mb_substr($plan['title'] ?: $goal, 0, 250), 'goal' => $goal, 'steps' => $steps, 'state' => ['question' => $plan['question'] ?: null], 'status' => 'draft', 'max_credits' => min(40, (int) config('growvia.agent.max_credits')), 'started_by' => Audit::userId()]);
+    }
+
+    public function weekly(): ?AgentRun
+    {
+        $rules = self::rules($this->context->tenant());
+        $make = fn ($key, $title, $about, $args = []) => ['key' => $key, 'title' => $title, 'about' => $about, 'args' => $args, 'status' => 'todo', 'note' => null, 'link' => null];
+        $steps = $rules['mode'] === 'suggest' ? [] : [
+            $make('listings', 'Listings', 'Improves the weakest listings', ['count' => 5]),
+            $make('content', 'Content', 'Plans the next posts', ['count' => 3]),
+            $make('buyers', 'Buyers', 'Looks for new companies', ['count' => 10]),
+        ];
+        $steps[] = $make('results', 'Results', 'Reads your numbers and picks the next actions');
+        if ($this->used() >= $rules['max_credits']) {
+            return null; // The owner's own monthly limit is reached.
+        }
+
+        return $this->start('weekly', 'New ideas for this week', $steps, []);
+    }
+
+    /** Starts a plan the owner has looked at. */
+    public function begin(AgentRun $run, ?string $answer = null): AgentRun
+    {
+        if ($run->status !== 'draft') {
+            throw new UserError('This plan was already started.');
+        }
+        $this->assertFree();
+        $run->update(['status' => 'queued', 'state' => ['answer' => $answer] + ($run->state ?? [])]);
+        $this->queue($run);
+
+        return $run;
+    }
+
+    public function pause(AgentRun $run): void
+    {
+        AgentRun::whereKey($run->id)->whereIn('status', ['queued', 'running'])->update(['status' => 'paused']);
+    }
+
+    public function resume(AgentRun $run): void
+    {
+        if (AgentRun::whereKey($run->id)->where('status', 'paused')->update(['status' => 'queued'])) {
+            $this->queue($run);
+        }
+    }
+
+    public function stop(AgentRun $run): void
+    {
+        AgentRun::whereKey($run->id)->whereIn('status', [...self::OPEN, 'draft'])->update(['status' => 'stopped', 'finished_at' => now()]);
+    }
+
+    /** Runs one step again, for example after a missing account was added. */
+    public function retry(AgentRun $run, int $index): void
+    {
+        $steps = $run->steps;
+        if (in_array($run->status, self::OPEN, true) || ! in_array($steps[$index]['status'] ?? '', ['failed', 'skipped'], true)) {
+            throw new UserError('This step cannot be started again right now.');
+        }
+        $this->assertFree();
+        $steps[$index] = ['status' => 'todo', 'note' => null] + $steps[$index];
+        // The cap counts per start, so a retry can finish its work.
+        $run->update(['steps' => $steps, 'status' => 'queued', 'finished_at' => null, 'max_credits' => $this->spent($run)['credits'] + (int) config('growvia.agent.max_credits')]);
+        $this->queue($run);
+    }
+
+    /** Runs the next step. Called by the queue, one step per job, so pausing and stopping work at once. */
+    public function work(AgentRun $run): void
+    {
+        // Resuming during a step queues a second job. It gives way here, and the first one carries on.
+        $lock = Cache::lock("agent-run:{$run->id}", 330);
+        if (! $lock->get()) {
+            return;
+        }
+        try {
+            $more = $this->step($run);
+        } finally {
+            $lock->release();
+        }
+        if ($more) {
+            $this->queue($run);
+        }
+    }
+
+    /** @return bool Whether the next step should be queued */
+    private function step(AgentRun $run): bool
+    {
+        $run->refresh();
+        if ($run->status === 'queued' && ! $this->claim($run)) {
+            return false; // Enough others are running. The scheduler starts it when a place is free.
+        }
+        if ($run->status !== 'running') {
+            return false;
+        }
+        if (! $this->billing->current($this->context->tenant())->usable()) {
+            $run->update(['status' => 'paused']);
+
+            return false;
+        }
+        // A step left at "now" belongs to a worker that was stopped half way.
+        $index = array_find_key($run->steps, fn ($s) => in_array($s['status'], ['todo', 'now'], true));
+        if ($index === null) {
+            $this->finish($run);
+
+            return false;
+        }
+        $this->mark($run, $index, ['status' => 'now', 'started' => now()->toIso8601String()]);
+        $this->ai->agentRunId = $run->id;
+        $step = $run->steps[$index];
+        try {
+            [$note, $link] = Audit::as('AI Agent', fn () => app(Specialists::class)->run($run, $step['key'], $step['args'] ?? []));
+            $result = ['status' => 'done', 'note' => $note, 'link' => $link];
+        } catch (AiException $e) {
+            if ($e->retryAt) {
+                $this->mark($run, $index, ['status' => 'todo', 'note' => $e->getMessage()], ['resume_at' => $e->retryAt->toIso8601String()]);
+                RunAgent::dispatch($run->id, $run->tenant_id)->delay($e->retryAt);
+
+                return false;
+            }
+            $result = ['status' => 'failed', 'note' => $e->getMessage()];
+        } catch (Skip $e) {
+            $result = ['status' => 'skipped', 'note' => $e->getMessage()];
+        } catch (UserError $e) {
+            $result = ['status' => 'failed', 'note' => $e->getMessage()];
+        } catch (\Throwable $e) {
+            report($e);
+            $result = ['status' => 'failed', 'note' => 'Something went wrong on our side. Press Try again.'];
+        } finally {
+            $this->ai->agentRunId = null;
+        }
+        $this->mark($run, $index, $result, ['resume_at' => null]);
+        if (array_any($run->steps, fn ($s) => $s['status'] === 'todo') || $run->status !== 'running') {
+            return in_array($run->status, ['running', 'queued'], true);
+        }
+        $this->finish($run);
+
+        return false;
+    }
+
+    /** @return array{credits: int, cost: float} */
+    public function spent(AgentRun $run): array
+    {
+        $row = AiUsage::where('agent_run_id', $run->id)->where('status', '!=', 'failed')->selectRaw('COALESCE(SUM(credits), 0) as credits, COALESCE(SUM(cost), 0) as cost')->toBase()->first();
+
+        return ['credits' => (int) $row->credits, 'cost' => (float) $row->cost];
+    }
+
+    /** Credits the agent used this month, all runs together. */
+    public function used(): int
+    {
+        return (int) AiUsage::whereNotNull('agent_run_id')->where('created_at', '>=', now()->startOfMonth())->where('status', '!=', 'failed')->sum('credits');
+    }
+
+    /** When the regular run is due next, or null when the owner only wants it on request. */
+    public static function nextAt(Tenant $tenant): ?CarbonImmutable
+    {
+        $now = CarbonImmutable::now($tenant->timezone);
+        $at = match (self::rules($tenant)['schedule']) {
+            'daily' => $now->addDay()->setTime(7, 0), 'weekly' => $now->next(CarbonImmutable::MONDAY)->setTime(7, 0), default => null,
+        };
+
+        return $at?->utc();
+    }
+
+    private function start(string $kind, string $title, array $steps, array $input): AgentRun
+    {
+        $this->assertOn();
+        $run = DB::transaction(function () use ($kind, $title, $steps, $input) {
+            Tenant::whereKey($this->context->id())->lockForUpdate()->first(['id']);
+            $this->assertFree();
+
+            return AgentRun::create(['kind' => $kind, 'title' => $title, 'input' => $input, 'steps' => $steps, 'state' => [], 'status' => 'queued', 'max_credits' => (int) config('growvia.agent.max_credits'), 'started_by' => Audit::userId()]);
+        });
+        $this->queue($run);
+
+        return $run;
+    }
+
+    private function assertOn(): void
+    {
+        if (! config('growvia.agent.enabled')) {
+            throw new UserError('The AI agent is switched off by your provider.');
+        }
+    }
+
+    private function assertFree(): void
+    {
+        if (AgentRun::whereIn('status', self::OPEN)->exists()) {
+            throw new UserError('The agent is already working. Wait until it is done, or stop it first.');
+        }
+    }
+
+    private function claim(AgentRun $run): bool
+    {
+        return DB::transaction(function () use ($run) {
+            $busy = AgentRun::acrossTenants()->where('status', 'running')->where('id', '!=', $run->id)->lockForUpdate()->count();
+            if ($busy >= max(1, (int) config('growvia.agent.max_parallel'))) {
+                return false;
+            }
+            $claimed = AgentRun::whereKey($run->id)->where('status', 'queued')->update(['status' => 'running', 'started_at' => $run->started_at ?? now()]);
+            $run->refresh();
+
+            return (bool) $claimed;
+        });
+    }
+
+    private function queue(AgentRun $run): void
+    {
+        RunAgent::dispatch($run->id, $run->tenant_id)->afterCommit();
+    }
+
+    /** Reads the row again first: specialists save their findings in "state" while they work. */
+    private function mark(AgentRun $run, int $index, array $change, array $state = []): void
+    {
+        $run->refresh();
+        $steps = $run->steps;
+        $steps[$index] = $change + $steps[$index];
+        $run->update(['steps' => $steps, 'state' => $state + ($run->state ?? [])]);
+    }
+
+    private function finish(AgentRun $run): void
+    {
+        if (! AgentRun::whereKey($run->id)->where('status', 'running')->update(['status' => 'done', 'finished_at' => now()])) {
+            return;
+        }
+        $tenant = $this->context->tenant();
+        if ($run->kind === 'setup') {
+            $tenant->update(['onboarded_at' => $tenant->onboarded_at ?? now(), 'agent_next_at' => self::nextAt($tenant)]);
+        }
+        $waiting = Approval::where('status', 'pending')->count();
+        Audit::alert($waiting ? "Your AI agent is done. {$waiting} things are ready for you to check." : 'Your AI agent is done.', 'info', $run->kind === 'setup' ? "/start/result/{$run->id}" : '/agent');
+        $done = array_values(array_filter($run->steps, fn ($s) => $s['status'] === 'done'));
+        $people = $tenant->managers()->get();
+        rescue(fn () => $people->each->notify(new AgentFinished($tenant->name, $run->title, array_map(fn ($s) => "{$s['title']}: {$s['note']}", $done), $waiting)));
+        // Give the free place to the one waiting longest.
+        if ($next = AgentRun::acrossTenants()->where('status', 'queued')->oldest('id')->first(['id', 'tenant_id'])) {
+            RunAgent::dispatch($next->id, $next->tenant_id);
+        }
+    }
+}

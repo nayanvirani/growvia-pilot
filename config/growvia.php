@@ -1,0 +1,50 @@
+<?php
+
+// Defaults only. Super admins change these at /admin; the values are stored encrypted in the
+// database (App\Platform\Settings) and laid over this file, so all code reads config().
+return [
+    // Role => abilities. "*" grants everything.
+    'roles' => [
+        'owner' => ['*'],
+        'admin' => ['workspace.manage', 'members.manage', 'stores.manage', 'content.write', 'workflows.manage', 'approvals.review', 'data.export', 'audit.view'],
+        'marketer' => ['content.write', 'workflows.manage', 'data.export'],
+        'analyst' => ['data.export'],
+        'readonly' => [],
+    ],
+
+    'support_email' => null,
+    'registration_open' => true,
+    'admin_2fa' => false,
+    'low_stock_threshold' => 5,
+    'webhook_base_url' => null,
+
+    'billing' => ['trial_days' => 14, 'trial_plan' => 'growth', 'grace_days' => 7, 'reminder_days' => 7, 'instructions' => null],
+
+    'ai' => [
+        // When every provider is resting: "wait" or "template".
+        'when_resting' => 'wait',
+        'protect_personal' => true,
+    ],
+
+    'agent' => [
+        'enabled' => true,
+        'max_credits' => 40,
+        'max_cost' => 0.5,
+        'max_parallel' => 3,
+        'quality_first' => false,
+        // off, ai (the AI provider's own search), brave, tavily or searxng
+        'search' => 'off',
+        'search_url' => null,
+        'search_key' => null,
+    ],
+
+    'shopify' => ['enabled' => true, 'client_id' => null, 'client_secret' => null, 'version' => '2026-10', 'scopes' => 'read_products,write_products,read_orders'],
+    'woocommerce' => ['enabled' => true],
+    'etsy' => ['enabled' => false, 'client_id' => null, 'client_secret' => null],
+    'alibaba' => ['enabled' => false, 'client_id' => null, 'client_secret' => null, 'gateway' => 'https://open-api.alibaba.com', 'authorize_url' => 'https://open-api.alibaba.com/oauth/authorize'],
+    'meta' => ['enabled' => false, 'client_id' => null, 'client_secret' => null, 'version' => 'v27.0'],
+    'google' => ['enabled' => false, 'client_id' => null, 'client_secret' => null, 'ads' => false, 'ads_version' => 'v26'],
+    'pinterest' => ['enabled' => false, 'client_id' => null, 'client_secret' => null, 'base_url' => 'https://api.pinterest.com/v5'],
+    'mailchimp' => ['enabled' => false, 'client_id' => null, 'client_secret' => null],
+    'directory' => ['enabled' => false, 'endpoint' => null],
+];

@@ -1,0 +1,30 @@
+import type { Tone } from '../lib/ui';
+
+export type Workspace = { id: number; name: string; timezone: string; plan: string; suspended: boolean; role: string; onboarded: boolean; abilities: string[] };
+export type Me = { user: { id: number; name: string; email: string; verified: boolean; two_factor: boolean }; tenants: Workspace[] };
+export type Notices = { plan: { status: string; period_end: string; grace_days: number }; pending: number; unread: number; items: { id: number; level: string; message: string; link: string | null; read_at: string | null; created_at: string }[]; working: boolean; to_connect: number };
+export type Usage = { key: string; label: string; used: number; limit: number }[];
+export type AgentStep = { key: string; title: string; about: string; status: 'todo' | 'now' | 'done' | 'skipped' | 'failed'; note: string | null; link: string | null; started?: string };
+export type Run = { id: number; kind: string; title: string; goal?: string; status: string; steps: AgentStep[]; question?: string | null; resume_at?: string | null; spent?: number; pending?: number; created_at?: string; finished_at?: string | null; doubts?: { approval_id: number; id: number; title: string; questions: Question[] }[] };
+export type Question = { text: string; answer: string | null };
+export type Item = {
+    id: number; type: string; channel: string | null; title: string; body: string | null; status: string; scheduled_at: string | null; published_at: string | null; external_url: string | null; campaign_id: number | null; product_id: number | null;
+    meta: Record<string, any> | null; warnings: string[] | null; questions: Question[] | null; destination: { manual?: boolean; account_id?: number; target?: string; target_name?: string } | null;
+    product?: { id: number; title: string; url: string | null; images: string[] | null } | null; campaign?: { id: number; name: string } | null;
+    provider: string | null; places: { account_id: number; provider: string; target: string; name: string; default: boolean }[]; open_approval: { id: number; status: string; needs: string | null; error: string | null } | null;
+};
+
+export const TYPES: Record<string, string> = { listing: 'Product text', social_caption: 'Social post', pin: 'Pin', email: 'E-mail', blog_outline: 'Blog outline', ad_copy: 'Ad copy', creative_brief: 'Photo brief', outreach: 'Message to a buyer' };
+export const PROVIDERS: Record<string, string> = { shopify: 'Shopify', woocommerce: 'WooCommerce', etsy: 'Etsy', alibaba: 'Alibaba.com', csv: 'CSV file', web: 'Read from your website', meta: 'Facebook', google: 'Google', pinterest: 'Pinterest', mailchimp: 'Mailchimp' };
+export const STATUS: Record<string, [string, Tone]> = {
+    draft: ['Draft', 'off'], review: ['Needs approval', 'wait'], approved: ['Approved', 'info'], scheduled: ['Scheduled', 'ok'], published: ['Published', 'ok'], rejected: ['Rejected', 'off'], failed: ['Did not work', 'bad'],
+    pending: ['Waiting for you', 'wait'], waiting: ['Waiting for a connection', 'wait'], executing: ['In progress', 'info'], executed: ['Done', 'ok'], cancelled: ['Replaced', 'off'],
+    connected: ['Working', 'ok'], needs_reconnect: ['Needs reconnect', 'bad'], disconnected: ['Disconnected', 'off'],
+    queued: ['In line', 'off'], running: ['Working', 'info'], retrying: ['Trying again', 'wait'], succeeded: ['Done', 'ok'], paused: ['Paused', 'wait'], stopped: ['Stopped', 'off'], done: ['Done', 'ok'],
+    new: ['New', 'off'], qualified: ['Qualified', 'info'], contacted: ['Contacted', 'info'], replied: ['Replied', 'ok'], won: ['Won', 'ok'], lost: ['Lost', 'off'], suppressed: ['Do not contact', 'bad'],
+    planning: ['Planning', 'off'], active: ['Active', 'ok'], finished: ['Finished', 'off'], complete: ['Finished', 'ok'],
+    trialing: ['Trial', 'info'], past_due: ['Payment overdue', 'wait'], expired: ['Read-only', 'bad'], suspended: ['Suspended', 'bad'],
+};
+export const ROLES: Record<string, string> = { owner: 'Owner', admin: 'Admin', marketer: 'Marketer', analyst: 'Analyst', readonly: 'Read-only' };
+export const scoreTone = (n: number): Tone => (n >= 80 ? 'ok' : n >= 50 ? 'wait' : 'bad');
+export const FIGURES: Record<string, string> = { meta_ads: 'Meta ads', google_ads: 'Google Ads', google_analytics: 'Google Analytics', mailchimp: 'Mailchimp', pinterest: 'Pinterest' };

@@ -1,0 +1,328 @@
+import { useState } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useGet, useSend } from '../lib/api';
+import { ask } from '../lib/feedback';
+import { lines, useForm } from '../lib/form';
+import { forInput, fromInput, when } from '../lib/format';
+import { Area, Bullets, Button, Card, Check, CopyButton, CopyLine, Field, Grid, How, Line, Load, Mut, Note, Out, Page, Pill, Row, Rows, Select, Split, Table, Tabs, type Tone } from '../lib/ui';
+import { figures } from './Home';
+import { useMe } from './me';
+import { Status, useGoal } from './shared';
+import { FIGURES, PROVIDERS, STATUS, TYPES, type Item } from './types';
+
+type Small = { id: number; type: string; channel: string | null; title: string; status: string; scheduled_at: string | null; published_at: string | null; campaign_id: number | null; product_id: number | null };
+const TABS: [string, string][] = [['Texts', '/studio'], ['Calendar', '/studio/calendar'], ['Brand voice', '/studio/brand']];
+const BG: Record<Tone, string> = { ok: 'bg-ok-soft text-ok', wait: 'bg-wait-soft text-wait', bad: 'bg-bad-soft text-bad', info: 'bg-sky text-info', off: 'bg-off-soft text-off' };
+
+export function Studio() {
+    const { can } = useMe();
+    const goal = useGoal();
+    const q = useGet<Small[]>('/content');
+    const groups: [string, string[]][] = [['Draft', ['draft', 'rejected', 'failed']], ['Needs approval', ['review']], ['Approved', ['approved']], ['Scheduled', ['scheduled']], ['Published', ['published']]];
+    return (
+        <Page title="Marketing Studio" lead="Posts, e-mails and product texts in your brand voice." actions={can('content.write') && <Button kind="main" to="/studio/new">Make something</Button>}
+            agent={goal.can ? { text: 'The agent can write two weeks of posts and e-mails from your products and research.', action: 'Write my next two weeks', busy: goal.busy, onClick: () => goal.ask('Write posts and e-mails for the next two weeks') } : null}>
+            <How steps={['Press an idea, or say what you need.', 'Read the draft. Change it, or have it written again.', 'Send it for approval. It goes out at the time you choose.']} />
+            <Tabs items={TABS} />
+            <Load q={q}>
+                {(list) => list.length ? (
+                    <Grid min={210}>
+                        {groups.map(([name, states]) => {
+                            const items = list.filter((i) => states.includes(i.status));
+                            return items.length > 0 && (
+                                <Card key={name} title={`${name} (${items.length})`}>
+                                    {items.map((i) => (
+                                        <Link key={i.id} to={`/studio/${i.id}`} className="border-line hover:border-blue flex flex-col gap-1 rounded-lg border p-3">
+                                            <span className="font-semibold break-words">{i.title}</span>
+                                            <span className="text-mut text-sm">{TYPES[i.type]}{i.scheduled_at && i.status !== 'published' ? `, ${when(i.scheduled_at)}` : ''}</span>
+                                            {['rejected', 'failed'].includes(i.status) && <span><Status of={i.status} /></span>}
+                                        </Link>
+                                    ))}
+                                </Card>
+                            );
+                        })}
+                    </Grid>
+                ) : <Card><Mut>Nothing written yet.</Mut>{can('content.write') && <Button kind="main" to="/studio/new">See ideas for your shop</Button>}</Card>}
+            </Load>
+        </Page>
+    );
+}
+
+export function Calendar() {
+    const { can } = useMe();
+    const [params, setParams] = useSearchParams();
+    const now = new Date();
+    const month = /^\d{4}-\d{2}$/.test(params.get('month') ?? '') ? params.get('month')! : `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const [y, m] = month.split('-').map(Number);
+    const move = (by: number) => { const d = new Date(y, m - 1 + by, 1); setParams({ month: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` }, { replace: true }); };
+    const q = useGet<Small[]>(`/content/calendar?month=${month}`);
+    const lead = (new Date(y, m - 1, 1).getDay() + 6) % 7;
+    const days = new Date(y, m, 0).getDate();
+    const on = (d: number) => (q.data ?? []).filter((i) => { const x = new Date(i.scheduled_at!); return x.getMonth() === m - 1 && x.getDate() === d; });
+    return (
+        <Page title="Content calendar" lead="What goes out and when." actions={can('content.write') && <Button kind="main" to="/studio/new">Make something</Button>}>
+            <Tabs items={TABS} />
+            <Card title={new Date(y, m - 1, 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })} action={<Row><Button onClick={() => move(-1)}>Previous</Button><Button onClick={() => move(1)}>Next</Button></Row>}>
+                <div className="hidden overflow-x-auto md:block">
+                    <div className="border-line grid min-w-[640px] grid-cols-7 border-t border-l">
+                        {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => <div key={d} className="text-mut border-line border-r border-b p-2 text-sm font-semibold">{d}</div>)}
+                        {Array.from({ length: Math.ceil((lead + days) / 7) * 7 }, (_, k) => {
+                            const d = k - lead + 1;
+                            const inside = d >= 1 && d <= days;
+                            return (
+                                <div key={k} className={`border-line flex min-h-24 min-w-0 flex-col gap-1.5 border-r border-b p-2 text-sm ${inside ? '' : 'bg-ground'}`}>
+                                    {inside && <span className={d === now.getDate() && m === now.getMonth() + 1 && y === now.getFullYear() ? 'text-blue font-bold' : ''}>{d}</span>}
+                                    {inside && on(d).map((i) => <Link key={i.id} to={`/studio/${i.id}`} className={`rounded-md px-2 py-1 text-[13px] leading-tight font-semibold break-words ${BG[STATUS[i.status]?.[1] ?? 'off']}`}>{i.title}</Link>)}
+                                </div>
+                            );
+                        })}
+                    </div>
+                </div>
+                <div className="md:hidden"><Rows>{(q.data ?? []).map((i) => <Line key={i.id} title={<Link className="link" to={`/studio/${i.id}`}>{i.title}</Link>} text={when(i.scheduled_at)}><Status of={i.status} /></Line>)}</Rows></div>
+                {q.data && !q.data.length && <Mut>Nothing is planned in this month.</Mut>}
+                <Row><Pill tone="wait">Needs approval</Pill><Pill tone="ok">Scheduled or published</Pill><Pill>Draft</Pill></Row>
+            </Card>
+        </Page>
+    );
+}
+
+export function Brand() {
+    const q = useGet<Record<string, any>>('/brand');
+    return <Load q={q}>{(b) => <BrandForm b={b} />}</Load>;
+}
+
+function BrandForm({ b }: { b: Record<string, any> }) {
+    const { can } = useMe();
+    const { send, busy, errors } = useSend();
+    const f = useForm({ tone: b.tone ?? '', audience: b.audience ?? '', visual_guidelines: b.visual_guidelines ?? '', logo_url: b.logo_url ?? '', approved_claims: (b.approved_claims ?? []).join('\n'), banned_phrases: (b.banned_phrases ?? []).join(', ') }, errors);
+    return (
+        <Page title="Brand voice" lead="Every draft follows these rules. The agent filled them in from your shop. Change what is not right.">
+            <Tabs items={TABS} />
+            <form className="flex flex-col gap-5" onSubmit={f.submit((v) => send({ method: 'PUT', path: '/brand', body: { ...v, logo_url: v.logo_url || null, approved_claims: v.approved_claims.split('\n').map((x: string) => x.trim()).filter(Boolean), banned_phrases: lines(v.banned_phrases) }, say: 'Saved' }))}>
+                <fieldset disabled={!can('content.write')} className="contents">
+                    <Grid min={340}>
+                        <Card title="How you sound">
+                            <Field label="Tone" {...f.at('tone')} placeholder="Warm and plain" />
+                            <Area label="Who you talk to" rows={2} {...f.at('audience')} />
+                            <Field label="Words to avoid" {...f.at('banned_phrases')} hint="Separate with commas. Drafts are marked when they use one." />
+                        </Card>
+                        <Card title="What you may say">
+                            <Area label="Facts you can prove" {...f.at('approved_claims')} hint="One per line, for example: Hand block printed. The AI asks you about any other fact." />
+                            <Area label="How your pictures look" rows={2} {...f.at('visual_guidelines')} />
+                            <Field label="Address of your logo (optional)" type="url" {...f.at('logo_url')} placeholder="https://" />
+                        </Card>
+                    </Grid>
+                </fieldset>
+                {can('content.write') && <Button submit kind="main" busy={busy}>Save</Button>}
+            </form>
+        </Page>
+    );
+}
+
+export function Create() {
+    const go = useNavigate();
+    const [params] = useSearchParams();
+    const id = (key: string) => Number(params.get(key)) || null;
+    const product = useGet<{ id: number; title: string }>(id('product') ? `/products/${id('product')}` : null);
+    const campaigns = useGet<{ id: number; name: string }[]>('/campaigns');
+    const ideas = useGet<{ type: string; brief: string; product_id: number | null }[]>('/content/ideas');
+    const { send, busy, errors } = useSend<{ id: number }>();
+    const [picked, setPicked] = useState<string | null>(null);
+    const f = useForm({ type: params.get('type') ?? 'social_caption', brief: params.get('brief') ?? '', campaign_id: params.get('campaign') ?? '' }, errors);
+    const write = (body: { type: string; brief: string; product_id?: number | null }) => { setPicked(body.brief); send({ path: '/content', body: { ...body, campaign_id: f.values.campaign_id || null }, then: (r) => go(`/studio/${r.id}`) }); };
+    return (
+        <Page title="What should we make?" lead={product.data ? `For ${product.data.title}` : 'Ideas for your shop. Press one and the draft is written.'} back={['Marketing Studio', '/studio']}>
+            <Card title="Say what you need">
+                <form className="flex flex-col gap-4" onSubmit={f.submit((v) => write({ type: v.type, brief: v.brief, product_id: id('product') }))}>
+                    <Area label="In your own words" rows={2} {...f.at('brief')} placeholder="A post about our new indigo blanket for next Friday" required />
+                    <Grid min={220}>
+                        <Select label="Kind of text" {...f.at('type')} options={Object.entries(TYPES).filter(([k]) => !['listing', 'outreach'].includes(k))} />
+                        <Select label="Campaign (optional)" {...f.at('campaign_id')} options={[['', 'None'], ...(campaigns.data ?? []).map((c): [number, string] => [c.id, c.name])]} />
+                    </Grid>
+                    <Button submit kind="main" busy={busy && picked === f.values.brief}>Write it</Button>
+                </form>
+            </Card>
+            {!id('product') && (
+                <Load q={ideas}>
+                    {(list) => <Grid min={280}>{list.map((i) => <Card key={i.brief + i.type} title={i.brief} action={<Pill tone="info">{TYPES[i.type]}</Pill>}><Button kind="main" disabled={busy} busy={busy && picked === i.brief} onClick={() => write(i)} label={`Write: ${i.brief}`}>Write it</Button></Card>)}</Grid>}
+                </Load>
+            )}
+            <Mut small>Each text uses 1 AI credit. Nothing is published.</Mut>
+        </Page>
+    );
+}
+
+export function Editor() {
+    const { id } = useParams();
+    const q = useGet<Item>(`/content/${id}`, (i) => (i?.open_approval?.status === 'approved' ? 4000 : false));
+    return <Load q={q}>{(i) => <EditorForm key={`${i.id}-${i.title}-${i.status}`} i={i} />}</Load>;
+}
+
+function EditorForm({ i }: { i: Item }) {
+    const go = useNavigate();
+    const { can } = useMe();
+    const { send, now, busy, errors } = useSend();
+    const path = `/content/${i.id}`;
+    const m = i.meta ?? {};
+    const listing = i.type === 'listing';
+    const outreach = i.type === 'outreach';
+    const locked = i.status === 'published' || !can('content.write');
+    const start = i.destination?.manual ? 'manual' : i.destination?.account_id ? `${i.destination.account_id}|${i.destination.target}` : '';
+    const f = useForm({ title: i.title, body: i.body ?? '', link: m.link ?? '', image_url: m.image_url ?? '', scheduled_at: forInput(i.scheduled_at), meta_title: m.meta_title ?? '', meta_description: m.meta_description ?? '', hashtags: (m.hashtags ?? []).join(' '), place: start }, errors);
+    const [answers, setAnswers] = useState<Record<number, 'yes' | 'no'>>({});
+    const [wish, setWish] = useState('');
+    const v = f.values;
+    const changed = v.title !== i.title || v.body !== (i.body ?? '') || v.place !== start || v.link !== (m.link ?? '') || v.image_url !== (m.image_url ?? '') || v.scheduled_at !== forInput(i.scheduled_at) || v.meta_title !== (m.meta_title ?? '') || v.meta_description !== (m.meta_description ?? '') || v.hashtags !== (m.hashtags ?? []).join(' ') || Object.keys(answers).length > 0;
+    const body = () => {
+        const [account, target] = v.place.split('|');
+        return {
+            title: v.title, body: v.body, link: v.link || null, image_url: v.image_url || null, scheduled_at: fromInput(v.scheduled_at), campaign_id: i.campaign_id, meta_title: v.meta_title || null, meta_description: v.meta_description || null, hashtags: v.hashtags.split(/\s+/).filter(Boolean),
+            destination: v.place === 'manual' ? { manual: true } : target ? { account_id: Number(account), target } : null, ...(Object.keys(answers).length ? { answers } : {}),
+        };
+    };
+    const save = (then?: () => void) => send({ method: 'PUT', path, body: body(), say: then ? undefined : 'Saved', then });
+    const submit = () => { const go2 = () => send({ path: `${path}/send`, say: can('approvals.review') ? 'Ready for your approval' : 'Sent for approval' }); if (changed) save(go2); else go2(); };
+    const remove = async () => { if ((await ask({ title: 'Delete this text?', text: 'It cannot be brought back.', action: 'Delete', danger: true })) !== null) send({ method: 'DELETE', path, then: () => go('/studio') }); };
+    const open = i.open_approval;
+    return (
+        <Page title={i.title} back={outreach ? ['Lead Finder', '/leads'] : ['Marketing Studio', '/studio']} lead={<Row>{TYPES[i.type]}<Status of={open?.status === 'waiting' ? 'waiting' : i.status} />{i.product && <Link className="link" to={`/products/${i.product.id}`}>{i.product.title}</Link>}{i.campaign && <Link className="link" to={`/campaigns/${i.campaign.id}`}>{i.campaign.name}</Link>}</Row>}
+            actions={<><CopyButton value={`${v.title}\n\n${v.body}${v.hashtags ? `\n\n${v.hashtags}` : ''}`}>Copy text</CopyButton>{!locked && !['review', 'approved', 'scheduled'].includes(i.status) && <Button kind="main" busy={now === `${path}/send`} onClick={submit}>Send for approval</Button>}{i.status === 'review' && <Button kind="main" to="/approvals">Decide now</Button>}</>}>
+            {open?.status === 'waiting' && <Note tone="wait">Approved. It goes out after you connect {open.needs === 'store' ? 'your store' : PROVIDERS[open.needs ?? '']}. <Link className="font-bold underline" to={open.needs === 'store' ? '/connect' : `/connect/${open.needs}`}>Connect now</Link></Note>}
+            {open?.status === 'failed' && <Note tone="bad">{open.error}</Note>}
+            {i.status === 'published' && <Note tone="ok">Published {when(i.published_at)}. {i.external_url && <Out to={i.external_url}>See it online</Out>}</Note>}
+            {!locked && ['review', 'approved', 'scheduled'].includes(i.status) && <Note>If you save a change, this needs approval again.</Note>}
+            <Split side={
+                <>
+                    {!outreach && !listing && (
+                        <Card title="Where and when">
+                            <fieldset disabled={locked} className="flex flex-col gap-3.5">
+                                {i.provider ? (
+                                    <Select label="Publish to" {...f.at('place')} options={[['', i.places.length ? 'My usual place' : `${PROVIDERS[i.provider]}, after I connect it`], ...i.places.map((p): [string, string] => [`${p.account_id}|${p.target}`, `${PROVIDERS[p.provider]}: ${p.name}`]), ['manual', 'I will post it myself']]} hint={!i.places.length ? <Link className="link" to={`/connect/${i.provider}`}>Connect {PROVIDERS[i.provider]}</Link> : undefined} />
+                                ) : <Mut>This text is for you to use. It is not published by the app.</Mut>}
+                                {i.provider && <><Field label="Link" type="url" {...f.at('link')} placeholder="https://" /><Field label="Address of the photo" type="url" {...f.at('image_url')} placeholder="https://" hint={i.type === 'pin' ? 'Every Pin needs a photo.' : undefined} /></>}
+                                <Field label="Date and time" type="datetime-local" {...f.at('scheduled_at')} hint={i.provider ? 'Leave empty to publish on approval' : 'Shows it in your calendar'} />
+                            </fieldset>
+                            {/^https?:/.test(v.image_url) && <img src={v.image_url} alt="The photo for this text" referrerPolicy="no-referrer" className="bg-ground max-h-60 w-full rounded-lg object-contain" />}
+                            {m.image_idea && <Mut small>Photo idea: {m.image_idea}</Mut>}
+                        </Card>
+                    )}
+                    <Card title="Check before it goes out">
+                        {(i.warnings ?? []).map((w) => <Note key={w} tone="wait">{w}</Note>)}
+                        {(i.questions ?? []).map((x, k) => { const a = answers[k] ?? x.answer; return (
+                            <div key={k} className={`flex flex-col gap-2 rounded-xl p-3.5 ${a === 'yes' ? 'bg-ok-soft' : 'bg-wait-soft'}`}>
+                                <span><b>Is this true?</b> {x.text}</span>
+                                {!locked && <div className="flex gap-5"><Check radio name={`q${k}`} label="Yes" value={a === 'yes'} onValue={() => setAnswers({ ...answers, [k]: 'yes' })} /><Check radio name={`q${k}`} label="No, I corrected it" value={a === 'no'} onValue={() => setAnswers({ ...answers, [k]: 'no' })} /></div>}
+                            </div>
+                        ); })}
+                        {!i.warnings?.length && !i.questions?.length && <Line title="No open questions" text="No word from your avoid list, no unproven fact"><Pill tone="ok">Good</Pill></Line>}
+                    </Card>
+                    {!outreach && !listing && ['approved', 'scheduled', 'published'].includes(i.status) && can('content.write') && (
+                        <Card title="Use it again">
+                            <Row>{[['pin', 'Make a Pin'], ['email', 'Make an e-mail'], ['ad_copy', 'Make an ad'], ['social_caption', 'Make a post']].filter(([t]) => t !== i.type).map(([type, label]) => <Button key={type} disabled={busy} onClick={() => send({ path: '/content', body: { type, brief: i.title, product_id: i.product_id, campaign_id: i.campaign_id, parent_id: i.id }, then: (r) => go(`/studio/${r.id}`) })}>{label}</Button>)}</Row>
+                            {i.status !== 'published' && <Button disabled={busy} onClick={() => send({ path: `${path}/posted`, say: 'Marked as posted' })}>I posted it myself</Button>}
+                        </Card>
+                    )}
+                </>
+            }>
+                <Card title="Text">
+                    <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); save(); }}>
+                        <fieldset disabled={locked} className="flex flex-col gap-4">
+                            <Field label={outreach ? 'Subject' : 'Title'} {...f.at('title')} hint={listing ? `${v.title.length} characters. Best between 20 and 70.` : undefined} required />
+                            <Area label={listing ? 'Description' : 'Text'} rows={10} {...f.at('body')} hint={listing ? `${v.body.length} characters. Best 150 or more.` : undefined} />
+                            {listing && <><Field label="Title for Google" {...f.at('meta_title')} hint={`${v.meta_title.length} of 60 characters`} /><Area label="Description for Google" rows={2} {...f.at('meta_description')} hint={`${v.meta_description.length} of 155 characters`} /></>}
+                            {['social_caption', 'pin'].includes(i.type) && <Field label="Hashtags" {...f.at('hashtags')} />}
+                        </fieldset>
+                        {!locked && <Row><Button submit busy={busy && now === path} disabled={!changed}>Save</Button><Button kind="danger" onClick={() => void remove()}>Delete</Button></Row>}
+                    </form>
+                </Card>
+                {!locked && !outreach && i.status !== 'scheduled' && (
+                    <Card title="Not what you wanted?">
+                        <form className="flex flex-col gap-3.5" onSubmit={(e) => { e.preventDefault(); send({ path: `${path}/rewrite`, body: { wish: wish || null }, say: 'Written again', then: () => setWish('') }); }}>
+                            {!listing && <Field label="What should be different? (optional)" value={wish} onValue={setWish} placeholder="Shorter, and mention free delivery" />}
+                            <Button submit busy={now === `${path}/rewrite`}>Write it again</Button>
+                            <Mut small>Uses 1 AI credit and replaces the text above.</Mut>
+                        </form>
+                    </Card>
+                )}
+            </Split>
+        </Page>
+    );
+}
+
+/* ---------- campaigns ---------- */
+type CampaignRow = { id: number; name: string; channel: string; objective: string; status: string; content_items_count: number; published_count: number };
+type FullCampaign = { id: number; name: string; channel: string; objective: string; status: string; budget_limit: string | null; currency: string; landing_url: string | null; utm: { source?: string; medium?: string; campaign?: string } | null; plan: string[] | null; tracking_link: string | null; content: Small[]; results: { id: number; source: string; figures: Record<string, any>; created_at: string }[] };
+const CHANNELS: [string, string][] = ['Facebook', 'Pinterest', 'E-mail', 'Instagram', 'Google', 'Other'].map((c) => [c, c]);
+
+export function Campaigns() {
+    const { can } = useMe();
+    const go = useNavigate();
+    const goal = useGoal();
+    const q = useGet<CampaignRow[]>('/campaigns');
+    const [adding, setAdding] = useState(false);
+    const { send, busy, errors } = useSend();
+    const f = useForm({ name: '', channel: 'Facebook', objective: '', landing_url: '' }, errors);
+    return (
+        <Page title="Campaigns" lead="Group texts around one goal and see what it brought." actions={can('content.write') && <Button kind="main" onClick={() => setAdding(!adding)}>New campaign</Button>}
+            agent={goal.can ? { text: 'Say what you want to reach. The agent plans the campaign and writes the texts.', action: 'Plan a campaign for me', busy: goal.busy, onClick: () => goal.ask('Plan one campaign for my best product and write the posts for it') } : null}>
+            <How steps={['Name one goal, one channel and the page people should land on.', 'Add texts for it.', 'Use the tracking link in your posts. The results then appear here.']} />
+            {adding && (
+                <Card title="New campaign">
+                    <form className="flex flex-col gap-4" onSubmit={f.submit((v) => send({ path: '/campaigns', body: { ...v, landing_url: v.landing_url || null }, then: (c) => go(`/campaigns/${c.id}`) }))}>
+                        <Grid min={240}><Field label="Name" {...f.at('name')} required autoFocus /><Select label="Channel" {...f.at('channel')} options={CHANNELS} /><Field label="Landing page" type="url" {...f.at('landing_url')} placeholder="https://" /></Grid>
+                        <Field label="Goal" {...f.at('objective')} placeholder="20 orders of the table runner" required />
+                        <Row><Button submit kind="main" busy={busy}>Create</Button><Button onClick={() => setAdding(false)}>Cancel</Button></Row>
+                    </form>
+                </Card>
+            )}
+            <Card><Load q={q}>{(list) => <Table head={['Campaign', 'Channel', 'Goal', 'Texts', 'Status', '']} empty="No campaigns yet." rows={list.map((c) => [c.name, c.channel, c.objective, `${c.published_count} of ${c.content_items_count} published`, <Status of={c.status} />, <Button to={`/campaigns/${c.id}`} label={`Open ${c.name}`}>Open</Button>])} />}</Load></Card>
+        </Page>
+    );
+}
+
+export function Campaign() {
+    const { id } = useParams();
+    const q = useGet<FullCampaign>(`/campaigns/${id}`);
+    return <Load q={q}>{(c) => <CampaignPage key={c.id} c={c} />}</Load>;
+}
+
+function CampaignPage({ c }: { c: FullCampaign }) {
+    const go = useNavigate();
+    const { can } = useMe();
+    const { send, busy, errors } = useSend();
+    const path = `/campaigns/${c.id}`;
+    const f = useForm({ name: c.name, channel: c.channel, objective: c.objective, status: c.status, budget_limit: c.budget_limit ?? '', landing_url: c.landing_url ?? '', source: c.utm?.source ?? '', medium: c.utm?.medium ?? '', campaign: c.utm?.campaign ?? '' }, errors);
+    const remove = async () => { if ((await ask({ title: `Delete “${c.name}”?`, text: 'Its texts stay in the studio.', action: 'Delete', danger: true })) !== null) send({ method: 'DELETE', path, then: () => go('/campaigns') }); };
+    return (
+        <Page title={c.name} back={['Campaigns', '/campaigns']} lead={`${c.channel}. ${c.objective}`} actions={can('content.write') && <Button kind="main" to={`/studio/new?campaign=${c.id}`}>Add a text</Button>}>
+            <Split side={
+                <>
+                    {!!c.plan?.length && <Card title="Plan"><Bullets items={c.plan} /></Card>}
+                    <Card title="Texts">{c.content.length ? <Rows>{c.content.map((i) => <Line key={i.id} title={<Link className="link" to={`/studio/${i.id}`}>{i.title}</Link>} text={`${TYPES[i.type]}${i.scheduled_at ? `, ${when(i.scheduled_at)}` : ''}`}><Status of={i.status} /></Line>)}</Rows> : <Mut>None yet.</Mut>}</Card>
+                </>
+            }>
+                <Card title="Results, last 30 days">
+                    <Table head={['Source', 'What it reports']} rows={c.results.map((r) => [FIGURES[r.source] ?? r.source, figures(r.figures)])} empty="No results yet." />
+                    <Mut small>Shown when a connected account reports a campaign with this name.{c.results[0] && ` Read ${when(c.results[0].created_at)}.`}</Mut>
+                </Card>
+                {c.tracking_link && <Card title="Tracking link"><CopyLine label="Use this link in every post" value={c.tracking_link} /></Card>}
+                {can('content.write') && (
+                    <Card title="Details">
+                        <form className="flex flex-col gap-4" onSubmit={f.submit((v) => send({ method: 'PUT', path, body: { name: v.name, channel: v.channel, objective: v.objective, status: v.status, budget_limit: v.budget_limit || null, landing_url: v.landing_url || null, utm: { source: v.source || null, medium: v.medium || null, campaign: v.campaign || null } }, say: 'Saved' }))}>
+                            <Grid min={220}>
+                                <Field label="Name" {...f.at('name')} required />
+                                <Select label="Channel" {...f.at('channel')} options={CHANNELS.some(([k]) => k === c.channel) ? CHANNELS : [[c.channel, c.channel], ...CHANNELS]} />
+                                <Select label="Status" {...f.at('status')} options={[['planning', 'Planning'], ['active', 'Active'], ['paused', 'Paused'], ['finished', 'Finished']]} />
+                                <Field label="Budget note (₹)" type="number" min={0} {...f.at('budget_limit')} hint="A reminder for you. The app never changes ad spend." />
+                            </Grid>
+                            <Field label="Goal" {...f.at('objective')} required />
+                            <Field label="Landing page" type="url" {...f.at('landing_url')} placeholder="https://" />
+                            <Grid min={180}><Field label="Source in the link" {...f.at('source')} /><Field label="Medium in the link" {...f.at('medium')} /><Field label="Name in the link" {...f.at('campaign')} /></Grid>
+                            <Row><Button submit kind="main" busy={busy}>Save</Button><Button kind="danger" onClick={() => void remove()}>Delete</Button></Row>
+                        </form>
+                    </Card>
+                )}
+            </Split>
+        </Page>
+    );
+}

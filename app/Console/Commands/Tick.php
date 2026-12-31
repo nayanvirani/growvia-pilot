@@ -1,0 +1,121 @@
+<?php
+
+namespace App\Console\Commands;
+
+use App\Agent\Agent;
+use App\Billing\Billing;
+use App\Jobs\ExecuteApproval;
+use App\Jobs\RunAgent;
+use App\Jobs\RunWorkflow;
+use App\Jobs\SyncChannel;
+use App\Models\AgentRun;
+use App\Models\Approval;
+use App\Models\ChannelAccount;
+use App\Models\ContentItem;
+use App\Models\Store;
+use App\Models\Subscription;
+use App\Models\Task;
+use App\Models\Tenant;
+use App\Models\Workflow;
+use App\Models\WorkflowRun;
+use App\Notifications\WeeklyReport;
+use App\Reports\Metrics;
+use App\Stores\Stores;
+use App\Support\UserError;
+use App\Tenancy\TenantContext;
+use App\Workflows\WorkflowEngine;
+use Carbon\CarbonImmutable;
+use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Notification;
+
+/** Starts everything that is due. Runs every minute; with --sync, once an hour, it also updates shops and results. */
+class Tick extends Command
+{
+    protected $signature = 'growvia:tick {--sync : Also update every connected shop and channel}';
+
+    protected $description = 'Start due work: billing cycles, automations, planned posts, the agent and weekly reports';
+
+    public function handle(TenantContext $context, WorkflowEngine $engine, Billing $billing, Stores $stores, Agent $agent): int
+    {
+        foreach (Subscription::acrossTenants()->where('next_change_at', '<=', now())->pluck('tenant_id') as $id) {
+            rescue(fn () => $billing->refresh(Tenant::findOrFail($id)));
+        }
+        $usable = Tenant::where('status', 'active')->whereIn('id', Subscription::acrossTenants()->where('status', '!=', 'expired')->select('tenant_id'))->select('id');
+        $in = fn (string $model) => $model::acrossTenants()->whereIn('tenant_id', clone $usable);
+
+        // Runs paused with their automation have no resume_at and go on when it is switched on again.
+        foreach ($in(WorkflowRun::class)->where('status', 'waiting')->where('resume_at', '<=', now())->limit(500)->get(['id', 'tenant_id']) as $run) {
+            RunWorkflow::dispatch($run->id, $run->tenant_id);
+        }
+        foreach ($in(Workflow::class)->with('tenant')->where('status', 'active')->where('trigger', 'schedule')->where('next_run_at', '<=', now())->get() as $workflow) {
+            $context->run($workflow->tenant, function () use ($workflow, $engine) {
+                $due = $workflow->next_run_at;
+                $workflow->update(['next_run_at' => WorkflowEngine::nextRun($workflow->trigger_config ?? [], $workflow->tenant->timezone)]);
+                $engine->start($workflow, [], 'schedule:'.$due->getTimestamp());
+            });
+        }
+
+        $this->agents($context, $agent, clone $usable);
+
+        // Approved with a place and a time: publish now.
+        $due = $in(ContentItem::class)->where('status', 'scheduled')->where('scheduled_at', '<=', now())->select('id');
+        foreach (Approval::acrossTenants()->where('action_type', 'publish_channel')->where('status', 'approved')->whereIn('content_item_id', clone $due)->limit(200)->get(['id', 'tenant_id']) as $approval) {
+            ExecuteApproval::dispatch($approval->id, $approval->tenant_id);
+        }
+        // Content the owner posts by hand becomes a task when it is due.
+        $manual = ContentItem::acrossTenants()->with('tenant')->whereIn('id', $due)->whereNull('due_notified_at')->whereNotIn('id', Approval::acrossTenants()->where('action_type', 'publish_channel')->whereIn('status', ['approved', 'executing'])->whereNotNull('content_item_id')->select('content_item_id'));
+        foreach ($manual->limit(200)->get() as $item) {
+            $context->run($item->tenant, function () use ($item) {
+                $item->update(['due_notified_at' => now()]);
+                Task::create(['type' => 'publish', 'title' => mb_substr("Publish now: {$item->title}", 0, 250), 'details' => $item->body, 'link' => "/studio/{$item->id}", 'due_on' => now()]);
+            });
+        }
+
+        $this->reports($context, clone $usable);
+
+        if ($this->option('sync')) {
+            foreach ($in(ChannelAccount::class)->where('status', 'connected')->where(fn ($q) => $q->whereNull('synced_at')->orWhere('synced_at', '<', now()->subHours(6)))->get(['id', 'tenant_id']) as $account) {
+                SyncChannel::dispatch($account->id, $account->tenant_id);
+            }
+            foreach ($in(Store::class)->with('tenant')->where('status', 'connected')->whereNotIn('platform', ['csv', 'web'])->get() as $store) {
+                rescue(fn () => $context->run($store->tenant, fn () => $stores->sync($store)));
+            }
+        }
+
+        return self::SUCCESS;
+    }
+
+    private function agents(TenantContext $context, Agent $agent, $usable): void
+    {
+        if (! config('growvia.agent.enabled')) {
+            return;
+        }
+        foreach (Tenant::whereIn('id', $usable)->where('agent_next_at', '<=', now())->with('plan')->get() as $tenant) {
+            $tenant->update(['agent_next_at' => Agent::nextAt($tenant)]);
+            try {
+                $context->run($tenant, fn () => $agent->weekly());
+            } catch (UserError) {
+                // It is still busy with something else. The next date is already set.
+            }
+        }
+        // Start waiting runs when a place is free, and pick up runs whose worker was stopped half way.
+        $stuck = AgentRun::acrossTenants()->where('status', 'running')->where('updated_at', '<', now()->subMinutes(10))->get(['id', 'tenant_id', 'state'])->reject(fn ($r) => ! empty($r->state['resume_at']) && CarbonImmutable::parse($r->state['resume_at'])->addMinutes(5)->isFuture());
+        $free = max(0, (int) config('growvia.agent.max_parallel') - AgentRun::acrossTenants()->where('status', 'running')->count());
+        $queued = $free ? AgentRun::acrossTenants()->where('status', 'queued')->where('updated_at', '<', now()->subMinute())->oldest('id')->limit($free)->get(['id', 'tenant_id']) : collect();
+        foreach ($stuck->concat($queued) as $run) {
+            RunAgent::dispatch($run->id, $run->tenant_id);
+        }
+    }
+
+    private function reports(TenantContext $context, $usable): void
+    {
+        foreach (Tenant::whereIn('id', $usable)->where('weekly_report', true)->whereNotNull('onboarded_at')->where(fn ($q) => $q->whereNull('last_report_on')->orWhere('last_report_on', '<=', now()->subDays(6)))->with('plan')->get() as $tenant) {
+            $monday = CarbonImmutable::now($tenant->timezone)->startOfWeek(CarbonImmutable::MONDAY);
+            if (now()->lt($monday->setTime(8, 0)) || $tenant->last_report_on?->toDateString() === $monday->toDateString() || $tenant->onboarded_at->gt($monday)) {
+                continue;
+            }
+            $tenant->update(['last_report_on' => $monday->toDateString()]); // First, so a failure is not repeated every minute.
+            rescue(fn () => $context->run($tenant, fn () => Notification::send($tenant->managers()->get(), new WeeklyReport($tenant->name, app(Metrics::class)->weekly()->summary))));
+        }
+    }
+}
