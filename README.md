@@ -71,17 +71,6 @@ php artisan growvia:admin you@example.com --name="Your name"
 # add --reset-two-factor if the authenticator app is lost
 ```
 
-## Tests
-
-```bash
-php artisan test       # SQLite in memory
-composer test:mysql    # needs an empty growvia_pilot_test database
-npm run types
-bash tests/load/run.sh # load test, about a minute
-```
-
-The load test makes its own `<database>_load` database and removes it afterwards. Run it on a computer that is not serving customers.
-
 ## Configuration
 
 `.env` holds only what the app needs before it can read the database: `APP_KEY`, `APP_URL`, the database, and the session, queue and cache drivers. Everything else is set at `/admin`: registration and trial, billing, AI and e-mail providers, the agent, and the keys of every store, channel and lead provider. Secrets are encrypted with `APP_KEY`, so back that key up; without it the saved keys cannot be read.
@@ -266,11 +255,7 @@ Visitors see a start page with the plans at `/`. Its texts are under **Settings 
 
 Install `pdo_pgsql`, set `DB_CONNECTION=pgsql` with its host, port and credentials, then run `php artisan migrate`. This starts with an empty database; moving existing rows needs a separate data copy.
 
-The app and its tests run on PostgreSQL 18. To repeat the tests on your server, use an empty database, because they wipe it:
-
-```bash
-DB_CONNECTION=pgsql DB_HOST=127.0.0.1 DB_PORT=5432 DB_DATABASE=growvia_pilot_test DB_USERNAME=... DB_PASSWORD=... composer test:mysql
-```
+The app runs on PostgreSQL 18.
 
 ## Structure
 
