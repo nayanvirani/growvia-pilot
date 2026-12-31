@@ -2,6 +2,7 @@
 
 namespace App\Billing;
 
+use App\Ai\AiException;
 use App\Models\AiUsage;
 use App\Models\CreditTopup;
 use App\Models\Invitation;
@@ -15,7 +16,7 @@ use Illuminate\Support\Facades\DB;
 /** Counts use against the plan. An agency and its client workspaces share one plan, so they are counted together. */
 class PlanLimits
 {
-    private const LABELS = ['stores' => 'connected stores', 'ai_credits' => 'AI credits this month', 'leads' => 'new leads this month', 'workflows' => 'automations', 'members' => 'team members', 'workspaces' => 'client workspaces'];
+    private const LABELS = ['stores' => 'connected stores', 'ai_credits' => 'AI credits this month', 'ai_daily' => 'AI credits today', 'leads' => 'new leads this month', 'workflows' => 'automations', 'members' => 'team members', 'workspaces' => 'client workspaces'];
 
     public function __construct(private TenantContext $context) {}
 
@@ -30,6 +31,7 @@ class PlanLimits
             // Products read from a public website are a preview, not a connected store.
             'stores' => $in(Store::class)->where('status', '!=', 'disconnected')->where('platform', '!=', 'web')->count(),
             'ai_credits' => (int) $in(AiUsage::class)->where('created_at', '>=', $month)->where('status', '!=', 'failed')->selectRaw('COALESCE(SUM(credits), 0) - COALESCE(SUM(topup), 0) as n')->toBase()->value('n'),
+            'ai_daily' => (int) $in(AiUsage::class)->where('created_at', '>=', now()->startOfDay())->where('status', '!=', 'failed')->sum('credits'),
             'leads' => $in(Lead::class)->where('created_at', '>=', $month)->count(),
             'workflows' => $in(Workflow::class)->count(),
             // Someone who works in several client workspaces is one person.
@@ -70,10 +72,14 @@ class PlanLimits
         });
     }
 
-    /** Takes AI credits: the monthly ones first, then the top-up. */
+    /** Takes AI credits: the monthly ones first, then the top-up. A daily cap of 0 means there is none. */
     public function spend(int $credits, array $usage): AiUsage
     {
         return $this->locked(function () use ($credits, $usage) {
+            $daily = $this->limit('ai_daily');
+            if ($daily && $this->used('ai_daily') + $credits > $daily) {
+                throw new AiException("Your plan allows {$daily} AI credits a day. It goes on tomorrow.", $credits > $daily ? null : now()->addDay()->startOfDay());
+            }
             $monthly = max(0, $this->limit('ai_credits') - $this->used('ai_credits'));
             $topup = max(0, $credits - $monthly);
             if ($topup > $this->extra()) {
@@ -101,7 +107,7 @@ class PlanLimits
     /** @return list<array{key: string, label: string, used: int, limit: int, extra?: int}> */
     public function summary(): array
     {
-        $keys = array_filter(array_keys(self::LABELS), fn ($key) => $key !== 'workspaces' || $this->limit($key) > 0);
+        $keys = array_filter(array_keys(self::LABELS), fn ($key) => ! in_array($key, ['workspaces', 'ai_daily'], true) || $this->limit($key) > 0);
 
         return array_values(array_map(fn ($key) => ['key' => $key, 'label' => ucfirst(self::LABELS[$key]), 'used' => $this->used($key), 'limit' => $this->limit($key)] + ($key === 'ai_credits' ? ['extra' => $this->extra()] : []), $keys));
     }

@@ -25,7 +25,7 @@ class Writer
 
     public function content(string $type, ?string $channel, string $brief, ?Product $product = null, ?Campaign $campaign = null, ?ContentItem $parent = null): ContentItem
     {
-        return $this->piece($type, $channel, $this->ai->run($this->prompts->content($type, $channel, $brief, $product, $campaign))->data, ['product_id' => $product?->id, 'campaign_id' => $campaign?->id, 'parent_id' => $parent?->id], $brief);
+        return $this->piece($type, $channel, $this->ai->run($this->prompts->content($type, $channel, $brief, $product, $campaign, $parent))->data, ['product_id' => $product?->id, 'campaign_id' => $campaign?->id, 'parent_id' => $parent?->id], $brief);
     }
 
     /** @return list<ContentItem> */
@@ -58,7 +58,7 @@ class Writer
         $data['title'] = mb_substr($data['title'], 0, 250) ?: 'Untitled';
 
         return ContentItem::create($data + [
-            'created_by' => Audit::userId(), 'agent_run_id' => $this->ai->agentRunId,
+            'created_by' => Audit::userId(), 'agent_run_id' => $this->ai->agentRunId, 'prompt_version' => Prompts::version(),
             'warnings' => Prompts::warnings("{$data['title']} {$data['body']} ".json_encode($data['meta'], JSON_UNESCAPED_UNICODE), BrandProfile::first()),
             'questions' => array_map(fn ($q) => ['text' => $q, 'answer' => null], array_slice(array_values(array_filter($confirm)), 0, 5)) ?: null,
         ]);

@@ -38,6 +38,14 @@ class Prompts
 
     public function __construct(private TenantContext $context) {}
 
+    /** Every wording lives in this file, so its fingerprint tells which instructions wrote a text. */
+    public static function version(): string
+    {
+        static $version;
+
+        return $version ??= substr(md5_file(__FILE__), 0, 8);
+    }
+
     /** The agent's first look: who is this shop, how does it speak, who could buy from it. */
     public function understand(string $source, array $pages, array $products, array $directoryCategories): AiRequest
     {
@@ -94,7 +102,7 @@ class Prompts
         $facts = array_values(array_filter(array_map(fn ($a) => trim(($a['name'] ?? '').': '.($a['value'] ?? ''), ': '), $p->specs ?? [])));
 
         return $this->make('listing', 'Write a better listing for this product. Keep its name recognisable. Title 20 to 70 characters, description of at least 150 characters, meta_title at most 60 and meta_description at most 155. Use buyer words where they fit naturally. faqs are 3 to 5 questions a buyer would really ask, answered only from the product data; leave out a question the data cannot answer, and do not repeat questions inside the description. In to_confirm list, as short statements, any fact you used that the product data does not clearly state; leave it empty if there is none.',
-            ['product' => $p->only(['title', 'description', 'sku', 'price', 'currency', 'meta_title', 'meta_description']) + ['attributes' => $facts], 'buyer_words' => array_slice($keywords, 0, 40)],
+            ['product' => $p->only(['title', 'description', 'sku', 'price', 'currency', 'meta_title', 'meta_description']) + ['attributes' => $facts, 'variants' => array_slice(array_column($p->options ?? [], 'title'), 0, 30)], 'buyer_words' => array_slice($keywords, 0, 40)],
             ['title' => 'string', 'description' => 'string', 'meta_title' => 'string', 'meta_description' => 'string', 'keywords' => ['string'], 'positioning' => 'string', 'faqs' => [['question' => 'string', 'answer' => 'string']], 'to_confirm' => ['string']],
             function () use ($p, $facts) {
                 $description = trim((string) $p->description);
@@ -109,13 +117,13 @@ class Prompts
             });
     }
 
-    public function content(string $type, ?string $channel, string $brief, ?Product $product = null, ?Campaign $campaign = null): AiRequest
+    public function content(string $type, ?string $channel, string $brief, ?Product $product = null, ?Campaign $campaign = null, ?ContentItem $source = null): AiRequest
     {
         $subject = $product->title ?? $campaign->name ?? Str::limit($brief, 60);
 
-        return $this->make('content', 'Write '.self::CONTENT_TYPES[$type].($channel ? " for {$channel}" : '').'. Follow the brief and the brand voice. image_idea says in one sentence which photo fits. In to_confirm list any fact you used that the data does not clearly state.',
-            ['brief' => $brief, 'product' => $product?->only(['title', 'description', 'price', 'currency', 'url']), 'campaign' => $campaign?->only(['name', 'objective', 'channel', 'landing_url'])],
-            self::contentShape(), fn () => $this->draft($type, $brief, $subject, $product->url ?? $campaign->landing_url ?? null), quality: true);
+        return $this->make('content', 'Write '.self::CONTENT_TYPES[$type].($channel ? " for {$channel}" : '').'.'.($source ? ' Rework approved_text for this channel: keep its message and its facts, add no new ones, and change length, opening and form so it does not read like a copy.' : ' Follow the brief and the brand voice.').' image_idea says in one sentence which photo fits. In to_confirm list any fact you used that the data does not clearly state.',
+            ['brief' => $brief, 'approved_text' => $source?->only(['title', 'body']), 'product' => $product?->only(['title', 'description', 'price', 'currency', 'url']), 'campaign' => $campaign?->only(['name', 'objective', 'channel', 'landing_url'])],
+            self::contentShape(), fn () => $this->draft($type, $source && $source->body ? Str::limit($source->body, 600) : $brief, $subject, $product->url ?? $campaign->landing_url ?? null), quality: true);
     }
 
     /** A picture request is plain text. It carries the idea and the look of the shop, never prices or people's names. */

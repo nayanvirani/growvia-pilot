@@ -60,15 +60,43 @@ class LeadController extends Controller
             throw new UserError('This company is on your do-not-contact list.');
         }
         $lead->update($data);
+        $moved = $lead->wasChanged('status');
         if ($lead->wasChanged('icp_id')) {
             $this->leads->score($lead);
         }
-        if (isset($data['status']) && $lead->wasChanged('status')) {
-            Audit::log('lead.status_changed', $lead->company, ['status' => $lead->status]);
-            $workflows->fire('lead.status_changed', ['lead_id' => $lead->id, 'company' => $lead->company, 'status' => $lead->status, 'score' => $lead->fit_score], "lead:{$lead->id}:{$lead->status}:".$lead->updated_at->getTimestamp());
+        if ($moved) {
+            $this->moved($lead, $workflows);
+            if ($lead->icp_id) {
+                $this->leads->rescore($lead->icp()->first()); // Others of its kind learn from the answer.
+            }
         }
 
         return $this->show($lead);
+    }
+
+    /** One decision for several companies at once. */
+    public function many(Request $request, WorkflowEngine $workflows)
+    {
+        $data = $request->validate(['ids' => 'required|array|max:100', 'ids.*' => 'integer', 'status' => ['required', Rule::in([...self::STATUSES, 'suppressed'])]]);
+        $leads = Lead::whereIn('id', $data['ids'])->whereNotIn('status', ['suppressed', $data['status']])->get();
+        foreach ($leads as $lead) {
+            if ($data['status'] === 'suppressed') {
+                $this->leads->suppress($lead, null);
+                Audit::log('lead.suppressed', $lead->company);
+            } else {
+                $lead->update(['status' => $data['status']]);
+                $this->moved($lead, $workflows);
+            }
+        }
+        Icp::whereIn('id', $leads->pluck('icp_id')->filter()->unique())->get()->each(fn ($icp) => $this->leads->rescore($icp));
+
+        return ['changed' => $leads->count()];
+    }
+
+    private function moved(Lead $lead, WorkflowEngine $workflows): void
+    {
+        Audit::log('lead.status_changed', $lead->company, ['status' => $lead->status]);
+        $workflows->fire('lead.status_changed', ['lead_id' => $lead->id, 'company' => $lead->company, 'status' => $lead->status, 'score' => $lead->fit_score], "lead:{$lead->id}:{$lead->status}:".$lead->updated_at->getTimestamp());
     }
 
     public function check(Lead $lead)
@@ -160,10 +188,7 @@ class LeadController extends Controller
         $list = ['nullable', 'array', 'max:30'];
         $data = $request->validate(['name' => 'required|string|max:120', 'product_category' => 'required|string|max:120', 'company_size' => 'nullable|string|max:120', 'use_case' => 'nullable|string|max:1000', 'keywords' => $list, 'countries' => $list, 'business_types' => $list, 'exclusions' => $list, 'keywords.*' => 'string|max:80', 'countries.*' => 'string|max:80', 'business_types.*' => 'string|max:80', 'exclusions.*' => 'string|max:80']);
         $icp = $icp?->exists ? tap($icp)->update($data) : Icp::create($data);
-        Lead::where('icp_id', $icp->id)->with('sources')->chunkById(200, fn ($leads) => $leads->each(function ($lead) use ($icp) {
-            [$score, $reasons] = Leads::evaluate($lead, $icp);
-            $lead->update(['fit_score' => $score, 'score_reasons' => $reasons]);
-        }));
+        $this->leads->rescore($icp, all: true);
 
         return $icp;
     }

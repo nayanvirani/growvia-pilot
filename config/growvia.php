@@ -30,6 +30,9 @@ return [
     // Months old data is kept before the nightly clean-up deletes it. 0 keeps it for good.
     'retention' => ['leads' => 24, 'contacts' => 0, 'orders' => 0, 'activity' => 24, 'ai' => 13],
 
+    // Nightly copies in storage/app/backups, and how many are kept.
+    'backup' => ['enabled' => true, 'keep' => 7],
+
     'agent' => [
         'enabled' => true,
         'max_credits' => 40,

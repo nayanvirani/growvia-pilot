@@ -14,7 +14,9 @@ use App\Models\ServiceProvider;
 use App\Models\Subscription;
 use App\Models\SyncRun;
 use App\Models\Tenant;
+use App\Platform\Backup;
 use App\Platform\Providers;
+use App\Platform\Reliability;
 use App\Platform\Settings;
 use App\Support\UserError;
 use Illuminate\Http\Request;
@@ -45,7 +47,7 @@ class PlatformController extends Controller
             'ai' => ['requests' => (int) $ai->requests, 'cost' => (float) $ai->cost],
             'ending' => $ending->map(fn ($s) => ['id' => $s->tenant_id, 'name' => $s->tenant->name, 'plan' => $s->plan->name, 'status' => $s->status, 'period_end' => $s->period_end]),
             'resting' => $providers->flatten()->filter->resting()->values()->map->only(['kind', 'name', 'rest_reason', 'resting_until']),
-            'system' => ['main' => $alive('main'), 'agent' => $alive('agent'), 'failed_jobs' => DB::table('failed_jobs')->count(), 'last_sync' => SyncRun::acrossTenants()->where('status', 'succeeded')->max('finished_at')],
+            'system' => ['main' => $alive('main'), 'agent' => $alive('agent'), 'failed_jobs' => DB::table('failed_jobs')->count(), 'backup' => Backup::status() + ['on' => (bool) config('growvia.backup.enabled')], 'last_sync' => SyncRun::acrossTenants()->where('status', 'succeeded')->max('finished_at')],
             'checklist' => [
                 'server' => str_starts_with((string) config('app.url'), 'https://') && $alive('main') && $alive('agent'), 'two_factor' => $request->user('admin')->hasTwoFactor(), 'billing' => (bool) config('growvia.billing.instructions'),
                 'mail' => count($providers['mail'] ?? []), 'ai' => count($providers['ai'] ?? []), 'agent' => config('growvia.agent.enabled') && WebSearch::ready() && isset($providers['ai']),
@@ -57,6 +59,11 @@ class PlatformController extends Controller
     public function business(Business $business)
     {
         return $business->figures();
+    }
+
+    public function reliability(Request $request, Reliability $reliability)
+    {
+        return $reliability->figures((int) ($request->validate(['days' => 'nullable|in:7,30'])['days'] ?? 7));
     }
 
     public function settings()
@@ -119,7 +126,7 @@ class PlatformController extends Controller
 
     public function savePlan(Request $request, ?Plan $plan = null)
     {
-        $keys = ['stores', 'ai_credits', 'leads', 'workflows', 'members', 'workspaces', 'white_label'];
+        $keys = ['stores', 'ai_credits', 'ai_daily', 'leads', 'workflows', 'members', 'workspaces', 'white_label'];
         $data = $request->validate([
             'name' => 'required|string|max:60', 'description' => 'nullable|string|max:250', 'price_inr' => 'nullable|integer|min:0|max:100000000', 'active' => 'boolean', 'sort' => 'integer|min:0|max:1000',
             'limits' => 'required|array:'.implode(',', $keys), ...array_fill_keys(array_map(fn ($k) => "limits.{$k}", $keys), 'required|integer|min:0|max:100000000'),

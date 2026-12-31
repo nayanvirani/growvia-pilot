@@ -14,7 +14,7 @@ type Provider = {
 type Service = { name: string; cost: string; offer: string; keys?: string | null; site?: string | null; url?: string | null; host?: string; username?: string; model?: string; daily?: number; monthly?: number; trains?: boolean; price?: number; price_in?: number; price_out?: number; steps?: string[] };
 type Data = { providers: Provider[]; catalogue: Record<string, Service>; log: { message: string; created_at: string }[] };
 type Kind = 'ai' | 'mail' | 'image';
-type Quality = { status: 'running' | 'done' | 'failed'; model: string | null; passed: number; total: number; results: { name: string; ok: boolean; detail: string }[] | null; created_at: string };
+type Quality = { status: 'running' | 'done' | 'failed'; model: string | null; passed: number; total: number; results: { name: string; ok: boolean; detail: string }[] | null; created_at: string; outdated?: boolean };
 const KINDS: Record<Kind, string> = { ai: 'AI providers', mail: 'E-mail providers', image: 'Picture providers' };
 
 const STATE: Record<Provider['state'], [string, Tone]> = { in_use: ['In use', 'ok'], ready: ['Ready', 'info'], resting: ['Resting', 'wait'], off: ['Off', 'off'] };
@@ -95,7 +95,7 @@ function Checks({ d }: { d: Data }) {
                     const c = p.check;
                     const path = `/providers/ai/${p.id}/check`;
                     return (
-                        <Line key={p.id} title={p.name} text={c ? <>{c.model}, {when(c.created_at)}{open === p.id && c.results && <ul className="mt-2 flex flex-col gap-1.5">{c.results.map((r) => <li key={r.name}><Pill tone={r.ok ? 'ok' : 'bad'}>{r.ok ? 'Good' : 'Problem'}</Pill> <b>{r.name}</b>{!r.ok && `: ${r.detail}`}</li>)}</ul>}</> : 'Not checked yet'}>
+                        <Line key={p.id} title={p.name} text={c ? <>{c.model}, {when(c.created_at)}{c.outdated && '. Our instructions changed since then, so check again'}{open === p.id && c.results && <ul className="mt-2 flex flex-col gap-1.5">{c.results.map((r) => <li key={r.name}><Pill tone={r.ok ? 'ok' : 'bad'}>{r.ok ? 'Good' : 'Problem'}</Pill> <b>{r.name}</b>{!r.ok && `: ${r.detail}`}</li>)}</ul>}</> : 'Not checked yet'}>
                             {c?.status === 'done' && <Pill tone={c.passed === c.total ? 'ok' : c.passed >= c.total - 2 ? 'wait' : 'bad'}>{c.passed} of {c.total} good</Pill>}
                             {c?.status === 'running' && <Pill tone="info">Running</Pill>}
                             {c?.status === 'failed' && <Pill tone="bad">Did not finish</Pill>}

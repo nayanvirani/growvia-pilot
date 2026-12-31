@@ -124,6 +124,7 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['run', 'appr
             Route::post('/leads/import', 'import');
             Route::post('/leads/search', 'search')->middleware('throttle:ai');
             Route::post('/leads/save', 'save');
+            Route::post('/leads/many', 'many');
             Route::patch('/leads/{lead}', 'update');
             Route::post('/leads/{lead}/check', 'check');
             Route::post('/leads/{lead}/message', 'message')->middleware('throttle:ai');
@@ -224,6 +225,7 @@ Route::prefix('admin')->group(function () use ($twoFactor) {
         Route::controller(Admin\PlatformController::class)->group(function () {
             Route::get('/overview', 'overview');
             Route::get('/business', 'business');
+            Route::get('/reliability', 'reliability');
             Route::get('/settings', 'settings');
             Route::put('/settings/{group}', 'saveSettings');
             Route::post('/test/{what}', 'test')->whereIn('what', ['search', 'directory']);

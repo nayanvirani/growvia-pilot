@@ -61,6 +61,10 @@ class Settings
                 'growvia.retention.activity' => $months('Months to keep activity and notices'),
                 'growvia.retention.ai' => $months('Months to keep AI records'),
             ],
+            'backup' => [
+                'growvia.backup.enabled' => ['type' => 'bool', 'label' => 'Nightly backup'],
+                'growvia.backup.keep' => ['type' => 'int', 'label' => 'Backups to keep', 'min' => 1, 'max' => 90],
+            ],
             'agent' => [
                 'growvia.agent.enabled' => ['type' => 'bool', 'label' => 'AI agent'],
                 'growvia.agent.max_credits' => ['type' => 'int', 'label' => 'AI credits for one setup', 'min' => 5, 'max' => 1000],

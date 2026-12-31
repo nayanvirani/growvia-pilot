@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useGet } from '../lib/api';
 import { many, money, number } from '../lib/format';
-import { Bullets, Card, Grid, Load, Mut, Page, Table } from '../lib/ui';
+import { Bar, Bullets, Card, Grid, Line, Load, Mut, Page, Pill, Rows, Select, Split, Table, Tabs } from '../lib/ui';
 
 type Sums = Record<string, number> | [];
 type Month = { month: string; running: boolean; paying: number; mrr: Sums; new: number; returned: number; lost: number; churn: number | null; collected: Sums; ai_cost: number };
@@ -12,10 +12,13 @@ const sums = (s: Sums) => Object.entries(s).map(([c, v]) => money(v, c)).join(' 
 const dollars = (n: number) => `$${n.toFixed(2)}`;
 const Tile = ({ name, value, text }: { name: string; value: string; text: string }) => <div className="border-line flex flex-col gap-0.5 rounded-xl border bg-white px-4.5 py-4"><span>{name}</span><span className="text-[28px] leading-tight font-bold break-words">{value}</span><span className="text-mut text-sm">{text}</span></div>;
 
+const TABS: [string, string][] = [['Money', '/business'], ['Use and health', '/business/health']];
+
 export function Business() {
     const q = useGet<Data>('/business');
     return (
         <Page title="Business figures" lead="Worked out from the payments you recorded. Nothing here is an estimate of future income." back={['Overview', '/']}>
+            <Tabs items={TABS} />
             <Load q={q}>
                 {(d) => {
                     const currencies = [...new Set(d.months.flatMap((m) => Object.keys(m.mrr)))];
@@ -45,6 +48,55 @@ export function Business() {
         </Page>
     );
 }
+
+type Rate = { good: number; bad: number };
+type HealthData = {
+    work: Record<'sync' | 'automations' | 'agent' | 'publishing', Rate>; webhooks: { handled: number; delay: number | null; waiting: number }; switches: number;
+    errors: { platform: string; error_type: string | null; n: number }[]; use: { workspaces: number; active: number; features: Record<string, number> };
+};
+const WORK: [keyof HealthData['work'], string][] = [['sync', 'Store updates'], ['publishing', 'Publishing'], ['automations', 'Automations'], ['agent', 'AI agent']];
+const FEATURES: [string, string][] = [['store', 'Connected a store'], ['agent', 'Used the AI agent'], ['published', 'Published something'], ['leads', 'Have leads'], ['automations', 'Have an automation switched on']];
+const share = ({ good, bad }: Rate) => (good + bad ? Math.floor((1000 * good) / (good + bad)) / 10 : null);
+const spell = (s: number) => (s < 90 ? `${s} seconds` : `${Math.round(s / 60)} minutes`);
+
+export function Health() {
+    const [days, setDays] = useState('7');
+    const q = useGet<HealthData>(`/reliability?days=${days}`);
+    return (
+        <Page title="Use and health" lead="Counted from the platform’s own records, over all workspaces." back={['Overview', '/']}>
+            <Tabs items={TABS} />
+            <div className="max-w-60"><Select label="Period" value={days} onValue={setDays} options={[['7', 'Last 7 days'], ['30', 'Last 30 days']]} /></div>
+            <Load q={q}>
+                {(d) => (
+                    <>
+                        <Grid min={210}>
+                            {WORK.map(([k, name]) => { const s = share(d.work[k]); return <Tile key={k} name={name} value={s === null ? 'None yet' : `${s}%`} text={s === null ? 'Nothing ran in this period' : `worked. ${number(d.work[k].bad)} of ${number(d.work[k].good + d.work[k].bad)} failed`} />; })}
+                        </Grid>
+                        <Split side={
+                            <Card title="Speed and limits">
+                                <Rows>
+                                    <Line title="Messages from stores" text={d.webhooks.delay === null ? 'None in this period' : `${number(d.webhooks.handled)} handled, usually within ${spell(d.webhooks.delay)}`}><Pill tone={d.webhooks.waiting ? 'bad' : 'ok'}>{d.webhooks.waiting ? `${number(d.webhooks.waiting)} waiting` : 'None waiting'}</Pill></Line>
+                                    <Line title="Provider switches and rests" text="AI, pictures and e-mail"><b>{number(d.switches)}</b></Line>
+                                </Rows>
+                            </Card>
+                        }>
+                            <Card title="How workspaces use it">
+                                <Bar label={`Active in the last ${days} days`} value={d.use.active} max={d.use.workspaces} text={`${number(d.use.active)} of ${number(d.use.workspaces)}`} />
+                                {FEATURES.map(([k, name]) => <Bar key={k} label={name} value={d.use.features[k]} max={d.use.workspaces} text={`${number(d.use.features[k])} of ${number(d.use.workspaces)}`} />)}
+                                <Mut small>Active means that a person did something. Work that ran by itself does not count.</Mut>
+                            </Card>
+                        </Split>
+                        <Card title="Why store updates failed">
+                            <Table head={['Store type', 'Reason', 'Times']} empty="No failed store updates in this period." rows={d.errors.map((e) => [PLATFORM[e.platform] ?? e.platform, REASON[e.error_type ?? ''] ?? 'Unknown', number(e.n)])} />
+                        </Card>
+                    </>
+                )}
+            </Load>
+        </Page>
+    );
+}
+const PLATFORM: Record<string, string> = { shopify: 'Shopify', woocommerce: 'WooCommerce', etsy: 'Etsy', alibaba: 'Alibaba.com' };
+const REASON: Record<string, string> = { retryable: 'The store did not answer', rate_limit: 'Too many requests', permission: 'A permission is missing', revoked: 'The connection was removed', validation: 'The store refused the request' };
 
 /** One figure over twelve months. The table below the charts has every value. */
 function Bars({ title, rows, show }: { title: string; rows: [string, number][]; show: (v: number) => string }) {

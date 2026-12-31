@@ -28,7 +28,7 @@ class WooCommerceConnector implements Connector
 
     public function fetchProducts(Integration $integration, ?string $cursor, ?CarbonInterface $since): Page
     {
-        return $this->paginate($integration, 'products', $cursor, $since, $this->product(...));
+        return $this->paginate($integration, 'products', $cursor, $since, fn ($p) => $this->options($integration, $p) + $this->product($p));
     }
 
     public function fetchOrders(Integration $integration, ?string $cursor, ?CarbonInterface $since): Page
@@ -128,6 +128,23 @@ class WooCommerceConnector implements Connector
             'variants' => count($p['variations'] ?? []),
             'specs' => array_map(fn ($a) => ['name' => $a['name'] ?? '', 'value' => implode(', ', $a['options'] ?? [])], $p['attributes'] ?? []),
         ];
+    }
+
+    /** WooCommerce lists only the numbers of a product's variants, so each such product needs one more request. */
+    private function options(Integration $integration, array $p): array
+    {
+        if (empty($p['variations'])) {
+            return ['options' => null];
+        }
+        $rows = $this->request($integration, 'get', 'products/'.(int) $p['id'].'/variations', ['per_page' => 100])->json();
+        $options = array_map(fn ($v) => [
+            'title' => implode(' / ', array_filter(array_column($v['attributes'] ?? [], 'option'))) ?: "Variant {$v['id']}",
+            'sku' => ($v['sku'] ?? '') ?: null, 'price' => is_numeric($v['price'] ?? null) ? $v['price'] : null, 'stock' => $v['stock_quantity'] ?? null,
+        ], $rows);
+        $counted = array_filter(array_column($options, 'stock'), fn ($n) => $n !== null);
+
+        // Stock is often kept per variant only. Their sum lets the low stock warning work for these products too.
+        return ['options' => $options] + (! isset($p['stock_quantity']) && $counted ? ['stock' => (int) array_sum($counted)] : []);
     }
 
     /** Buyer names, addresses and e-mails are deliberately not kept. */

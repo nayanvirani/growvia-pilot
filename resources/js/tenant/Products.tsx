@@ -8,7 +8,7 @@ import { Score, Status, useGoal } from './shared';
 import { PROVIDERS, TYPES } from './types';
 
 type Product = { id: number; title: string; sku: string | null; price: string | null; currency: string | null; stock: number | null; score: number; images: string[] | null; store: { id: number; name: string; platform: string; status?: string } };
-type Full = Product & { description: string | null; meta_title: string | null; meta_description: string | null; url: string | null; specs: { name?: string; value?: string }[] | null; variants: number; updated_at: string; checks: { label: string; passed: boolean; points: number }[]; drafts: { id: number; type: string; title: string; status: string; meta: { positioning?: string } | null; created_at: string }[] };
+type Full = Product & { description: string | null; meta_title: string | null; meta_description: string | null; url: string | null; specs: { name?: string; value?: string }[] | null; variants: number; options: { title: string; sku: string | null; price: string | number | null; stock: number | null }[] | null; updated_at: string; checks: { label: string; passed: boolean; points: number }[]; drafts: { id: number; type: string; title: string; status: string; meta: { positioning?: string } | null; created_at: string }[] };
 
 export const Photo = ({ src }: { src?: string | null }) => (src ? <img src={src} alt="" loading="lazy" referrerPolicy="no-referrer" className="bg-ground size-11 flex-none rounded-lg object-cover" /> : <span className="bg-ground size-11 flex-none rounded-lg" aria-hidden />);
 
@@ -60,7 +60,7 @@ export function Product() {
     return (
         <Load q={q}>
             {(p) => {
-                const facts = [['Title', p.title], ['Description', p.description], ['Title for Google', p.meta_title], ['Description for Google', p.meta_description], ['Code (SKU)', p.sku], ['Photos', String(p.images?.length ?? 0)], ['Variants', p.variants ? String(p.variants) : null], ['Details', p.specs?.map((s) => [s.name, s.value].filter(Boolean).join(': ')).join(', ')]];
+                const facts = [['Title', p.title], ['Description', p.description], ['Title for Google', p.meta_title], ['Description for Google', p.meta_description], ['Code (SKU)', p.sku], ['Photos', String(p.images?.length ?? 0)], ['Variants', p.variants > 1 ? String(p.variants) : null], ['Details', p.specs?.map((s) => [s.name, s.value].filter(Boolean).join(': ')).join(', ')]];
                 const positioning = p.drafts.find((d) => d.meta?.positioning)?.meta?.positioning;
                 return (
                     <Page title={p.title} back={['Products', '/products']} lead={[`${p.store.name}, ${PROVIDERS[p.store.platform] ?? p.store.platform}`, money(p.price, p.currency), p.stock !== null && `${number(p.stock)} in stock`].filter(Boolean).join(', ')}
@@ -81,6 +81,11 @@ export function Product() {
                                 <Table head={['Field', 'What your store shows']} rows={facts.map(([k, v]) => [k, v ? <span className="whitespace-pre-wrap">{v}</span> : <span className="text-mut">Empty</span>])} />
                                 <Mut small>Read from {p.store.name} on {day(p.updated_at)}</Mut>
                             </Card>
+                            {!!p.options?.length && (
+                                <Card title={`Variants, ${p.options.length}`}>
+                                    <Table head={['Variant', 'Code (SKU)', 'Price', 'Stock']} rows={p.options.map((o) => [o.title, o.sku ?? '', money(o.price, p.currency), o.stock === null ? 'Not counted' : o.stock > 0 ? number(o.stock) : <Pill tone="bad">Sold out</Pill>])} />
+                                </Card>
+                            )}
                             {positioning && <Card title="Who it is for"><p>{positioning}</p><Mut small>The AI wrote this from your product data. Check it before you use it.</Mut></Card>}
                             {p.store.platform === 'csv' && <Card title="This product comes from a file"><Mut>An approved text cannot be sent to your shop by itself. Export your products and import the file there.</Mut><Row><Button href={download('/products/export')}>Export CSV</Button></Row></Card>}
                             {p.store.platform === 'web' && <Card title="This product was read from your website"><Mut>An approved text waits until you connect your store. Then it goes live by itself.</Mut><Button to="/connect" kind="main">Connect your store</Button></Card>}

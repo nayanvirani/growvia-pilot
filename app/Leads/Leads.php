@@ -62,14 +62,40 @@ class Leads
     public function score(Lead $lead): Lead
     {
         $lead->load('icp', 'sources');
-        [$score, $reasons] = self::evaluate($lead, $lead->icp);
+        [$score, $reasons] = self::evaluate($lead, $lead->icp, $lead->icp ? $this->lessons($lead->icp) : []);
         $lead->update(['fit_score' => $score, 'score_reasons' => $reasons]);
 
         return $lead;
     }
 
-    /** @return array{0: int, 1: list<array{label: string, points: int, max: int}>} */
-    public static function evaluate(Lead $lead, ?Icp $icp): array
+    /** How companies of each kind answered so far: [kind => [replied or bought, said no]]. */
+    public function lessons(Icp $icp): array
+    {
+        $seen = [];
+        foreach (Lead::where('icp_id', $icp->id)->whereIn('status', ['replied', 'won', 'lost'])->whereNotNull('business_type')->groupBy('business_type', 'status')->selectRaw('business_type, status, COUNT(*) as n')->toBase()->get() as $row) {
+            $kind = mb_strtolower($row->business_type);
+            $seen[$kind] ??= [0, 0];
+            $seen[$kind][$row->status === 'lost' ? 1 : 0] += (int) $row->n;
+        }
+
+        return $seen;
+    }
+
+    /** Scores the companies of an ideal customer again: those nobody has written to yet, or all of them. */
+    public function rescore(Icp $icp, bool $all = false): void
+    {
+        $lessons = $this->lessons($icp);
+        Lead::where('icp_id', $icp->id)->when(! $all, fn ($q) => $q->whereIn('status', ['new', 'qualified']))->with('sources')->chunkById(200, fn ($leads) => $leads->each(function ($lead) use ($icp, $lessons) {
+            [$score, $reasons] = self::evaluate($lead, $icp, $lessons);
+            $lead->update(['fit_score' => $score, 'score_reasons' => $reasons]);
+        }));
+    }
+
+    /**
+     * @param  array<string, array{0: int, 1: int}>  $lessons
+     * @return array{0: int, 1: list<array{label: string, points: int, max: int}>}
+     */
+    public static function evaluate(Lead $lead, ?Icp $icp, array $lessons = []): array
     {
         if (! $icp) {
             return [0, [['label' => 'Choose an ideal customer to score this company', 'points' => 0, 'max' => 100]]];
@@ -93,7 +119,13 @@ class Leads
             ['label' => $seen ? 'Its own website was read' : 'Its website was not read yet', 'points' => $seen ? 10 : 0, 'max' => 10],
         ];
 
-        return [array_sum(array_column($reasons, 'points')), $reasons];
+        [$good, $bad] = $lessons[mb_strtolower((string) $lead->business_type)] ?? [0, 0];
+        // Three answers are the least that says anything. The effect stays small, so one bad week cannot hide a good company.
+        if ($good + $bad >= 3 && $points = (int) round(15 * ($good - $bad) / ($good + $bad))) {
+            $reasons[] = ['label' => "{$good} of ".($good + $bad).' similar companies replied or bought', 'points' => $points, 'max' => 0];
+        }
+
+        return [max(0, min(100, array_sum(array_column($reasons, 'points')))), $reasons];
     }
 
     public function suppress(Lead $lead, ?string $reason): void

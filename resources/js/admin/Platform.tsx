@@ -11,7 +11,7 @@ import { STATUS, useGroup, useMe, useSettings, type SettingsData, type Values } 
 /* ---------- overview ---------- */
 type Data = {
     workspaces: Record<string, number>; collected: { currency: string; total: string; payments: number }[]; ai: { requests: number; cost: number }; ending: { id: number; name: string; plan: string; status: string; period_end: string }[]; resting: { kind: string; name: string; rest_reason: string | null; resting_until: string | null }[];
-    system: { main: boolean; agent: boolean; failed_jobs: number; last_sync: string | null }; checklist: { server: boolean; two_factor: boolean; billing: boolean; mail: number; ai: number; agent: boolean; store: boolean; channel: boolean; workspace: boolean };
+    system: { main: boolean; agent: boolean; failed_jobs: number; last_sync: string | null; backup: { on: boolean; at?: string; failed_at?: string | null; error?: string | null; checked_at?: string; check_error?: string | null } }; checklist: { server: boolean; two_factor: boolean; billing: boolean; mail: number; ai: number; agent: boolean; store: boolean; channel: boolean; workspace: boolean };
 };
 
 const Figure = ({ label, n, text, to }: { label: string; n: string; text: string; to: string }) => <Link to={to} className="border-line hover:border-blue flex flex-col gap-0.5 rounded-xl border bg-white px-4.5 py-4"><span>{label}</span><span className="text-[30px] leading-tight font-bold">{n}</span><span className="text-mut text-sm">{text}</span></Link>;
@@ -51,7 +51,9 @@ export function Overview() {
                                             <Line title="AI agent worker"><Pill tone={d.system.agent ? 'ok' : 'bad'}>{d.system.agent ? 'Running' : 'Stopped'}</Pill></Line>
                                             <Line title="Jobs that failed"><b>{number(d.system.failed_jobs)}</b></Line>
                                             <Line title="Last store update"><span>{when(d.system.last_sync) || 'None yet'}</span></Line>
+                                            <Line title="Backup" text={d.system.backup.at ? `${when(d.system.backup.at)}${d.system.backup.checked_at && !d.system.backup.check_error ? ', restore tested' : ''}` : undefined}>{d.system.backup.failed_at || d.system.backup.check_error ? <Pill tone="bad">Problem</Pill> : !d.system.backup.on ? <Pill tone="wait">Off</Pill> : <Pill tone={d.system.backup.at ? 'ok' : 'info'}>{d.system.backup.at ? 'Good' : 'Tonight'}</Pill>}</Line>
                                         </Rows>
+                                        {(d.system.backup.failed_at || d.system.backup.check_error) && <Note tone="bad">{d.system.backup.failed_at ? `The last backup failed: ${d.system.backup.error}` : `The last backup could not be restored: ${d.system.backup.check_error}`}</Note>}
                                         {(!d.system.main || !d.system.agent) && <Note tone="bad">Run <b>bash deploy/setup-workers.sh</b> once in the project folder. <Link className="font-bold underline" to="/server">Server guide</Link></Note>}
                                     </Card>
                                 </>
@@ -76,7 +78,7 @@ export function Overview() {
 
 /* ---------- plans ---------- */
 type PlanRow = { id: number; name: string; slug: string; description: string | null; price_inr: number | null; active: boolean; sort: number; limits: Record<string, number>; workspaces: number };
-const LIMITS: [string, string][] = [['stores', 'Stores'], ['ai_credits', 'AI credits a month'], ['leads', 'New leads a month'], ['workflows', 'Automations'], ['members', 'Team members'], ['workspaces', 'Client workspaces']];
+const LIMITS: [string, string][] = [['stores', 'Stores'], ['ai_credits', 'AI credits a month'], ['ai_daily', 'AI credits a day, 0 for no cap'], ['leads', 'New leads a month'], ['workflows', 'Automations'], ['members', 'Team members'], ['workspaces', 'Client workspaces']];
 
 export function Plans() {
     const q = useGet<PlanRow[]>('/plans');
@@ -88,7 +90,7 @@ export function Plans() {
                 {(list) => (
                     <>
                         {typeof open === 'number' && <PlanForm key={open} plan={list.find((p) => p.id === open)} close={() => setOpen(null)} />}
-                        <Card><Table head={['Plan', 'Per month', 'Stores', 'AI credits', 'Leads', 'Automations', 'Team', 'Clients', 'In use', '']} rows={list.map((p) => [<>{p.name} {!p.active && <Pill>Hidden</Pill>}</>, p.price_inr === null ? 'On request' : money(p.price_inr), ...LIMITS.map(([k]) => number(p.limits[k])), number(p.workspaces), <Button onClick={() => setOpen(p.id)} label={`Edit ${p.name}`}>Edit</Button>])} /></Card>
+                        <Card><Table head={['Plan', 'Per month', 'Stores', 'AI credits', 'A day', 'Leads', 'Automations', 'Team', 'Clients', 'In use', '']} rows={list.map((p) => [<>{p.name} {!p.active && <Pill>Hidden</Pill>}</>, p.price_inr === null ? 'On request' : money(p.price_inr), ...LIMITS.map(([k]) => (k === 'ai_daily' && !p.limits[k] ? 'No cap' : number(p.limits[k] ?? 0))), number(p.workspaces), <Button onClick={() => setOpen(p.id)} label={`Edit ${p.name}`}>Edit</Button>])} /></Card>
                     </>
                 )}
             </Load>
@@ -98,7 +100,7 @@ export function Plans() {
 
 function PlanForm({ plan, close }: { plan?: PlanRow; close: () => void }) {
     const { send, busy, errors } = useSend();
-    const f = useForm({ name: plan?.name ?? '', description: plan?.description ?? '', price_inr: String(plan?.price_inr ?? ''), active: plan?.active ?? true, white_label: !!plan?.limits.white_label, sort: String(plan?.sort ?? 10), ...Object.fromEntries(LIMITS.map(([k]) => [k, String(plan?.limits[k] ?? '')])) } as Values, errors);
+    const f = useForm({ name: plan?.name ?? '', description: plan?.description ?? '', price_inr: String(plan?.price_inr ?? ''), active: plan?.active ?? true, white_label: !!plan?.limits.white_label, sort: String(plan?.sort ?? 10), ...Object.fromEntries(LIMITS.map(([k]) => [k, String(plan?.limits[k] ?? (k === 'ai_daily' ? 0 : ''))])) } as Values, errors);
     return (
         <Card title={plan ? `Edit ${plan.name}` : 'New plan'}>
             <form className="flex flex-col gap-4" onSubmit={f.submit((v) => send({ method: plan ? 'PUT' : 'POST', path: plan ? `/plans/${plan.id}` : '/plans', body: { name: v.name, description: v.description || null, price_inr: v.price_inr === '' ? null : Number(v.price_inr), active: v.active, sort: Number(v.sort), limits: { ...Object.fromEntries(LIMITS.map(([k]) => [k, Number(v[k])])), white_label: v.white_label ? 1 : 0 } }, say: 'Saved', then: close }))}>
@@ -118,7 +120,7 @@ function PlanForm({ plan, close }: { plan?: PlanRow; close: () => void }) {
 }
 
 /* ---------- settings ---------- */
-const TABS: [string, string][] = [['General', '/settings'], ['Trial and billing', '/settings/billing'], ['Data and privacy', '/settings/privacy']];
+const TABS: [string, string][] = [['General', '/settings'], ['Trial and billing', '/settings/billing'], ['Data and privacy', '/settings/privacy'], ['Backups', '/settings/backups']];
 const WithSettings = ({ children }: { children: (d: SettingsData) => React.ReactNode }) => <Load q={useSettings()}>{children}</Load>;
 
 export const General = () => <WithSettings>{(d) => <GeneralForm values={d.values.general} />}</WithSettings>;
@@ -188,6 +190,28 @@ function PrivacyForm({ values }: { values: Values }) {
                     <Button submit kind="main" busy={g.busy}>Save</Button>
                 </Card>
             </form>
+        </Page>
+    );
+}
+
+export const Backups = () => <WithSettings>{(d) => <BackupForm values={d.values.backup} />}</WithSettings>;
+function BackupForm({ values }: { values: Values }) {
+    const g = useGroup('backup', values);
+    return (
+        <Page title="Settings" lead="Copies of the database and pictures, made on the server.">
+            <Tabs items={TABS} />
+            <form className="flex flex-col gap-5" onSubmit={(e) => { e.preventDefault(); g.save(); }}>
+                <Card title="Nightly backup">
+                    <Check label="Make a backup every night at 02:30" value={g.value('backup.enabled')} onValue={(v) => g.set('backup.enabled', v)} />
+                    <Field label="Backups to keep" type="number" min={1} max={90} {...g.at('backup.keep')} hint="The oldest one is deleted when there are more" required />
+                    <Button submit kind="main" busy={g.busy}>Save</Button>
+                </Card>
+            </form>
+            <Card title="Keep them safe">
+                <Bullets items={['They are saved in storage/app/backups. Copy that folder to another computer or cloud storage: a backup on the same server is lost with the server.', 'Every Sunday the newest one is loaded into a temporary database and compared. The result is shown on the Overview.', 'APP_KEY from the .env file is not in the backup. Keep it somewhere else. Without it, saved provider keys cannot be read.', 'The files contain customer data. Give access only to people who need it.']} />
+                <Mut>To make or test one now, run these on the server:</Mut>
+                <Code>{'php artisan growvia:backup\nphp artisan growvia:backup --check'}</Code>
+            </Card>
         </Page>
     );
 }

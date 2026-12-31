@@ -23,7 +23,7 @@ The last command installs three systemd user services. They start with the machi
 | --- | --- |
 | `growvia-pilot-queue` | Store updates, publishing, e-mail, automations |
 | `growvia-pilot-agent` | The AI agent, apart from the rest so a long setup never holds up other work |
-| `growvia-pilot-scheduler` | Planned posts, billing dates, hourly store updates, weekly reports, nightly clean-up |
+| `growvia-pilot-scheduler` | Planned posts, billing dates, hourly store updates, weekly reports, nightly backup and clean-up |
 
 After every update run `php artisan queue:restart`, so the workers load the new code at once.
 
@@ -100,11 +100,17 @@ AI, picture and e-mail providers are kept in an ordered list at `/admin/provider
 
 ## Pictures
 
-Every photo or AI picture is cut to the size of each platform (square, tall post, story, Pin, link). Cutting the shop's own photo needs no provider; AI pictures need one at `/admin/providers/image`. The owner confirms that an AI picture is honest before it can be approved. Files are kept in `storage/app/private/media`, so include that folder in backups. Channels fetch pictures from `/media/...`, which needs a public address.
+Every photo or AI picture is cut to the size of each platform (square, tall post, story, Pin, link). Cutting the shop's own photo needs no provider; AI pictures need one at `/admin/providers/image`. The owner confirms that an AI picture is honest before it can be approved. Files are kept in `storage/app/private/media`, which the nightly backup includes. Channels fetch pictures from `/media/...`, which needs a public address.
 
 ## Checking an AI model
 
 `/admin/providers/ai` runs seven fixed tasks against a provider and lists every rule it broke, such as an invented number. Run it after changing a model. The rules are automatic checks, not a judgement of style.
+
+Every AI text and every check records the version of the prompts it was made with. When `app/Ai/Prompts.php` changes, the version changes by itself and older checks are marked as outdated.
+
+## Leads
+
+A score comes from the ideal customer: words, country, kind of business and whether the website was read. Once three similar companies have answered, their answers move the score by at most 15 points, and the reason is shown on the lead.
 
 ## Billing
 
@@ -114,6 +120,7 @@ There is no payment gateway. Collect the payment yourself, then record it at `/a
 - After the last cycle or trial ends there is a grace period, then the workspace becomes read-only until the next payment.
 - A wrong entry can be corrected or voided. Voided entries stay in the history.
 - Extra AI credits are recorded on the workspace too. They are used after the monthly ones and do not run out of date.
+- A plan can cap AI credits per day as well as per month. At the cap, the agent waits and continues the next day.
 - `/admin/business` works out recurring revenue, lost customers and AI cost from these entries.
 
 ## Agencies
@@ -130,6 +137,23 @@ A plan with client workspaces lets its owner add one workspace per client under 
 | Activity and notices | 24 months |
 | AI records | 13 months |
 | Customers, orders | Kept |
+
+## Backups
+
+Every night at 02:30 the database and the pictures are copied to `storage/app/backups`. The newest 7 are kept; change this at `/admin/settings/backups`. Every Sunday the newest copy is loaded into a temporary `<database>_restore_check` database, compared and removed. The result is on the Overview.
+
+```bash
+php artisan growvia:backup          # make one now
+php artisan growvia:backup --check  # test the newest one
+```
+
+- Copy the folder off the server. A backup on the same disk is lost with it.
+- `APP_KEY` is not included. Keep it elsewhere, or the saved provider keys cannot be read.
+- The server needs `mysqldump` and `mysql`, or `pg_dump` and `psql`. The test also needs a database user that may create databases.
+
+## Use and health
+
+`/admin/business/health` shows how often store updates, publishing, automations and the agent worked, how fast store messages were handled, and which features workspaces use.
 
 ## Moving to PostgreSQL
 

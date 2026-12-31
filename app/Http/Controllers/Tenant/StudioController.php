@@ -68,7 +68,11 @@ class StudioController extends Controller
         $data = $request->validate(['type' => ['required', Rule::in(array_keys(Prompts::CONTENT_TYPES))], 'brief' => 'required|string|max:1000', 'product_id' => 'nullable|integer', 'campaign_id' => 'nullable|integer', 'parent_id' => 'nullable|integer']);
         $find = fn (string $model, string $key) => ! empty($data[$key]) ? $model::findOrFail($data[$key]) : null;
         $product = $find(Product::class, 'product_id');
-        $item = $this->writer->content($data['type'], null, $data['brief'], $product, $find(Campaign::class, 'campaign_id'), $find(ContentItem::class, 'parent_id'));
+        $source = $find(ContentItem::class, 'parent_id');
+        if ($source && (! in_array($source->status, ['approved', 'scheduled', 'published'], true) || in_array($source->type, ['listing', 'outreach'], true))) {
+            throw new UserError('Approve this text first. Then it can be reworked for other channels.');
+        }
+        $item = $this->writer->content($data['type'], null, $data['brief'], $product, $find(Campaign::class, 'campaign_id'), $source);
         $item->update(['meta' => ($item->meta ?? []) + array_filter(['image_url' => $product?->images[0] ?? null, 'link' => $product?->url])]);
 
         return response()->json($item->only(['id']), 201);
@@ -128,7 +132,7 @@ class StudioController extends Controller
         }
         $new = $item->type === 'listing' && $item->product ? $this->writer->listing($item->product) : $this->writer->content($item->type, $item->channel, trim(($item->meta['brief'] ?? $item->title)." {$wish}"), $item->product, $item->campaign);
         $this->approvals->withdraw($item);
-        $item->update(['title' => $new->title, 'body' => $new->body, 'warnings' => $new->warnings, 'questions' => $new->questions, 'status' => 'draft', 'meta' => $new->meta + ($item->meta ?? [])]);
+        $item->update(['title' => $new->title, 'body' => $new->body, 'warnings' => $new->warnings, 'questions' => $new->questions, 'prompt_version' => $new->prompt_version, 'status' => 'draft', 'meta' => $new->meta + ($item->meta ?? [])]);
         $new->delete();
         $this->pictures->mark($item);
 

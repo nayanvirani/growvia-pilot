@@ -223,6 +223,7 @@ function EditorForm({ i }: { i: Item }) {
                     </Card>
                     {!outreach && !listing && ['approved', 'scheduled', 'published'].includes(i.status) && can('content.write') && (
                         <Card title="Use it again">
+                            <Mut small>Reworks this approved text for another channel. Uses 1 AI credit and needs its own approval.</Mut>
                             <Row>{[['pin', 'Make a Pin'], ['email', 'Make an e-mail'], ['ad_copy', 'Make an ad'], ['social_caption', 'Make a post']].filter(([t]) => t !== i.type).map(([type, label]) => <Button key={type} disabled={busy} onClick={() => send({ path: '/content', body: { type, brief: i.title, product_id: i.product_id, campaign_id: i.campaign_id, parent_id: i.id }, then: (r) => go(`/studio/${r.id}`) })}>{label}</Button>)}</Row>
                             {i.status !== 'published' && <Button disabled={busy} onClick={() => send({ path: `${path}/posted`, say: 'Marked as posted' })}>I posted it myself</Button>}
                         </Card>

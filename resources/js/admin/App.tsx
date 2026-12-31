@@ -16,7 +16,7 @@ const business = () => import('./Business');
 
 const PAGES = [
     ['/', page(platform, 'Overview')], ['/plans', page(platform, 'Plans')], ['/settings', page(platform, 'General')], ['/settings/billing', page(platform, 'Billing')], ['/people', page(platform, 'Users')], ['/people/admins', page(platform, 'Admins')], ['/activity', page(platform, 'Activity')], ['/account', page(platform, 'Account')], ['/server', page(platform, 'Server')],
-    ['/business', page(business, 'Business')], ['/settings/privacy', page(platform, 'Privacy')], ['/workspaces/:id/credits', page(customers, 'Credits')],
+    ['/business', page(business, 'Business')], ['/settings/privacy', page(platform, 'Privacy')], ['/settings/backups', page(platform, 'Backups')], ['/business/health', page(business, 'Health')], ['/workspaces/:id/credits', page(customers, 'Credits')],
     ['/workspaces', page(customers, 'Workspaces')], ['/workspaces/:id', page(customers, 'Workspace')], ['/workspaces/:id/payment', page(customers, 'Pay')], ['/payments', page(customers, 'Payments')],
     ['/providers/ai', page(pool, 'AiPool')], ['/providers/ai/:id', page(pool, 'AiProvider')], ['/providers/image', page(pool, 'ImagePool')], ['/providers/image/:id', page(pool, 'ImageProvider')], ['/providers/mail', page(pool, 'MailPool')], ['/providers/mail/:id', page(pool, 'MailProvider')],
     ['/providers', page(guides, 'Providers')], ['/providers/agent', page(guides, 'AgentSettings')], ['/providers/:name', page(guides, 'Setup')],

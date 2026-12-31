@@ -29,7 +29,7 @@ class AiRouter
 
     public function run(AiRequest $request): AiResult
     {
-        $usage = $this->limits->spend(1, ['user_id' => Audit::userId(), 'agent_run_id' => $this->agentRunId, 'task' => $request->task]);
+        $usage = $this->limits->spend(1, ['user_id' => Audit::userId(), 'agent_run_id' => $this->agentRunId, 'task' => $request->task, 'prompt_version' => Prompts::version()]);
         try {
             $result = $this->answer($request);
         } catch (\Throwable $e) {

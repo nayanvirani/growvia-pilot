@@ -26,14 +26,21 @@ export function Leads() {
     const f = Object.fromEntries(params) as Record<string, string>;
     const [words, setWords] = useState(f.search ?? '');
     const [importing, setImporting] = useState(false);
+    const [picked, setPicked] = useState<number[]>([]);
+    const { send, busy } = useSend<{ changed: number }>();
+    const edit = can('content.write') && f.status !== 'suppressed';
+    const move = async (status: string) => {
+        if (status === 'suppressed' && (await ask({ title: `Never contact ${many(picked.length, 'company', 'companies')}?`, text: 'They go on your do-not-contact list and cannot be added again.', action: 'Do not contact', danger: true })) === null) return;
+        send({ path: '/leads/many', body: { ids: picked, status }, then: (r) => { setPicked([]); toast(`${many(r.changed, 'company', 'companies')} changed`); } });
+    };
     const icps = useIcps();
     const q = useGet<Paged<Lead>>(`/leads${search(f)}`);
-    const set = (key: string, value: string) => setParams(Object.fromEntries(Object.entries({ ...f, page: '', [key]: value }).filter(([, v]) => v)), { replace: true });
+    const set = (key: string, value: string) => { setPicked([]); setParams(Object.fromEntries(Object.entries({ ...f, page: '', [key]: value }).filter(([, v]) => v)), { replace: true }); };
     return (
         <Page title="Lead Finder" lead="Shops and companies that could buy from you, each with its source and a score that explains itself."
             actions={<>{can('data.export') && <Button href={download('/leads/export')}>Export CSV</Button>}{can('content.write') && <><Button onClick={() => setImporting(!importing)}>Import a file</Button><Button kind="main" to="/leads/find">Find companies</Button></>}</>}
             agent={goal.can ? { text: 'The agent can search for companies that fit, read their websites and write a message for each. You approve and send them.', action: 'Find buyers for me', busy: goal.busy, onClick: () => goal.ask('Find shops that could stock my products and write a message for each') } : null}>
-            <How steps={['The agent describes your ideal customer. You can change it.', 'Find companies in the directory, import a file or add one by hand.', 'Open a good one, check why it fits and approve the message. You send it yourself.']} />
+            <How steps={['The agent describes your ideal customer. You can change it.', 'Find companies in the directory, import a file or add one by hand.', 'Open a good one, check why it fits and approve the message. You send it yourself.', 'Mark who replied, bought or said no. After three answers, similar companies get a better or lower score.']} />
             <Tabs items={TABS} />
             {importing && <Import icps={icps} close={() => setImporting(false)} />}
             <Card>
@@ -48,9 +55,15 @@ export function Leads() {
                 <Load q={q}>
                     {(page) => (
                         <>
+                            {edit && page.data.length > 0 && (
+                                <div className="bg-ground flex flex-wrap items-center gap-3 rounded-lg px-3.5 py-2.5">
+                                    <Check label={picked.length ? `${picked.length} chosen` : 'Choose all on this page'} value={picked.length > 0 && picked.length === page.data.length} onValue={(v) => setPicked(v ? page.data.map((l) => l.id) : [])} />
+                                    {picked.length > 0 && <Row><Button disabled={busy} onClick={() => void move('qualified')}>Good fit</Button><Button disabled={busy} onClick={() => void move('contacted')}>Contacted</Button><Button disabled={busy} onClick={() => void move('lost')}>Not for us</Button><Button kind="danger" disabled={busy} onClick={() => void move('suppressed')}>Do not contact</Button></Row>}
+                                </div>
+                            )}
                             <Table head={['Company', 'Country', 'Fit', 'Status', 'Source', '']} empty={Object.keys(f).length ? 'No company matches. Change the filters.' : 'No companies yet. Press “Find companies”, or let the agent do it.'}
-                                rows={page.data.map((l) => [l.company, l.country ?? '', <Score n={l.fit_score} />, <Status of={l.status} />, SOURCE[l.sources[0]?.type] ?? '', <Button to={`/leads/${l.id}`} label={`Open ${l.company}`}>Open</Button>])} />
-                            <Pager page={page} go={(n) => setParams({ ...f, page: String(n) })} />
+                                rows={page.data.map((l) => [edit ? <label className="flex items-center gap-2.5"><input type="checkbox" aria-label={`Choose ${l.company}`} checked={picked.includes(l.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, l.id] : picked.filter((id) => id !== l.id))} className="accent-blue size-5 flex-none" />{l.company}</label> : l.company, l.country ?? '', <Score n={l.fit_score} />, <Status of={l.status} />, SOURCE[l.sources[0]?.type] ?? '', <Button to={`/leads/${l.id}`} label={`Open ${l.company}`}>Open</Button>])} />
+                            <Pager page={page} go={(n) => { setPicked([]); setParams({ ...f, page: String(n) }); }} />
                         </>
                     )}
                 </Load>
@@ -107,7 +120,7 @@ function LeadPage({ l }: { l: FullLead }) {
             <Split side={
                 <>
                     <Card title={<>Why the fit is <Score n={l.fit_score} /></>}>
-                        <Rows>{(l.score_reasons ?? []).map((r) => <Line key={r.label} title={r.label}><span className="text-mut">{r.points} of {r.max}</span></Line>)}</Rows>
+                        <Rows>{(l.score_reasons ?? []).map((r) => <Line key={r.label} title={r.label}><span className="text-mut">{r.max ? `${r.points} of ${r.max}` : r.points > 0 ? `+${r.points}` : r.points}</span></Line>)}</Rows>
                         {edit && <Select label="Scored against" value={l.icp_id ?? ''} onValue={(v) => send({ method: 'PATCH', path, body: { icp_id: v ? Number(v) : null } })} options={icpOptions(icps)} />}
                     </Card>
                     <Card title="Where this comes from">

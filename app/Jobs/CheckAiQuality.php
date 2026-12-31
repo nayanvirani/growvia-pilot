@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Ai\Prompts;
 use App\Ai\QualityCheck;
 use App\Models\ProviderCheck;
 use App\Models\ServiceProvider;
@@ -24,7 +25,7 @@ class CheckAiQuality implements ShouldQueue
     public function handle(QualityCheck $quality): void
     {
         $check = ProviderCheck::findOrFail($this->checkId);
-        $check->update($quality->run(ServiceProvider::findOrFail($check->service_provider_id)) + ['status' => 'done']);
+        $check->update($quality->run(ServiceProvider::findOrFail($check->service_provider_id)) + ['status' => 'done', 'prompt_version' => Prompts::version()]);
     }
 
     public function failed(): void

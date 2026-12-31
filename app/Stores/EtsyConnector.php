@@ -55,7 +55,7 @@ class EtsyConnector implements Connector
     /** Etsy cannot filter listings by change date, so each sync reads all active listings. */
     public function fetchProducts(Integration $integration, ?string $cursor, ?CarbonInterface $since): Page
     {
-        return $this->page($this->api($integration, 'get', '/listings', ['state' => 'active', 'limit' => self::SIZE, 'offset' => (int) $cursor, 'includes' => 'Images']), $cursor, fn ($l) => [
+        return $this->page($this->api($integration, 'get', '/listings', ['state' => 'active', 'limit' => self::SIZE, 'offset' => (int) $cursor, 'includes' => 'Images,Inventory']), $cursor, fn ($l) => [
             'external_id' => (string) $l['listing_id'],
             'sku' => $l['skus'][0] ?? null,
             'title' => html_entity_decode($l['title'], ENT_QUOTES | ENT_HTML5),
@@ -65,9 +65,24 @@ class EtsyConnector implements Connector
             'stock' => $l['quantity'] ?? null,
             'status' => 'active',
             'url' => $l['url'] ?? null,
+            ...$this->options($l['inventory']['products'] ?? []),
             'images' => array_values(array_filter(array_map(fn ($i) => $i['url_fullxfull'] ?? null, $l['images'] ?? []))),
             'specs' => array_values(array_filter([['name' => 'Materials', 'value' => implode(', ', $l['materials'] ?? [])], ['name' => 'Tags', 'value' => implode(', ', $l['tags'] ?? [])]], fn ($s) => $s['value'] !== '')),
         ]);
+    }
+
+    private function options(array $products): array
+    {
+        $products = array_values(array_filter($products, fn ($p) => ! ($p['is_deleted'] ?? false)));
+        if (count($products) < 2) {
+            return ['variants' => 0, 'options' => null];
+        }
+
+        return ['variants' => count($products), 'options' => array_map(function ($p) {
+            $offer = array_find($p['offerings'] ?? [], fn ($o) => ! ($o['is_deleted'] ?? false)) ?? [];
+
+            return ['title' => implode(' / ', array_merge(...array_column($p['property_values'] ?? [], 'values'))), 'sku' => ($p['sku'] ?? '') ?: null, 'price' => $this->money($offer['price'] ?? null), 'stock' => $offer['quantity'] ?? null];
+        }, array_slice($products, 0, 100))];
     }
 
     public function fetchOrders(Integration $integration, ?string $cursor, ?CarbonInterface $since): Page

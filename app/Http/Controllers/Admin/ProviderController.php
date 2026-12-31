@@ -7,6 +7,7 @@ use App\Ai\AiRouter;
 use App\Ai\Catalogue as AiCatalogue;
 use App\Ai\Clients\OpenAiCompatible;
 use App\Ai\Clients\Schema;
+use App\Ai\Prompts;
 use App\Ai\ProviderFailure;
 use App\Http\Controllers\Controller;
 use App\Jobs\CheckAiQuality;
@@ -36,7 +37,7 @@ class ProviderController extends Controller
         $list = ServiceProvider::where('kind', $kind)->orderBy('position')->orderBy('id')->get();
         $pool = new ProviderPool($kind);
         $usage = $pool->usage($list->modelKeys());
-        $checks = $kind === 'ai' ? ProviderCheck::whereIn('id', ProviderCheck::groupBy('service_provider_id')->selectRaw('MAX(id)'))->get()->keyBy('service_provider_id') : [];
+        $checks = $kind === 'ai' ? ProviderCheck::whereIn('id', ProviderCheck::groupBy('service_provider_id')->selectRaw('MAX(id)'))->get()->keyBy('service_provider_id')->each(fn ($c) => $c->setAttribute('outdated', $c->status === 'done' && $c->prompt_version !== Prompts::version())) : [];
         $first = $list->first(fn ($p) => $p->enabled && ! $p->resting());
 
         return [

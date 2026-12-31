@@ -170,6 +170,8 @@ class ShopifyConnector implements Connector
             'url' => $p['onlineStoreUrl'] ?? null,
             'images' => array_values(array_filter(array_map(fn ($m) => $m['preview']['image']['url'] ?? null, $p['media']['nodes']))),
             'variants' => count($variants),
+            // A product without choices has one variant called "Default Title".
+            'options' => count($variants) > 1 ? array_map(fn ($v) => ['title' => $v['title'], 'sku' => $v['sku'] ?: null, 'price' => $v['price'], 'stock' => ($p['tracksInventory'] ?? false) ? $v['inventoryQuantity'] : null], $variants) : null,
             'specs' => array_values(array_filter([['name' => 'Vendor', 'value' => $p['vendor'] ?? ''], ['name' => 'Type', 'value' => $p['productType'] ?? '']], fn ($a) => $a['value'] !== '')),
         ];
     }
