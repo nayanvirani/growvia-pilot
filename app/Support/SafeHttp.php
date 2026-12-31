@@ -3,10 +3,12 @@
 namespace App\Support;
 
 use Closure;
+use GuzzleHttp\Psr7\Utils;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
+use Psr\Http\Message\ResponseInterface;
 
 /**
  * Outbound HTTP for addresses people or search results supply. Rejects private and reserved addresses,
@@ -37,7 +39,7 @@ class SafeHttp
             throw new UserError("Could not find {$host}. Check the spelling.");
         }
         foreach ($ips as $ip) {
-            if (! filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_GLOBAL_RANGE)) {
+            if (! filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_GLOBAL_RANGE) || self::wrapped($ip)) {
                 throw new UserError('That address points to a private network and cannot be used.');
             }
         }
@@ -45,6 +47,7 @@ class SafeHttp
 
         return Http::withOptions([
             'allow_redirects' => false,
+            'decode_content' => false, // Unpacked below, where the real size can be limited.
             'proxy' => '',
             'curl' => [CURLOPT_RESOLVE => ["{$host}:{$port}:{$ip}"]],
             'progress' => function ($total, $downloaded) use ($maxBytes) {
@@ -52,7 +55,37 @@ class SafeHttp
                     throw new UserError('The answer was too large.');
                 }
             },
-        ])->timeout($timeout)->connectTimeout(8)->withUserAgent('CommercePilot/1.0');
+        ])->withResponseMiddleware(fn (ResponseInterface $r) => self::unpack($r, $maxBytes))->timeout($timeout)->connectTimeout(8)->withUserAgent('CommercePilot/1.0');
+    }
+
+    /** Unpacks a compressed answer, but never beyond the limit: a few kilobytes can hide gigabytes. */
+    private static function unpack(ResponseInterface $response, int $maxBytes): ResponseInterface
+    {
+        $how = strtolower(trim($response->getHeaderLine('Content-Encoding')));
+        if ($how === '' || $how === 'identity') {
+            return $response;
+        }
+        $packed = (string) $response->getBody();
+        $plain = in_array($how, ['gzip', 'x-gzip', 'deflate'], true) ? ($packed === '' ? '' : (@zlib_decode($packed, $maxBytes) ?: @gzinflate($packed, $maxBytes))) : false;
+        if ($plain === false) {
+            throw new UserError('The answer was too large or could not be read.');
+        }
+
+        return $response->withBody(Utils::streamFor($plain))->withoutHeader('Content-Encoding')->withoutHeader('Content-Length');
+    }
+
+    /** IPv6 addresses that carry an IPv4 address inside, which could be a private one. */
+    private static function wrapped(string $ip): bool
+    {
+        $bytes = (string) inet_pton($ip);
+
+        return strlen($bytes) === 16 && (str_starts_with($bytes, "\x00\x64\xff\x9b") || str_starts_with($bytes, "\x20\x02"));
+    }
+
+    /** A web address that is safe to show as a link or picture, or null. */
+    public static function link(mixed $url): ?string
+    {
+        return is_string($url) && preg_match('#^https?://[^\s"<>]+$#i', $url = str_replace(' ', '%20', trim($url))) ? $url : null;
     }
 
     /** GET that follows a few redirects, checking every address on the way. Returns [final address, response]. */

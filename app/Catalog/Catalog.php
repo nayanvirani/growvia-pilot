@@ -8,6 +8,7 @@ use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\Store;
+use App\Support\SafeHttp;
 use App\Workflows\WorkflowEngine;
 use Illuminate\Support\Facades\DB;
 
@@ -35,6 +36,12 @@ class Catalog
                 $data['title'] = mb_substr($data['title'], 0, 250);
                 foreach (['sku', 'meta_title'] as $short) {
                     $data[$short] = isset($data[$short]) ? mb_substr($data[$short], 0, 250) : null;
+                }
+                if (isset($data['url'])) {
+                    $data['url'] = SafeHttp::link($data['url']);
+                }
+                if (isset($data['images'])) {
+                    $data['images'] = array_values(array_filter(array_map(SafeHttp::link(...), $data['images'])));
                 }
                 $p = $known[$data['external_id']] ?? new Product(['store_id' => $store->id]);
                 $isNew = ! $p->exists;

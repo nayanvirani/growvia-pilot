@@ -15,7 +15,7 @@ type Store = { id: number; platform: string; name: string; domain: string | null
 type Choice = { id: string; name: string };
 type Channel = { id: number; provider: string; name: string; status: string; options: Record<string, Choice[]> | null; selected: Record<string, string | null> | null; last_error: string | null; synced_at: string | null; allowed: Allowed };
 type SyncRun = { id: number; store_id: number; resource: string; status: string; processed: number; error: string | null; created_at: string; store: { name: string } | null };
-type State = { providers: Record<string, boolean>; stores: Store[]; channels: Channel[]; history: SyncRun[]; waiting: Record<string, number> };
+type State = { problem: { provider: string; text: string } | null; providers: Record<string, boolean>; stores: Store[]; channels: Channel[]; history: SyncRun[]; waiting: Record<string, number> };
 
 const loading = (d?: State) => (d?.history.some((h) => ['queued', 'running', 'retrying'].includes(h.status)) ? 3000 : (false as const));
 const useConnections = () => useGet<State>('/connect', loading);
@@ -103,7 +103,7 @@ export function Connect() {
                     const edit = can('stores.manage');
                     return (
                         <>
-                            {params.get('error') && <Note tone="bad"><b>{params.get('error')}</b> Nothing was changed. You can start again below.</Note>}
+                            {params.get('error') && d.problem?.provider === provider && <Note tone="bad"><b>{d.problem.text}</b> Nothing was changed. You can start again below.</Note>}
                             {params.get('connected') && fine && <Note tone="ok"><b>{g.name} is connected.</b> {g.kind === 'store' ? 'Your products are loading now.' : ''}</Note>}
                             {!ready(d, provider) && <Note tone="wait">Your provider has not switched {g.name} on yet. You can read the steps now and connect later. {g.kind === 'store' && <Link className="font-bold underline" to="/connect/csv">Use a CSV file until then</Link>}</Note>}
                             {!edit && <Note>An owner or admin can connect this.</Note>}

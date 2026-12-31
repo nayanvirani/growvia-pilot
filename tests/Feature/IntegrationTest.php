@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Catalog\Catalog;
 use App\Models\Integration;
 use App\Models\Order;
 use App\Models\Product;
@@ -124,7 +125,7 @@ class IntegrationTest extends TestCase
 
     public function test_private_addresses_are_blocked(): void
     {
-        foreach (['127.0.0.1', '10.0.0.5', '169.254.169.254', '192.168.1.1', '100.64.0.1', '::1', '::ffff:127.0.0.1'] as $ip) {
+        foreach (['127.0.0.1', '10.0.0.5', '169.254.169.254', '192.168.1.1', '100.64.0.1', '::1', '::ffff:127.0.0.1', '64:ff9b::7f00:1', '2002:7f00:1::'] as $ip) {
             SafeHttp::$resolver = fn () => [$ip];
             try {
                 SafeHttp::client('https://evil.example');
@@ -133,6 +134,40 @@ class IntegrationTest extends TestCase
                 $this->addToAssertionCount(1);
             }
         }
+    }
+
+    public function test_a_small_answer_cannot_unpack_into_a_huge_one(): void
+    {
+        $gzip = fn (string $html) => Http::response(gzencode($html, 9), 200, ['Content-Encoding' => 'gzip']);
+        Http::fake(['ok.example*' => $gzip('<title>Table linen</title>'), 'bomb.example*' => $gzip(str_repeat(' ', 5_000_000))]);
+        $this->assertSame('Table linen', SafeHttp::page('https://ok.example')['title']);
+        $this->expectExceptionMessage('too large');
+        SafeHttp::page('https://bomb.example');
+    }
+
+    public function test_only_web_addresses_are_kept_as_product_links(): void
+    {
+        [, $tenant] = $this->workspace();
+        $store = $this->woo($tenant);
+        $this->inTenant($tenant, function () use ($store) {
+            app(Catalog::class)->saveProducts($store, [
+                ['external_id' => '1', 'title' => 'Bad', 'url' => 'javascript:alert(1)', 'images' => ['data:text/html,x', 'https://img.example/a b.jpg']],
+                ['external_id' => '2', 'title' => 'Good', 'url' => 'https://shop.example/p?id=2'],
+            ]);
+            $bad = Product::where('external_id', '1')->first();
+            $this->assertNull($bad->url);
+            $this->assertSame(['https://img.example/a%20b.jpg'], $bad->images);
+            $this->assertSame('https://shop.example/p?id=2', Product::where('external_id', '2')->value('url'));
+        });
+    }
+
+    public function test_a_failed_sign_in_never_shows_a_text_from_the_address(): void
+    {
+        [$user, $tenant] = $this->workspace();
+        $this->as($user, $tenant)->get('/integrations/meta/callback?state=x&error=Call+us')->assertRedirect('/connect/meta?error=1');
+        $this->as($user, $tenant)->getJson('/api/connect')->assertJsonPath('problem.text', 'The sign-in could not be verified. Start again.');
+        $this->travel(11)->minutes();
+        $this->as($user, $tenant)->getJson('/api/connect')->assertJsonPath('problem', null);
     }
 
     public function test_redirect_to_private_address_is_blocked(): void

@@ -221,6 +221,13 @@ php artisan growvia:backup --check  # test the newest one
 
 `App\Platform\Quiet` finds customers who stopped using the app (Overview and the **Last used** filter under Workspaces). It counts entries in the activity log that a person made, and work for a client counts for its agency.
 
+## Data from outside
+
+- Every address a person, a shop or a search result supplies is opened with `App\Support\SafeHttp`. It refuses private networks, checks each redirect, and limits the size after unpacking.
+- Links and pictures of products are kept only when they start with `http://` or `https://` (`SafeHttp::link`).
+- Names and comments cannot turn into links in e-mails (`Markdown::withSecuredEncoding`).
+- Pages never show a text that comes from the address bar.
+
 ## Limits under load
 
 Limits are counted after a row lock (`PlanLimits::within()`, `PlanLimits::spend()`, `WorkflowEngine::start()`). MySQL runs with `READ COMMITTED`, as PostgreSQL does by default. With MySQL's own default, a count after the lock can come from old figures, and parallel jobs pass the limit.

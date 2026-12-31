@@ -44,8 +44,12 @@ class OAuthController extends Controller
         try {
             $this->connect($request, $provider, $approvals);
         } catch (UserError $e) {
-            return redirect("/connect/{$provider}?error=".urlencode($e->getMessage()));
+            // Kept here and not in the address, so nobody can send a link that shows a text of their own.
+            $request->session()->put('connect_problem', ['provider' => $provider, 'text' => $e->getMessage(), 'at' => now()->getTimestamp()]);
+
+            return redirect("/connect/{$provider}?error=1");
         }
+        $request->session()->forget('connect_problem');
 
         return redirect("/connect/{$provider}?connected=1");
     }

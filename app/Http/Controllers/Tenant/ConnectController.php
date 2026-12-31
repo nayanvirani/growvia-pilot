@@ -25,9 +25,12 @@ use Illuminate\Support\Str;
 /** The Integrations pages: stores, marketing accounts and product files. */
 class ConnectController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
+        $problem = $request->session()->get('connect_problem');
+
         return [
+            'problem' => ($problem['at'] ?? 0) > now()->subMinutes(10)->getTimestamp() ? $problem : null,
             'providers' => Providers::all(),
             'stores' => Store::with('integration:id,store_id,health,last_error,checked_at,scopes')->withCount('products')->where('status', '!=', 'disconnected')->orderBy('name')->get()
                 ->each(fn ($s) => $s->setAttribute('allowed', Permissions::of($s->platform, $s->integration?->scopes))),
