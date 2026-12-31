@@ -54,6 +54,10 @@ Route::controller(AccountController::class)->group(function () {
         Route::post('/verify-email/again', 'resend')->middleware('throttle:3,1');
         Route::post('/invitations/{token}/accept', 'accept');
         Route::post('/agree', 'agree');
+        Route::get('/devices', 'devices');
+        Route::post('/devices/sign-out-others', 'signOutOthers')->middleware('throttle:auth');
+        Route::post('/leave/{tenant}', 'leave')->whereNumber('tenant');
+        Route::delete('/account', 'destroy')->middleware('throttle:auth');
     });
 });
 Route::middleware('auth:web')->group($twoFactor);
@@ -185,6 +189,7 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['run', 'appr
             Route::post('/content', 'store')->middleware('throttle:ai');
             Route::put('/content/{item}', 'update');
             Route::post('/content/{item}/rewrite', 'rewrite')->middleware('throttle:ai');
+            Route::post('/content/{item}/translate', 'translate')->middleware('throttle:ai');
             Route::post('/content/{item}/picture', 'picture')->middleware('throttle:ai');
             Route::post('/content/{item}/send', 'send');
             Route::post('/content/{item}/move', 'move');

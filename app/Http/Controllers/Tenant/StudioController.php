@@ -52,7 +52,7 @@ class StudioController extends Controller
     /** Things worth making, taken from the shop's own products and research. No AI credit is used for this. */
     public function ideas(TenantContext $context)
     {
-        $products = Product::where('status', 'active')->whereNotIn('id', ContentItem::where('type', '!=', 'listing')->whereNotNull('product_id')->where('created_at', '>=', now()->subDays(30))->select('product_id'))->orderByDesc('score')->limit(6)->get(['id', 'title']);
+        $products = Product::where('status', 'active')->whereNotIn('id', ContentItem::whereNotIn('type', ['listing', 'translated_listing'])->whereNotNull('product_id')->where('created_at', '>=', now()->subDays(30))->select('product_id'))->orderByDesc('score')->limit(6)->get(['id', 'title']);
         $research = array_column(ResearchProject::where('status', 'complete')->latest('id')->value('findings')['ideas'] ?? [], 'idea');
         $what = $context->tenant()->profile['category'] ?? 'your products';
         $ideas = [];
@@ -71,14 +71,14 @@ class StudioController extends Controller
 
     public function store(Request $request)
     {
-        $data = $request->validate(['type' => ['required', Rule::in(array_keys(Prompts::CONTENT_TYPES))], 'brief' => 'required|string|max:1000', 'product_id' => 'nullable|integer', 'campaign_id' => 'nullable|integer', 'parent_id' => 'nullable|integer']);
+        $data = $request->validate(['type' => ['required', Rule::in(array_keys(Prompts::CONTENT_TYPES))], 'brief' => 'required|string|max:1000', 'product_id' => 'nullable|integer', 'campaign_id' => 'nullable|integer', 'parent_id' => 'nullable|integer', 'language' => ['nullable', Rule::in(Prompts::LANGUAGES)]]);
         $find = fn (string $model, string $key) => ! empty($data[$key]) ? $model::findOrFail($data[$key]) : null;
         $product = $find(Product::class, 'product_id');
         $source = $find(ContentItem::class, 'parent_id');
-        if ($source && (! in_array($source->status, ['approved', 'scheduled', 'published'], true) || in_array($source->type, ['listing', 'outreach'], true))) {
+        if ($source && (! in_array($source->status, ['approved', 'scheduled', 'published'], true) || in_array($source->type, ['listing', 'translated_listing', 'outreach'], true))) {
             throw new UserError('Approve this text first. Then it can be reworked for other channels.');
         }
-        $item = $this->writer->content($data['type'], null, $data['brief'], $product, $find(Campaign::class, 'campaign_id'), $source);
+        $item = $this->writer->content($data['type'], null, $data['brief'], $product, $find(Campaign::class, 'campaign_id'), $source, $data['language'] ?? $source->meta['language'] ?? null);
         $item->update(['meta' => ($item->meta ?? []) + array_filter(['image_url' => $product?->images[0] ?? null, 'link' => $product?->url])]);
 
         return response()->json($item->only(['id']), 201);
@@ -90,6 +90,7 @@ class StudioController extends Controller
 
         return $item->load('product:id,title,url,images', 'campaign:id,name')->toArray() + [
             'open_approval' => Approval::where('content_item_id', $item->id)->whereIn('status', ['pending', 'waiting', 'approved', 'failed'])->latest('id')->first(['id', 'status', 'needs', 'error', 'note']),
+            'translations' => ContentItem::where('parent_id', $item->id)->latest('id')->get(['id', 'title', 'status', 'meta'])->filter(fn ($t) => isset($t->meta['language']))->map(fn ($t) => $t->only(['id', 'title', 'status']) + ['language' => $t->meta['language']])->values(),
             'comments' => Comments::of($item), 'versions' => Versions::of($item),
             'provider' => $wanted, 'pictures' => $this->pictures->of($item), 'can_make_pictures' => Pictures::ready(), 'picture_credits' => (int) config('growvia.ai.picture_credits'), 'ai_picture' => Pictures::isAi($item->meta['image_url'] ?? null),
             'places' => $wanted ? ChannelAccount::where('status', 'connected')->whereIn('provider', $item->type === 'email' ? ['mailchimp'] : ['meta', 'pinterest'])->get()->flatMap(fn ($a) => array_map(fn ($t) => ['account_id' => $a->id, 'provider' => $a->provider, 'target' => $t['id'], 'name' => $t['name'], 'default' => ($a->selected['publish'] ?? null) === $t['id']], $a->options['publish'] ?? []))->values() : [],
@@ -137,10 +138,10 @@ class StudioController extends Controller
     public function rewrite(Request $request, ContentItem $item)
     {
         $wish = $request->validate(['wish' => 'nullable|string|max:500'])['wish'] ?? '';
-        if (in_array($item->status, ['published', 'scheduled'], true) || $item->type === 'outreach') {
+        if (in_array($item->status, ['published', 'scheduled'], true) || in_array($item->type, ['translated_listing', 'outreach'], true)) {
             throw new UserError('This text cannot be written again.');
         }
-        $new = $item->type === 'listing' && $item->product ? $this->writer->listing($item->product) : $this->writer->content($item->type, $item->channel, trim(($item->meta['brief'] ?? $item->title)." {$wish}"), $item->product, $item->campaign);
+        $new = $item->type === 'listing' && $item->product ? $this->writer->listing($item->product) : $this->writer->content($item->type, $item->channel, trim(($item->meta['brief'] ?? $item->title)." {$wish}"), $item->product, $item->campaign, null, $item->meta['language'] ?? null);
         $before = Versions::wording($item);
         $this->approvals->withdraw($item);
         $item->update(['title' => $new->title, 'body' => $new->body, 'warnings' => $new->warnings, 'questions' => $new->questions, 'prompt_version' => $new->prompt_version, 'status' => 'draft', 'meta' => $new->meta + ($item->meta ?? [])]);
@@ -149,6 +150,20 @@ class StudioController extends Controller
         $this->pictures->mark($item);
 
         return $this->show($item);
+    }
+
+    /** A new draft in another language. The original is not touched. */
+    public function translate(Request $request, ContentItem $item)
+    {
+        $language = $request->validate(['language' => ['required', Rule::in(Prompts::LANGUAGES)]])['language'];
+        if (! in_array($item->status, ['approved', 'scheduled', 'published'], true) || $item->type === 'outreach') {
+            throw new UserError('Approve this text first. Then its facts are checked and it can be translated.');
+        }
+        if (ContentItem::where('parent_id', $item->id)->where('status', '!=', 'rejected')->get(['id', 'meta'])->contains(fn ($t) => ($t->meta['language'] ?? null) === $language)) {
+            throw new UserError("There is already a text in {$language}. Delete it first to translate again.");
+        }
+
+        return response()->json($this->writer->translate($item, $language)->only(['id']), 201);
     }
 
     /** An earlier wording again. It needs approval like any other change. */
@@ -205,7 +220,7 @@ class StudioController extends Controller
     public function picture(Request $request, ContentItem $item)
     {
         $data = $request->validate(['idea' => 'required_without:photo|nullable|string|max:500', 'photo' => 'nullable|url:http,https|max:1000']);
-        if (in_array($item->status, ['published', 'scheduled'], true) || in_array($item->type, ['listing', 'outreach'], true)) {
+        if (in_array($item->status, ['published', 'scheduled'], true) || in_array($item->type, ['listing', 'translated_listing', 'outreach'], true)) {
             throw new UserError('Pictures can be added to drafts of posts, Pins, e-mails and ads.');
         }
         empty($data['photo']) ? $this->pictures->generate($item->loadMissing('product'), $data['idea']) : $this->pictures->fromPhoto($item, $data['photo']);

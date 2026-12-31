@@ -8,6 +8,7 @@ use App\Models\Campaign;
 use App\Models\ContentItem;
 use App\Models\Lead;
 use App\Models\Product;
+use App\Support\UserError;
 use App\Tenancy\TenantContext;
 use Closure;
 use Illuminate\Support\Str;
@@ -33,6 +34,9 @@ class Prompts
         'blog_outline' => 'a blog post outline with section headings and key points', 'ad_copy' => 'three short ad texts',
         'creative_brief' => 'a creative brief for a photographer or designer, with image sizes for the channel',
     ];
+
+    /** Kept the same as LANGUAGES in resources/js/tenant/types.ts. */
+    public const LANGUAGES = ['English', 'Hindi', 'Gujarati', 'Marathi', 'Bengali', 'Tamil', 'Telugu', 'German', 'French', 'Spanish', 'Italian', 'Dutch', 'Portuguese', 'Polish', 'Swedish', 'Danish', 'Turkish', 'Arabic', 'Japanese', 'Korean', 'Chinese'];
 
     /** Set by the quality check, which works with a made-up shop. */
     public ?BrandProfile $brand = null;
@@ -126,11 +130,11 @@ class Prompts
         return ['confirmed_facts' => $p->facts ?? [], 'not_true' => $p->not_true ?? []];
     }
 
-    public function content(string $type, ?string $channel, string $brief, ?Product $product = null, ?Campaign $campaign = null, ?ContentItem $source = null): AiRequest
+    public function content(string $type, ?string $channel, string $brief, ?Product $product = null, ?Campaign $campaign = null, ?ContentItem $source = null, ?string $language = null): AiRequest
     {
         $subject = $product->title ?? $campaign->name ?? Str::limit($brief, 60);
 
-        return $this->make('content', 'Write '.self::CONTENT_TYPES[$type].($channel ? " for {$channel}" : '').'.'.($source ? ' Rework approved_text for this channel: keep its message and its facts, add no new ones, and change length, opening and form so it does not read like a copy.' : ' Follow the brief and the brand voice.').' image_idea says in one sentence which photo fits. In to_confirm list any fact you used that the data does not clearly state.',
+        return $this->make('content', 'Write '.self::CONTENT_TYPES[$type].($channel ? " for {$channel}" : '').'.'.($source ? ' Rework approved_text for this channel: keep its message and its facts, add no new ones, and change length, opening and form so it does not read like a copy.' : ' Follow the brief and the brand voice.').$this->in($language).' image_idea says in one sentence which photo fits. In to_confirm list any fact you used that the data does not clearly state.',
             ['brief' => $brief, 'approved_text' => $source?->only(['title', 'body']), 'product' => $product ? $product->only(['title', 'description', 'price', 'currency', 'url']) + self::known($product) : null, 'campaign' => $campaign?->only(['name', 'objective', 'channel', 'landing_url'])],
             self::contentShape(), fn () => $this->draft($type, $source && $source->body ? Str::limit($source->body, 600) : $brief, $subject, $product->url ?? $campaign->landing_url ?? null), quality: true);
     }
@@ -150,7 +154,7 @@ class Prompts
     /** Several pieces in one request, which is cheaper than one request each. */
     public function contentPlan(array $products, array $ideas, int $posts, int $emails): AiRequest
     {
-        return $this->make('content_plan', "Plan content for the next two weeks: {$posts} social posts (type social_caption or pin) and {$emails} e-mails (type email). Each one is about a different product or question buyers have. product_id must be one of the listed ids, or 0. In to_confirm list any fact you used that the data does not clearly state.",
+        return $this->make('content_plan', "Plan content for the next two weeks: {$posts} social posts (type social_caption or pin) and {$emails} e-mails (type email). Each one is about a different product or question buyers have.{$this->in()} product_id must be one of the listed ids, or 0. In to_confirm list any fact you used that the data does not clearly state.",
             ['products' => $products, 'ideas_from_research' => $ideas],
             ['items' => [['type' => 'string', 'product_id' => 'integer'] + self::contentShape()]],
             fn () => ['items' => array_map(fn ($i) => ['type' => $i < $posts ? 'social_caption' : 'email', 'product_id' => $products[$i % count($products)]['id']] + $this->draft($i < $posts ? 'social_caption' : 'email', 'Meet '.$products[$i % count($products)]['title'], $products[$i % count($products)]['title'], $products[$i % count($products)]['url']), $products ? range(0, min(count($products), $posts + $emails) - 1) : [])], quality: true);
@@ -221,6 +225,25 @@ class Prompts
                     $metrics['open_tasks'] ? "Finish {$metrics['open_tasks']} open task(s)" : null,
                 ])),
             ]);
+    }
+
+    /** The same text for buyers who speak another language. There is no simple template for this. */
+    public function translate(ContentItem $item, string $language): AiRequest
+    {
+        $meta = array_intersect_key($item->meta ?? [], array_flip(['meta_title', 'meta_description', 'hashtags', 'faqs']));
+
+        return $this->make('translate', "Translate text into {$language} for buyers who speak it. It should read as if a native speaker wrote it for a shop, not word for word. Keep every fact, number, price, unit, size, product name, brand name and link exactly as it is, and add nothing. meta_title has at most 60 characters and meta_description at most 155. Leave a field empty when it is empty in text.",
+            ['text' => ['title' => $item->title, 'body' => $item->body] + $meta],
+            ['title' => 'string', 'body' => 'string', 'meta_title' => 'string', 'meta_description' => 'string', 'hashtags' => ['string'], 'faqs' => [['question' => 'string', 'answer' => 'string']]],
+            fn () => throw new UserError('Translating needs an AI provider, and none is ready right now. Try again later.'), quality: true);
+    }
+
+    /** Which language to write in: the one asked for, or the usual one of the shop. */
+    private function in(?string $language = null): string
+    {
+        $language ??= $this->context->tenant()->profile['language'] ?? null;
+
+        return $language ? " Write in {$language}." : '';
     }
 
     /** @return list<string> Wording a reviewer should look at. */

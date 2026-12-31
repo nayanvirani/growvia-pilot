@@ -5,12 +5,15 @@ namespace App\Tenancy;
 use App\Billing\Billing;
 use App\Billing\PlanLimits;
 use App\Models\AiUsage;
+use App\Models\AuditLog;
 use App\Models\BrandProfile;
 use App\Models\Invitation;
 use App\Models\Plan;
 use App\Models\Subscription;
+use App\Models\Task;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Platform\Devices;
 use App\Support\Audit;
 use App\Support\UserError;
 use Illuminate\Support\Facades\DB;
@@ -58,6 +61,54 @@ class Workspaces
     }
 
     /** Deletes a workspace with everything in it. */
+    /** The last owner cannot go, because nobody could manage the workspace any more. */
+    public function leave(User $user, Tenant $tenant): void
+    {
+        DB::transaction(function () use ($user, $tenant) {
+            if ($this->onlyOwner($user)->contains('id', $tenant->id)) {
+                throw new UserError('You are the only owner. Make somebody else an owner first, or delete the workspace.');
+            }
+            $this->detach($user, $tenant);
+        });
+    }
+
+    /** Deletes a person. What they made stays in the workspaces, without their name. */
+    public function deleteUser(User $user): void
+    {
+        DB::transaction(function () use ($user) {
+            if (($alone = $this->onlyOwner($user))->isNotEmpty()) {
+                throw new UserError('You are the only owner of '.$alone->pluck('name')->implode(', ').'. Make somebody else an owner first, or delete the workspace.');
+            }
+            foreach ($user->tenants as $tenant) {
+                $this->detach($user, $tenant);
+            }
+            AuditLog::acrossTenants()->where('actor_id', $user->id)->update(['actor_name' => 'Someone who left']);
+            AuditLog::acrossTenants()->where('target', $user->email)->update(['target' => 'Someone who left']);
+            Invitation::acrossTenants()->where('email', $user->email)->delete();
+            DB::table('password_reset_tokens')->where('email', $user->email)->delete();
+            Devices::end($user);
+            $user->delete();
+        });
+    }
+
+    /** Locked, so two owners cannot leave at the same moment. */
+    private function onlyOwner(User $user)
+    {
+        $ids = DB::table('tenant_user')->where('user_id', $user->id)->where('role', 'owner')->pluck('tenant_id');
+        $owners = DB::table('tenant_user')->whereIn('tenant_id', $ids)->where('role', 'owner')->lockForUpdate()->get(['tenant_id'])->countBy('tenant_id');
+
+        return Tenant::whereIn('id', $owners->filter(fn ($n) => $n < 2)->keys())->get(['id', 'name']);
+    }
+
+    private function detach(User $user, Tenant $tenant): void
+    {
+        $tenant->users()->detach($user->id);
+        $this->context->run($tenant, function () use ($user) {
+            Task::where('user_id', $user->id)->update(['user_id' => null]);
+            Audit::log('member.left');
+        });
+    }
+
     public function delete(Tenant $tenant): void
     {
         if ($tenant->clients()->exists()) {

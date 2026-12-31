@@ -55,7 +55,7 @@ class Approvals
     /** What goes on the product page: the description and, unless switched off, the questions below it. */
     public static function withFaqs(ContentItem $item): string
     {
-        $faqs = $item->type === 'listing' && empty($item->meta['faqs_off']) ? ($item->meta['faqs'] ?? []) : [];
+        $faqs = in_array($item->type, ['listing', 'translated_listing'], true) && empty($item->meta['faqs_off']) ? ($item->meta['faqs'] ?? []) : [];
 
         return trim($item->body.($faqs ? "\n\nCommon questions\n\n".implode("\n\n", array_map(fn ($f) => "{$f['question']}\n{$f['answer']}", $faqs)) : ''));
     }

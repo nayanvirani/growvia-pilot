@@ -201,11 +201,11 @@ const Wrap = ({ id, label, hint, error, children }: { id: string; label: string;
 );
 export function Field({ label, hint, error, value, onValue, type = 'text', ...rest }: InputProps & { type?: string; min?: number | string; max?: number | string; step?: string; autoComplete?: string; inputMode?: 'numeric'; autoFocus?: boolean; readOnly?: boolean }) {
     const id = useId();
-    return <Wrap {...{ id, label, hint, error }}><input id={id} type={type} className="field" value={value ?? ''} onChange={(e) => onValue?.(e.target.value)} aria-invalid={!!error} aria-describedby={error || hint ? `${id}-note` : undefined} {...rest} /></Wrap>;
+    return <Wrap {...{ id, label, hint, error }}><input id={id} type={type} dir={type === 'text' ? 'auto' : undefined} className="field" value={value ?? ''} onChange={(e) => onValue?.(e.target.value)} aria-invalid={!!error} aria-describedby={error || hint ? `${id}-note` : undefined} {...rest} /></Wrap>;
 }
 export function Area({ label, hint, error, value, onValue, rows = 3, ...rest }: InputProps & { rows?: number }) {
     const id = useId();
-    return <Wrap {...{ id, label, hint, error }}><textarea id={id} rows={rows} className="field resize-y" value={value ?? ''} onChange={(e) => onValue?.(e.target.value)} aria-invalid={!!error} aria-describedby={error || hint ? `${id}-note` : undefined} {...rest} /></Wrap>;
+    return <Wrap {...{ id, label, hint, error }}><textarea id={id} dir="auto" rows={rows} className="field resize-y" value={value ?? ''} onChange={(e) => onValue?.(e.target.value)} aria-invalid={!!error} aria-describedby={error || hint ? `${id}-note` : undefined} {...rest} /></Wrap>;
 }
 export function Select({ label, hint, error, value, onValue, options, name }: InputProps & { options: [string | number, string][] }) {
     const id = useId();

@@ -5,8 +5,10 @@ namespace App\Http\Controllers\Tenant;
 use App\Http\Controllers\Controller;
 use App\Models\Invitation;
 use App\Models\User;
+use App\Notifications\AccountDeleted;
 use App\Notifications\ConfirmNewEmail;
 use App\Notifications\EmailChanged;
+use App\Platform\Devices;
 use App\Platform\Legal;
 use App\Platform\ProviderPool;
 use App\Platform\SignIn;
@@ -100,7 +102,7 @@ class AccountController extends Controller
         $data['email'] = mb_strtolower($data['email']);
         $status = Password::reset($data, function (User $user, string $password) {
             $user->forceFill(['password' => $password, 'remember_token' => Str::random(60)])->save();
-            DB::table('sessions')->where('user_id', $user->id)->delete();
+            Devices::end($user);
         });
         if ($status !== Password::PasswordReset) {
             throw ValidationException::withMessages(['email' => __($status)]);
@@ -115,7 +117,7 @@ class AccountController extends Controller
         $user = $request->user();
         $user->update(['password' => $data['password']]);
         // Every other device has to sign in again.
-        DB::table('sessions')->where('user_id', $user->id)->where('id', '!=', $request->session()->getId())->delete();
+        Devices::end($user, $request->session()->getId());
 
         return response()->noContent();
     }
@@ -140,6 +142,36 @@ class AccountController extends Controller
         }
 
         return $this->profile($user);
+    }
+
+    public function devices(Request $request)
+    {
+        return Devices::of($request->user(), $request);
+    }
+
+    public function signOutOthers(Request $request)
+    {
+        return ['ended' => Devices::signOutOthers($request->user(), $request)];
+    }
+
+    /** Leaves one workspace. The account stays. */
+    public function leave(Request $request, Workspaces $workspaces, int $tenant)
+    {
+        $workspaces->leave($request->user(), $request->user()->tenants()->findOrFail($tenant));
+
+        return response()->noContent();
+    }
+
+    public function destroy(Request $request, Workspaces $workspaces, SignIn $signIn)
+    {
+        $request->validate(['password' => 'required|current_password:web']);
+        $user = $request->user();
+        $workspaces->deleteUser($user);
+        Notification::route('mail', $user->email)->notify(new AccountDeleted);
+        $user->setRememberToken(null); // Signing out would otherwise save the person again.
+        $signIn->out($request, 'web');
+
+        return response()->noContent();
     }
 
     public function confirmEmail(Request $request, string $id, string $hash)

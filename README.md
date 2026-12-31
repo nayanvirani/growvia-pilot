@@ -201,6 +201,10 @@ php artisan growvia:backup --check  # test the newest one
 
 Visitors see a start page with the plans at `/`. Its texts are under **Settings > Start page**. The terms and the privacy policy are published under **Settings > Terms and privacy** (`legal_texts`); a published text is never changed. `legal_acceptances` keeps who agreed to which version and when. After an important change everybody is asked once more when they open the app.
 
+## Languages
+
+`Prompts::LANGUAGES` lists the languages people can choose (also in `resources/js/tenant/types.ts`). A translation is a new draft that points to its original with `parent_id`. `Writer::numbers` warns when a price or size changed on the way. Translated product texts (`translated_listing`) are never sent to a shop.
+
 ## Failed jobs
 
 `/admin/business/jobs` lists background jobs that gave up. `App\Platform\FailedJobs` decides which may run again: only those that cannot do something twice. New jobs have to be added there.

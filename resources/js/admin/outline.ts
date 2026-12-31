@@ -61,6 +61,6 @@ When you connect a shop or a marketing account, we exchange data with it for you
 We use only the cookies needed to sign you in and keep your account safe.
 
 # Your rights
-You can download the data of your workspace, correct your details and ask us to delete your account.
+You can download the data of your workspace, correct your details and delete your account yourself under Settings, Your account.
 [Write here: how people reach you, and which authority they can complain to]`,
 };

@@ -49,7 +49,7 @@ class WorkspaceController extends Controller
     {
         $data = $request->validate([
             'name' => 'sometimes|required|string|max:120', 'timezone' => 'sometimes|required|timezone', 'weekly_report' => 'boolean', 'approval_reminder' => 'boolean', 'billing_details' => 'nullable|string|max:1000', 'onboarded' => 'boolean',
-            'profile' => 'sometimes|array:products,countries', 'profile.products' => 'nullable|string|max:1000', 'profile.countries' => 'array|max:50', 'profile.countries.*' => 'string|max:80',
+            'profile' => 'sometimes|array:products,countries,language', 'profile.products' => 'nullable|string|max:1000', 'profile.language' => 'nullable|string|max:60', 'profile.countries' => 'array|max:50', 'profile.countries.*' => 'string|max:80',
         ]);
         $tenant = $this->context->tenant();
         if ($data['onboarded'] ?? false) {

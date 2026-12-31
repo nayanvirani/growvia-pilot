@@ -9,7 +9,7 @@ import { Area, Bar, Button, Card, Check, Field, Grid, Line, Load, Mut, Note, Pag
 import { useMe } from './me';
 import { Status } from './shared';
 import { InviteForm } from './Start';
-import { ROLES, type Usage } from './types';
+import { LANGUAGES, ROLES, type Usage } from './types';
 
 export function SettingsFrame({ lead, actions, children }: { lead: string; actions?: React.ReactNode; children: React.ReactNode }) {
     const { can, workspace } = useMe();
@@ -18,7 +18,7 @@ export function SettingsFrame({ lead, actions, children }: { lead: string; actio
     return <Page title="Settings" lead={lead} actions={actions}><Tabs items={tabs} />{children}</Page>;
 }
 
-type WorkspaceData = { id: number; name: string; timezone: string; profile: { products?: string; countries?: string[] } | null; weekly_report: boolean; approval_reminder: boolean; kept: Record<string, number> };
+type WorkspaceData = { id: number; name: string; timezone: string; profile: { products?: string; countries?: string[]; language?: string } | null; weekly_report: boolean; approval_reminder: boolean; kept: Record<string, number> };
 export function Workspace() {
     const q = useGet<WorkspaceData>('/workspace');
     return <SettingsFrame lead="Business details used in every draft and report."><Load q={q}>{(w) => <WorkspaceForm key={w.id} w={w} />}</Load></SettingsFrame>;
@@ -36,7 +36,7 @@ const ZONES = Intl.supportedValuesOf('timeZone');
 function WorkspaceForm({ w }: { w: WorkspaceData }) {
     const { can, workspace, user } = useMe();
     const { send, busy, errors } = useSend();
-    const f = useForm({ name: w.name, timezone: w.timezone, products: w.profile?.products ?? '', countries: (w.profile?.countries ?? []).join(', '), weekly_report: w.weekly_report, approval_reminder: w.approval_reminder }, errors);
+    const f = useForm({ name: w.name, timezone: w.timezone, products: w.profile?.products ?? '', countries: (w.profile?.countries ?? []).join(', '), language: w.profile?.language ?? '', weekly_report: w.weekly_report, approval_reminder: w.approval_reminder }, errors);
     const edit = can('workspace.manage');
     const remove = async () => {
         const name = await ask({ title: `Delete ${w.name} for good?`, text: 'Products, leads, texts, reports and connections are deleted. This cannot be undone.', input: 'Type the workspace name to confirm', action: 'Continue', danger: true });
@@ -46,7 +46,7 @@ function WorkspaceForm({ w }: { w: WorkspaceData }) {
     };
     return (
         <>
-            <form className="flex flex-col gap-5" onSubmit={f.submit((v) => send({ method: 'PATCH', path: '/workspace', body: { name: v.name, timezone: v.timezone, weekly_report: v.weekly_report, approval_reminder: v.approval_reminder, profile: { products: v.products || null, countries: lines(v.countries) } }, say: 'Saved' }))}>
+            <form className="flex flex-col gap-5" onSubmit={f.submit((v) => send({ method: 'PATCH', path: '/workspace', body: { name: v.name, timezone: v.timezone, weekly_report: v.weekly_report, approval_reminder: v.approval_reminder, profile: { language: v.language || null, products: v.products || null, countries: lines(v.countries) } }, say: 'Saved' }))}>
                 <Card title="Business">
                     <fieldset disabled={!edit} className="flex flex-col gap-4">
                         <Grid min={260}>
@@ -54,6 +54,7 @@ function WorkspaceForm({ w }: { w: WorkspaceData }) {
                             <Select label="Time zone" {...f.at('timezone')} options={(ZONES.includes(w.timezone) ? ZONES : [w.timezone, ...ZONES]).map((z) => [z, z.replaceAll('_', ' ')])} />
                             <Field label="What you sell" {...f.at('products')} placeholder="Cotton home textiles" />
                             <Field label="Countries you sell to" {...f.at('countries')} hint="Separate with commas" />
+                            <Select label="Language of your texts" {...f.at('language')} options={[['', 'The AI decides'], ...[...new Set([...LANGUAGES, ...(w.profile?.language ? [w.profile.language] : [])])].map((l): [string, string] => [l, l])]} hint="For new posts, e-mails and ads" />
                         </Grid>
                         <Check label="E-mail the weekly report to owners and admins" hint="Mondays. Uses 1 AI credit." value={f.values.weekly_report} onValue={(v) => f.set('weekly_report', v)} />
                         <Check label="Remind owners and admins when approvals wait" hint="By e-mail after one day, at most every three days." value={f.values.approval_reminder} onValue={(v) => f.set('approval_reminder', v)} />
@@ -176,7 +177,43 @@ function ReceiptDetails({ text }: { text: string | null }) {
 
 export function SignInSettings() {
     const { user } = useMe();
-    return <SettingsFrame lead="Your name, address and sign-in. The same in every workspace."><Profile key={user.email + user.pending_email} /><TwoStep on={user.two_factor} /><ChangePassword hint="At least 8 characters with letters and numbers" /></SettingsFrame>;
+    return <SettingsFrame lead="Your name, address and sign-in. The same in every workspace."><Profile key={user.email + user.pending_email} /><TwoStep on={user.two_factor} /><ChangePassword hint="At least 8 characters with letters and numbers" /><Devices /><Leaving /></SettingsFrame>;
+}
+
+function Devices() {
+    const q = useGet<{ name: string; address: string | null; last_at: string; this: boolean }[]>('/devices');
+    const { send, busy } = useSend<{ ended: number }>();
+    return (
+        <Card title="Where you are signed in">
+            <Load q={q}>
+                {(list) => (
+                    <>
+                        <Rows>{list.map((d, i) => <Line key={i} title={d.name} text={`${d.address ?? 'Unknown address'}, ${d.this ? 'now' : when(d.last_at)}`}>{d.this && <Pill tone="ok">This device</Pill>}</Line>)}</Rows>
+                        <Mut small>Something you do not know? Sign out the other devices and change your password.</Mut>
+                        <Button busy={busy} onClick={() => send({ path: '/devices/sign-out-others', say: 'All other devices are signed out' })}>Sign out all other devices</Button>
+                    </>
+                )}
+            </Load>
+        </Card>
+    );
+}
+
+function Leaving() {
+    const { user, workspace } = useMe();
+    const { send, busy, errors } = useSend();
+    const gone = () => { void queries.resetQueries(); location.assign('/'); };
+    const leave = async () => { if ((await ask({ title: `Leave ${workspace.name}?`, text: 'You lose access to it right away. An owner or admin can invite you again.', action: 'Leave', danger: true })) !== null) send({ path: `/leave/${workspace.id}`, then: gone }); };
+    const remove = async () => {
+        const password = await ask({ title: 'Delete your account for good?', text: `${user.email} can no longer sign in, and you leave every workspace. What you made there stays, without your name. This cannot be undone.`, input: 'Your password', action: 'Delete my account', danger: true });
+        if (password) send({ method: 'DELETE', path: '/account', body: { password }, then: gone });
+    };
+    return (
+        <Card title="Leave">
+            <p>Leave only this workspace, or delete your account. The only owner of a workspace has to make somebody else an owner first, or delete the workspace.</p>
+            {errors.password && <Note tone="bad">{errors.password}</Note>}
+            <Row><Button disabled={busy} onClick={() => void leave()}>Leave this workspace</Button><Button kind="danger" disabled={busy} onClick={() => void remove()}>Delete my account</Button></Row>
+        </Card>
+    );
 }
 
 function Profile() {
