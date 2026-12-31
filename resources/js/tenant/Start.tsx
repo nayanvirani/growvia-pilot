@@ -165,13 +165,13 @@ export function Accounts() {
     const { can } = useMe();
     const q = useGet<Connections>('/connect');
     return (
-        <Front title="Last step: sign in to your accounts" lead="For your safety only you can do this. It takes about 2 minutes each, and you can skip any of them." wide={640}>
+        <Front title="Last step: sign in to your accounts" lead={can('stores.manage') ? 'For your safety only you can do this. It takes about 2 minutes each, and you can skip any of them.' : 'An owner or admin does this step. You can go on without it.'} wide={640}>
             <Load q={q}>
                 {(d) => {
                     const store = d.stores.some((s) => !['web', 'csv'].includes(s.platform) && s.status === 'connected');
                     const line = (title: string, to: string, on: boolean, idle: string, provider: string, what: string) => (
                         <Line key={title} title={title} text={d.waiting[provider] ? `${many(d.waiting[provider], what)} waiting` : idle}>
-                            {on ? <Pill tone="ok">Connected</Pill> : provider !== 'store' && !d.providers[provider] ? <Pill>Not available yet</Pill> : <Button to={to} kind={provider === 'store' ? 'main' : 'plain'}>Connect</Button>}
+                            {on ? <Pill tone="ok">Connected</Pill> : provider !== 'store' && !d.providers[provider] ? <Pill>Not available yet</Pill> : !can('stores.manage') ? <Pill>An owner or admin connects it</Pill> : <Button to={to} kind={provider === 'store' ? 'main' : 'plain'}>Connect</Button>}
                         </Line>
                     );
                     const has = (p: string) => d.channels.some((c) => c.provider === p && c.status === 'connected');

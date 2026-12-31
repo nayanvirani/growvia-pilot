@@ -21,7 +21,6 @@ export const Photo = ({ src }: { src?: string | null }) => (src ? <img src={src}
 
 /** For sellers without a shop to connect. */
 export function New() {
-    const { can } = useMe();
     const go = useNavigate();
     const { send, busy, errors } = useSend<{ saved: number }>();
     const f = useForm({ list: '', currency: 'INR' }, errors);
@@ -36,14 +35,12 @@ export function New() {
                 </Card>
             }>
                 <Card title="Type them in">
-                    {can('stores.manage') ? (
                         <form className="flex flex-col gap-4" onSubmit={f.submit((v) => send({ path: '/connect/typed', body: { list: v.list, currency: v.currency.toUpperCase() }, then: (r) => { toast(`${many(r.saved, 'product')} saved`); go('/products'); } }))}>
                             <Area label="Your products, one per line" rows={7} {...f.at('list')} hint={LIST_HINT} placeholder={LIST_EXAMPLE} required />
                             <div className="max-w-40"><Field label="Currency" {...f.at('currency')} required /></div>
                             <div><Button submit kind="main" busy={busy}>Save products</Button></div>
                             <Mut small>Enter a name again to change its price or description. It is not added twice.</Mut>
                         </form>
-                    ) : <Mut>An owner or admin can add products.</Mut>}
                 </Card>
             </Split>
         </Page>

@@ -6,6 +6,7 @@ import { useForm } from '../lib/form';
 import { many, when } from '../lib/format';
 import { Area, Button, Card, Field, Grid, How, Line, Load, Mut, Note, Page, Pager, Pill, Row, Rows, Select, Table, Tabs, type Paged } from '../lib/ui';
 import { useMe } from './me';
+import { NotForYou } from './NotForYou';
 import { Status } from './shared';
 import { TYPES } from './types';
 
@@ -87,9 +88,11 @@ function PickProduct({ pick, busy }: { pick: (id: number) => void; busy: boolean
 const EMPTY: Draft = { name: '', trigger: 'product.created', trigger_config: null, steps: [{ type: 'action', action: 'draft_listing' }, { type: 'action', action: 'ask_approval' }], daily_limit: 50 };
 
 export function Builder() {
+    const { can } = useMe();
     const { id } = useParams();
     const q = useGet<Workflow>(id === 'new' ? null : `/automations/${id}`);
     const [draft, setDraft] = useState<{ n: number; d: Draft } | null>(null);
+    if (id === 'new' && !can('workflows.manage')) return <NotForYou need="workflows.manage" />;
     if (id !== 'new') return <Load q={q}>{(w) => <BuilderForm key={w.id} start={w} id={w.id} status={w.status} />}</Load>;
     return <BuilderForm key={draft?.n ?? 0} start={draft?.d ?? EMPTY} built={!!draft} build={(d) => setDraft({ n: (draft?.n ?? 0) + 1, d })} />;
 }

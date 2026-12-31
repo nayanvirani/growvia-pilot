@@ -270,7 +270,7 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['run', 'appr
         Route::get('/', 'show');
         Route::get('/members', 'members');
         Route::get('/billing', 'billing');
-        Route::get('/receipts/{kind}/{id}', 'receipt')->whereNumber('id');
+        Route::get('/receipts/{kind}/{id}', 'receipt')->whereNumber('id')->middleware('can.do:workspace.manage');
         Route::get('/activity', 'activity')->middleware('can.do:audit.view');
         Route::get('/export', 'export')->middleware('can.do:workspace.manage');
         Route::patch('/', 'update')->middleware('can.do:workspace.manage');

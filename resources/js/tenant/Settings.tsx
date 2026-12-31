@@ -75,7 +75,7 @@ function WorkspaceForm({ w }: { w: WorkspaceData }) {
     );
 }
 
-const CAN: [string, string][] = [['content.write', 'Write texts'], ['approvals.review', 'Approve'], ['stores.manage', 'Connect accounts'], ['members.manage', 'Manage team'], ['data.export', 'Export']];
+const CAN: [string, string][] = [['content.write', 'Write texts'], ['approvals.review', 'Approve'], ['stores.manage', 'Connect accounts'], ['members.manage', 'Manage team'], ['data.export', 'Export'], ['workspace.manage', 'See payments']];
 const ABILITIES: Record<string, string[]> = { owner: CAN.map(([k]) => k), admin: CAN.map(([k]) => k), marketer: ['content.write', 'data.export'], analyst: ['data.export'], readonly: [] };
 
 export function Team() {
@@ -150,8 +150,8 @@ export function Plan() {
                                 </Card>
                             </Split>
                             <Card title="Plans" action={can('workspace.manage') && <Button to="/help/ask?kind=plan">Ask for another plan</Button>}><Table head={['Plan', 'Per month', 'Stores', 'AI credits', 'Leads', 'Automations', 'Team', 'Clients']} rows={d.plans.map((p) => [<>{p.name} {p.id === s.plan.id && <Pill tone="ok">Yours</Pill>}</>, p.price_inr === null ? 'On request' : money(p.price_inr), ...['stores', 'ai_credits', 'leads', 'workflows', 'members', 'workspaces'].map((k) => number(p.limits[k]))])} /></Card>
-                            {d.topups.length > 0 && <Card title="Extra AI credits"><Table head={['Added on', 'Credits', 'Method', 'Amount', '']} rows={d.topups.map((t) => [day(t.paid_on.slice(0, 10)), number(t.credits), [method(t.method), t.reference].filter(Boolean).join(', '), Number(t.amount) ? money(t.amount, t.currency) : 'Free', Number(t.amount) ? <Button to={`/settings/plan/receipt/credits/${t.id}`} label={`Receipt for ${t.credits} credits`}>Receipt</Button> : ''])} /></Card>}
-                            <Card title="Payments"><Table head={['Paid on', 'Plan and cycle', 'Method', 'Amount', '']} empty="No payments recorded yet." rows={d.payments.map((p) => [day(p.paid_on.slice(0, 10)), `${p.plan.name}, ${day(p.cycle_start.slice(0, 10))} to ${day(p.cycle_end.slice(0, 10))}`, [method(p.method), p.reference].filter(Boolean).join(', '), Number(p.amount) ? money(p.amount, p.currency) : 'Free', Number(p.amount) ? <Button to={`/settings/plan/receipt/payment/${p.id}`} label={`Receipt for ${day(p.paid_on.slice(0, 10))}`}>Receipt</Button> : ''])} /></Card>
+                            {can('workspace.manage') && d.topups.length > 0 && <Card title="Extra AI credits"><Table head={['Added on', 'Credits', 'Method', 'Amount', '']} rows={d.topups.map((t) => [day(t.paid_on.slice(0, 10)), number(t.credits), [method(t.method), t.reference].filter(Boolean).join(', '), Number(t.amount) ? money(t.amount, t.currency) : 'Free', Number(t.amount) ? <Button to={`/settings/plan/receipt/credits/${t.id}`} label={`Receipt for ${t.credits} credits`}>Receipt</Button> : ''])} /></Card>}
+                            {can('workspace.manage') ? <Card title="Payments"><Table head={['Paid on', 'Plan and cycle', 'Method', 'Amount', '']} empty="No payments recorded yet." rows={d.payments.map((p) => [day(p.paid_on.slice(0, 10)), `${p.plan.name}, ${day(p.cycle_start.slice(0, 10))} to ${day(p.cycle_end.slice(0, 10))}`, [method(p.method), p.reference].filter(Boolean).join(', '), Number(p.amount) ? money(p.amount, p.currency) : 'Free', Number(p.amount) ? <Button to={`/settings/plan/receipt/payment/${p.id}`} label={`Receipt for ${day(p.paid_on.slice(0, 10))}`}>Receipt</Button> : ''])} /></Card> : <Mut small>Payments and receipts are shown to owners and admins.</Mut>}
                             <ReceiptDetails key={d.billing_details ?? ''} text={d.billing_details} />
                         </>
                     );

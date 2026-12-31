@@ -5,12 +5,17 @@ import { Front } from '../lib/front';
 import { Button } from '../lib/ui';
 import { Account, Verify } from './Account';
 import { Frame } from './Frame';
-import { MeContext } from './me';
+import { MeContext, useMe } from './me';
+import { NotForYou } from './NotForYou';
 import { AgreeAgain, Legal, Welcome } from './Public';
 import type { Me } from './types';
 
 /* Each area is its own file, loaded when it is first opened. */
 const page = <K extends string>(load: () => Promise<Record<K, () => React.ReactNode>>, name: K) => lazy(() => load().then((m) => ({ default: m[name] })));
+/* Pages that only some roles can use. The server checks the same abilities again. */
+const only = (need: string, Page: React.ComponentType) => function Only() {
+    return useMe().can(need) ? <Page /> : <NotForYou need={need} />;
+};
 const start = () => import('./Start');
 const agent = () => import('./Agent');
 const home = () => import('./Home');
@@ -27,22 +32,22 @@ const receipt = () => import('./Receipt');
 const customers = () => import('./Customers');
 
 const FULL = [
-    ['/settings/plan/receipt/:kind/:id', page(receipt, 'Receipt')],
+    ['/settings/plan/receipt/:kind/:id', only('workspace.manage', page(receipt, 'Receipt'))],
     ['/start', page(start, 'Shop')], ['/start/building/:id', page(start, 'Building')], ['/start/result/:id', page(start, 'Result')], ['/start/accounts', page(start, 'Accounts')], ['/start/team', page(start, 'Team')],
 ] as const;
 const FRAMED = [
     ['/', page(home, 'Home')], ['/tasks', page(home, 'Tasks')], ['/analytics', page(home, 'Analytics')], ['/analytics/progress', page(() => import('./Progress'), 'Progress')], ['/analytics/buyers', page(() => import('./Buyers'), 'Buyers')], ['/approvals', page(home, 'Approvals')],
     ['/agent', page(agent, 'Agent')], ['/agent/rules', page(agent, 'Rules')], ['/agent/plan/:id', page(agent, 'Plan')],
-    ['/products', page(products, 'Products')], ['/products/restock', page(products, 'Restock')], ['/products/prices', page(() => import('./Prices'), 'Prices')], ['/products/new', page(products, 'New')], ['/products/still', page(products, 'Still')], ['/products/:id', page(products, 'Product')],
-    ['/research', page(research, 'Research')], ['/research/keywords', page(() => import('./Keywords'), 'Keywords')], ['/research/new', page(research, 'Ask')], ['/research/:id', page(research, 'Findings')],
-    ['/leads', page(leads, 'Leads')], ['/leads/ideal', page(leads, 'Ideal')], ['/leads/find', page(leads, 'Find')], ['/leads/results', page(leads, 'Results')], ['/leads/:id', page(leads, 'Lead')],
-    ['/studio', page(studio, 'Studio')], ['/studio/calendar', page(studio, 'Calendar')], ['/studio/brand', page(studio, 'Brand')], ['/studio/new', page(studio, 'Create')], ['/studio/:id', page(studio, 'Editor')],
-    ['/customers', page(customers, 'Customers')], ['/settings/clients', page(clients, 'Clients')],
+    ['/products', page(products, 'Products')], ['/products/restock', page(products, 'Restock')], ['/products/prices', page(() => import('./Prices'), 'Prices')], ['/products/new', only('stores.manage', page(products, 'New'))], ['/products/still', page(products, 'Still')], ['/products/:id', page(products, 'Product')],
+    ['/research', page(research, 'Research')], ['/research/keywords', page(() => import('./Keywords'), 'Keywords')], ['/research/new', only('content.write', page(research, 'Ask'))], ['/research/:id', page(research, 'Findings')],
+    ['/leads', page(leads, 'Leads')], ['/leads/ideal', page(leads, 'Ideal')], ['/leads/find', only('content.write', page(leads, 'Find'))], ['/leads/results', page(leads, 'Results')], ['/leads/:id', page(leads, 'Lead')],
+    ['/studio', page(studio, 'Studio')], ['/studio/calendar', page(studio, 'Calendar')], ['/studio/brand', page(studio, 'Brand')], ['/studio/new', only('content.write', page(studio, 'Create'))], ['/studio/:id', page(studio, 'Editor')],
+    ['/customers', only('content.write', page(customers, 'Customers'))], ['/settings/clients', only('workspace.manage', page(clients, 'Clients'))],
     ['/campaigns', page(studio, 'Campaigns')], ['/campaigns/tests', page(() => import('./Tests'), 'Tests')], ['/campaigns/:id', page(studio, 'Campaign')],
     ['/automations', page(automations, 'Automations')], ['/automations/runs', page(automations, 'Runs')], ['/automations/:id', page(automations, 'Builder')],
     ['/help', page(help, 'Help')], ['/help/ask', page(help, 'Ask')], ['/help/feedback', page(() => import('./Feedback'), 'Feedback')],
     ['/connect', page(connect, 'Integrations')], ['/connect/:provider', page(connect, 'Connect')],
-    ['/settings', page(settings, 'Workspace')], ['/settings/team', page(settings, 'Team')], ['/settings/plan', page(settings, 'Plan')], ['/settings/sign-in', page(settings, 'SignInSettings')], ['/settings/activity', page(settings, 'Activity')],
+    ['/settings', page(settings, 'Workspace')], ['/settings/team', page(settings, 'Team')], ['/settings/plan', page(settings, 'Plan')], ['/settings/sign-in', page(settings, 'SignInSettings')], ['/settings/activity', only('audit.view', page(settings, 'Activity'))],
 ] as const;
 
 export default function App() {

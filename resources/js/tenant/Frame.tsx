@@ -45,7 +45,7 @@ export function Frame() {
                     </div>
                 ))}
             </nav>
-            <AgentCard onboarded={workspace.onboarded} toConnect={notices?.to_connect ?? 0} can={can('content.write')} />
+            <AgentCard onboarded={workspace.onboarded} toConnect={can('stores.manage') ? notices?.to_connect ?? 0 : 0} can={can('content.write')} />
         </>
     );
     return (
@@ -84,7 +84,7 @@ export function Frame() {
 }
 
 function AgentCard({ onboarded, toConnect, can }: { onboarded: boolean; toConnect: number; can: boolean }) {
-    if (!onboarded && !can) return null;
+    if (!can) return null;
     const left = onboarded ? toConnect : 2;
     return (
         <Link to={!onboarded ? '/start' : toConnect ? '/start/accounts' : '/agent'} className="bg-navy flex flex-col gap-2 rounded-xl p-3.5 text-white">

@@ -12,6 +12,7 @@ use App\Models\LeadEvent;
 use App\Models\Payment;
 use App\Models\Plan;
 use App\Models\Task;
+use App\Models\User;
 use App\Notifications\PaymentReceived;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
@@ -114,6 +115,13 @@ class FollowUpTest extends TestCase
         $this->as($user, $tenant)->getJson('/api/workspace/receipts/other/1')->assertNotFound();
         [$other, $theirs] = $this->workspace('Other');
         $this->as($other, $theirs)->getJson($url)->assertNotFound();
+
+        foreach (['marketer', 'analyst', 'readonly'] as $role) {
+            $colleague = User::factory()->create();
+            $tenant->users()->attach($colleague->id, ['role' => $role]);
+            $this->as($colleague, $tenant)->getJson($url)->assertForbidden();
+            $this->as($colleague, $tenant)->getJson('/api/workspace/billing')->assertOk()->assertJsonPath('payments', [])->assertJsonPath('topups', [])->assertJsonPath('billing_details', null)->assertDontSee('UPI-1');
+        }
 
         $this->actingAs($admin, 'admin')->postJson("/api/admin/workspaces/{$tenant->id}/payments/{$paid->id}/void", ['reason' => 'Wrong'])->assertOk();
         $this->as($user, $tenant)->getJson($url)->assertNotFound();

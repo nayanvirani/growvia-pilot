@@ -207,7 +207,6 @@ type Found = { id: string; company: string; website: string | null; city: string
 
 export function Find() {
     const go = useNavigate();
-    const { can } = useMe();
     const icps = useIcps();
     const dir = useGet<{ ready: boolean; categories: Record<string, string> }>('/leads/directory');
     const { send, now, errors } = useSend();
@@ -216,7 +215,6 @@ export function Find() {
     const [picked, setPicked] = useState<string[]>([]);
     const [icp, setIcp] = useState('');
     const m = useForm({ company: '', source_url: '', website: '', country: '', business_type: '', contact_channel: '', icp_id: '' }, errors);
-    if (!can('content.write')) return <Note tone="wait">Your role can look at companies, but not add them.</Note>;
     const free = found?.results.filter((r) => !r.known) ?? [];
     return (
         <Page title="Find companies" lead="Search the business directory, then keep only the companies that fit." back={['Lead Finder', '/leads']}>

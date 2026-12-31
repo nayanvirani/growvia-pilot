@@ -143,11 +143,14 @@ class WorkspaceController extends Controller
             return ['managed_by' => $this->context->tenant()->brand()['name'] ?? $this->context->tenant()->root()->name];
         }
 
+        // What the shop pays is not for every team member.
+        $manages = $this->context->can('workspace.manage');
+
         return [
-            'managed_by' => null, 'billing_details' => $this->context->tenant()->billing_details, 'topups' => CreditTopup::whereNull('voided_at')->latest('paid_on')->latest('id')->get(['id', 'credits', 'amount', 'currency', 'method', 'reference', 'paid_on']),
+            'managed_by' => null, 'billing_details' => $manages ? $this->context->tenant()->billing_details : null, 'topups' => ! $manages ? [] : CreditTopup::whereNull('voided_at')->latest('paid_on')->latest('id')->get(['id', 'credits', 'amount', 'currency', 'method', 'reference', 'paid_on']),
             'subscription' => ($sub = Subscription::with('plan')->firstOrFail())->notice() + ['plan' => $sub->plan], 'usage' => $limits->summary(),
             'plans' => Plan::where('active', true)->orderBy('sort')->get(['id', 'name', 'price_inr', 'description', 'limits']),
-            'payments' => Payment::with('plan:id,name')->whereNull('voided_at')->latest('cycle_start')->latest('id')->get(['id', 'plan_id', 'amount', 'currency', 'method', 'reference', 'paid_on', 'cycle_start', 'cycle_end']),
+            'payments' => ! $manages ? [] : Payment::with('plan:id,name')->whereNull('voided_at')->latest('cycle_start')->latest('id')->get(['id', 'plan_id', 'amount', 'currency', 'method', 'reference', 'paid_on', 'cycle_start', 'cycle_end']),
             'instructions' => config('growvia.billing.instructions'), 'support_email' => config('growvia.support_email'),
         ];
     }

@@ -33,7 +33,7 @@ export const TYPES: Record<string, string> = { listing: 'Product text', translat
 export const PROVIDERS: Record<string, string> = { shopify: 'Shopify', woocommerce: 'WooCommerce', etsy: 'Etsy', alibaba: 'Alibaba.com', csv: 'CSV file', web: 'Read from your website', meta: 'Facebook', google: 'Google', pinterest: 'Pinterest', mailchimp: 'Mailchimp' };
 export const STATUS: Record<string, [string, Tone]> = {
     draft: ['Draft', 'off'], review: ['Needs approval', 'wait'], approved: ['Approved', 'info'], scheduled: ['Scheduled', 'ok'], published: ['Published', 'ok'], rejected: ['Rejected', 'off'], failed: ['Did not work', 'bad'],
-    pending: ['Waiting for you', 'wait'], waiting: ['Waiting for a connection', 'wait'], executing: ['In progress', 'info'], executed: ['Done', 'ok'], cancelled: ['Replaced', 'off'],
+    pending: ['Needs approval', 'wait'], waiting: ['Waiting for a connection', 'wait'], executing: ['In progress', 'info'], executed: ['Done', 'ok'], cancelled: ['Replaced', 'off'],
     connected: ['Working', 'ok'], needs_reconnect: ['Needs reconnect', 'bad'], disconnected: ['Disconnected', 'off'],
     queued: ['In line', 'off'], running: ['Working', 'info'], retrying: ['Trying again', 'wait'], succeeded: ['Done', 'ok'], paused: ['Paused', 'wait'], stopped: ['Stopped', 'off'], done: ['Done', 'ok'],
     new: ['New', 'off'], qualified: ['Qualified', 'info'], contacted: ['Contacted', 'info'], replied: ['Replied', 'ok'], won: ['Won', 'ok'], lost: ['Lost', 'off'], suppressed: ['Do not contact', 'bad'],
