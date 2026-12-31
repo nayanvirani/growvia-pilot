@@ -1,0 +1,33 @@
+<?php
+
+namespace App\Platform;
+
+/** What a customer allowed at another website, in words, next to what the app needs there. */
+class Permissions
+{
+    private const NEEDED = [
+        'shopify' => ['read_products' => 'Read products', 'write_products' => 'Update a listing after you approve it', 'read_orders' => 'Read orders'],
+        'meta' => ['pages_show_list' => 'See your Pages', 'pages_manage_posts' => 'Publish an approved post', 'pages_read_engagement' => 'Read your Page', 'ads_read' => 'Read ad results'],
+        'google' => ['https://www.googleapis.com/auth/analytics.readonly' => 'Read Google Analytics', 'https://www.googleapis.com/auth/adwords' => 'Read Google Ads results'],
+        'pinterest' => ['boards:read' => 'See your boards', 'pins:write' => 'Publish an approved Pin'],
+    ];
+
+    /**
+     * @param  list<string>|null  $granted  As the website reported it
+     * @return list<array{name: string, ok: bool}>|null Null when the website does not tell
+     */
+    public static function of(string $provider, ?array $granted): ?array
+    {
+        $needed = self::NEEDED[$provider] ?? [];
+        if ($provider === 'google' && ! config('growvia.google.ads')) {
+            unset($needed['https://www.googleapis.com/auth/adwords']);
+        }
+        if (! $needed || $granted === null) {
+            return null;
+        }
+        // Shopify leaves out the right to read when the right to change was given.
+        $has = fn (string $scope) => in_array($scope, $granted, true) || in_array(str_replace('read_', 'write_', $scope), $granted, true);
+
+        return array_map(fn ($scope, $name) => ['name' => $name, 'ok' => $has($scope)], array_keys($needed), $needed);
+    }
+}

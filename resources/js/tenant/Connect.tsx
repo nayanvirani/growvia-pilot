@@ -10,15 +10,30 @@ import { useMe } from './me';
 import { Status } from './shared';
 import { PROVIDERS } from './types';
 
-type Store = { id: number; platform: string; name: string; domain: string | null; status: string; products_count: number; last_synced_at: string | null; integration: { health: string; last_error: string | null; checked_at: string | null } | null };
+type Allowed = { name: string; ok: boolean }[] | null;
+type Store = { id: number; platform: string; name: string; domain: string | null; status: string; products_count: number; last_synced_at: string | null; allowed: Allowed; integration: { health: string; last_error: string | null; checked_at: string | null } | null };
 type Choice = { id: string; name: string };
-type Channel = { id: number; provider: string; name: string; status: string; options: Record<string, Choice[]> | null; selected: Record<string, string | null> | null; last_error: string | null; synced_at: string | null };
+type Channel = { id: number; provider: string; name: string; status: string; options: Record<string, Choice[]> | null; selected: Record<string, string | null> | null; last_error: string | null; synced_at: string | null; allowed: Allowed };
 type SyncRun = { id: number; store_id: number; resource: string; status: string; processed: number; error: string | null; created_at: string; store: { name: string } | null };
 type State = { providers: Record<string, boolean>; stores: Store[]; channels: Channel[]; history: SyncRun[]; waiting: Record<string, number> };
 
 const loading = (d?: State) => (d?.history.some((h) => ['queued', 'running', 'retrying'].includes(h.status)) ? 3000 : (false as const));
 const useConnections = () => useGet<State>('/connect', loading);
 const ready = (d: State, provider: string) => provider === 'csv' || !!d.providers[provider];
+
+const Missing = ({ of }: { of: Allowed }) => (of?.some((a) => !a.ok) ? <Pill tone="wait">Permission missing</Pill> : null);
+
+/** What the person ticked at the other website. Only shown when that website tells us. */
+function Permissions({ of, name }: { of: Allowed; name: string }) {
+    if (!of) return null;
+    return (
+        <div className="flex flex-col gap-2">
+            <b>What you allowed</b>
+            <ul className="flex flex-col gap-1.5">{of.map((a) => <li key={a.name} className="flex flex-wrap items-center gap-2"><Pill tone={a.ok ? 'ok' : 'wait'}>{a.ok ? 'Allowed' : 'Not allowed'}</Pill>{a.name}</li>)}</ul>
+            {of.some((a) => !a.ok) && <Note tone="wait">The parts marked “Not allowed” will not work. To allow them, connect {name} again below and leave every box ticked.</Note>}
+        </div>
+    );
+}
 
 export function Integrations() {
     const { can } = useMe();
@@ -33,11 +48,11 @@ export function Integrations() {
                 {(d) => {
                     const rows = [
                         ...d.stores.map((s) => [
-                            <>{s.name}<span className="text-mut block text-sm font-normal">{PROVIDERS[s.platform]}</span></>, <Status of={s.status} />, when(s.last_synced_at) || 'Not yet', many(s.products_count, 'product'),
+                            <>{s.name}<span className="text-mut block text-sm font-normal">{PROVIDERS[s.platform]}</span></>, <><Status of={s.status} /> <Missing of={s.allowed} /></>, when(s.last_synced_at) || 'Not yet', many(s.products_count, 'product'),
                             edit && (s.status !== 'connected' ? <Button to={`/connect/${s.platform}`}>Fix it</Button> : s.platform === 'csv' ? <Button to="/connect/csv">Upload again</Button> : s.platform === 'web' ? <Button to="/start">Read again</Button>
                                 : <Button busy={now === `/connect/stores/${s.id}/sync`} onClick={() => send({ path: `/connect/stores/${s.id}/sync`, say: 'Update started' })} label={`Update ${s.name} now`}>Update now</Button>),
                         ]),
-                        ...d.channels.map((c) => [<>{c.name}<span className="text-mut block text-sm font-normal">{PROVIDERS[c.provider]}</span></>, <Status of={c.status} />, when(c.synced_at) || 'Not yet', 'Results', edit && <Button to={`/connect/${c.provider}`} label={`Settings for ${c.name}`}>{c.status === 'connected' ? 'Settings' : 'Fix it'}</Button>]),
+                        ...d.channels.map((c) => [<>{c.name}<span className="text-mut block text-sm font-normal">{PROVIDERS[c.provider]}</span></>, <><Status of={c.status} /> <Missing of={c.allowed} /></>, when(c.synced_at) || 'Not yet', 'Results', edit && <Button to={`/connect/${c.provider}`} label={`Settings for ${c.name}`}>{c.status === 'connected' ? 'Settings' : 'Fix it'}</Button>]),
                     ];
                     const cards = (kind: Guide['kind']) => (
                         <Grid min={250}>
@@ -139,6 +154,7 @@ function StoreCard({ s, history, edit }: { s: Store; history: SyncRun[]; edit: b
     return (
         <Card title={s.name} action={<Status of={s.status} />}>
             {s.integration?.last_error && s.status !== 'connected' && <Note tone="bad">{s.integration.last_error} Your products are safe, but no longer update. Connect again below.</Note>}
+            <Permissions of={s.allowed} name={PROVIDERS[s.platform]} />
             {active ? <Note>Loading {active.resource}: {number(active.processed)} so far. You can leave this page.</Note> : <Mut>{many(s.products_count, 'product')}. Last update: {when(s.last_synced_at) || 'not yet'}.</Mut>}
             <Row>
                 {s.products_count > 0 && <Button to="/products" kind="main">Look at your products</Button>}
@@ -163,6 +179,7 @@ function ChannelCard({ c, g, edit }: { c: Channel; g: Guide; edit: boolean }) {
     return (
         <Card title={c.name} action={<Status of={c.status} />}>
             {c.last_error && <Note tone="bad">{c.last_error}</Note>}
+            <Permissions of={c.allowed} name={PROVIDERS[c.provider]} />
             {missing && <Note tone="wait">One more step: choose where your approved texts go, then press Save.</Note>}
             {kinds.length > 0 && (
                 <form className="flex flex-col gap-3.5" onSubmit={(e) => { e.preventDefault(); send({ method: 'PUT', path, body: { selected: Object.fromEntries(Object.entries(chosen).map(([k, v]) => [k, v || null])) }, then: (r) => toast(r.released ? `Saved. ${many(r.released, 'waiting item')} on the way.` : 'Saved') }); }}>

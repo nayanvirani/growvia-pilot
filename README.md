@@ -163,6 +163,8 @@ Announcements (super admin, Requests > Announcements) show at the top of every p
 - `App\Studio\Versions` keeps the last 20 wordings of a text (`content_versions`). Every change of wording must go through `Versions::keep`. A restored version is a draft and needs approval again.
 - Comments (`content_comments`) stay inside the workspace. The note of a rejection becomes a comment, so the writer sees the reason.
 - `App\Catalog\Stock` compares stock with the sales of the last 28 days. It says nothing before a shop has 14 days of orders or a product has sold 3 pieces. The hourly run writes one notice, and names the same product again after 14 days at the earliest. `standingStill()` lists products in stock without a sale for 60 days, only for shops whose orders go back that far.
+- `App\Reports\Buyers` shows when, where and how people buy, from at least 30 orders together. Countries with fewer than 5 orders are never named. Shopify's buyer country is not read, because it needs a stricter customer data approval.
+- `App\Platform\Permissions` names what a customer allowed at Shopify, Meta, Google and Pinterest. A new scope needs an entry there.
 - `App\Reports\Progress` compares the month before a customer started with the months since (`month_figures`, `tenants.progress`). Typed figures count before counted ones, and a figure that does not cover the whole month stays unknown instead of 0.
 - A research question with `repeat_at` runs again each month and saves what is different in `changes`. A workspace can repeat 5 questions.
 

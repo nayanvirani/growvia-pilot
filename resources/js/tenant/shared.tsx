@@ -14,3 +14,6 @@ export function useGoal() {
     const { send, busy } = useSend<{ id: number }>();
     return { can: can('content.write'), busy, ask: (goal: string) => send({ path: '/agent/plan', body: { goal }, then: (run) => go(`/agent/plan/${run.id}`) }) };
 }
+
+/** The pages under Analytics, with the open one marked. */
+export const ANALYTICS = (open: number): [string, string, boolean][] => [['Sales and reports', '/analytics', open === 0], ['Before and now', '/analytics/progress', open === 1], ['Your buyers', '/analytics/buyers', open === 2]];

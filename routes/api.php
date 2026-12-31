@@ -81,6 +81,7 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['run', 'appr
         Route::delete('/tasks/{task}', 'deleteTask')->middleware('can.do:content.write');
         Route::get('/people', 'people');
         Route::get('/analytics', 'analytics');
+        Route::get('/analytics/buyers', 'buyers');
         Route::post('/analytics/report', 'report')->middleware(['can.do:content.write', 'throttle:ai']);
         Route::get('/analytics/export', 'exportReports')->middleware('can.do:data.export');
     });

@@ -68,6 +68,9 @@ class Catalog
             foreach ($items as $data) {
                 $lines = $data['lines'] ?? [];
                 unset($data['lines']);
+                if (array_key_exists('country', $data)) {
+                    $data['country'] = preg_match('/^[A-Z]{2}$/', strtoupper((string) $data['country'])) ? strtoupper($data['country']) : null;
+                }
                 $o = $known[$data['external_id']] ?? new Order(['store_id' => $store->id]);
                 $isNew = ! $o->exists;
                 $o->fill($data)->save();

@@ -87,13 +87,14 @@ class EtsyConnector implements Connector
 
     public function fetchOrders(Integration $integration, ?string $cursor, ?CarbonInterface $since): Page
     {
-        // Only totals and what was sold are kept. Buyer names and addresses in the receipt are ignored.
+        // Only totals, the country and what was sold are kept. Buyer names and addresses in the receipt are ignored.
         return $this->page($this->api($integration, 'get', '/receipts', array_filter(['limit' => self::SIZE, 'offset' => (int) $cursor, 'min_last_modified' => $since?->getTimestamp()], fn ($v) => $v !== null)), $cursor, fn ($r) => [
             'external_id' => (string) $r['receipt_id'],
             'total' => $this->money($r['grandtotal']) ?? 0,
             'currency' => $r['grandtotal']['currency_code'],
             'status' => mb_strtolower($r['status'] ?? 'unknown'),
             'placed_at' => date(DATE_ATOM, $r['created_timestamp'] ?? $r['create_timestamp']),
+            'country' => $r['country_iso'] ?? null,
             'lines' => array_map(fn ($t) => ['product_ref' => empty($t['listing_id']) ? null : (string) $t['listing_id'], 'title' => html_entity_decode($t['title'] ?? 'Listing', ENT_QUOTES | ENT_HTML5), 'quantity' => (int) $t['quantity'], 'total' => round((float) $this->money($t['price'] ?? null) * $t['quantity'], 2)], $r['transactions'] ?? []),
         ]);
     }

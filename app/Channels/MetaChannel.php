@@ -14,6 +14,7 @@ class MetaChannel implements Channel
     {
         return 'https://www.facebook.com/'.config('growvia.meta.version').'/dialog/oauth?'.http_build_query([
             'client_id' => config('growvia.meta.client_id'), 'redirect_uri' => $redirect, 'state' => $state, 'response_type' => 'code', 'scope' => 'pages_show_list,pages_manage_posts,pages_read_engagement,ads_read',
+            'auth_type' => 'rerequest', // Without this, Facebook does not ask again for a permission that was declined.
         ]);
     }
 
@@ -25,7 +26,19 @@ class MetaChannel implements Channel
         $tokens = $this->tokens($exchange(['grant_type' => 'fb_exchange_token', 'fb_exchange_token' => $short['access_token'] ?? '']));
         $me = $this->get($tokens['credentials']['access_token'], '/me', ['fields' => 'id,name']);
 
-        return ['external_id' => $me['id'], 'name' => $me['name']] + $tokens;
+        return ['external_id' => $me['id'], 'name' => $me['name'], 'scopes' => $this->allowed($tokens['credentials']['access_token'])] + $tokens;
+    }
+
+    /** Facebook lets people untick a permission. Not knowing must not stop the connection. */
+    private function allowed(string $token): ?array
+    {
+        try {
+            $rows = $this->get($token, '/me/permissions', [])['data'] ?? null;
+        } catch (ConnectorException) {
+            return null;
+        }
+
+        return is_array($rows) ? array_values(array_column(array_filter($rows, fn ($r) => ($r['status'] ?? '') === 'granted'), 'permission')) : null;
     }
 
     public function options(ChannelAccount $account): array

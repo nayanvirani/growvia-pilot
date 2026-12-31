@@ -61,13 +61,14 @@ trait ApiCalls
         });
     }
 
-    /** @return array{credentials: array, expires_at: mixed} */
+    /** @return array{credentials: array, expires_at: mixed, scopes?: list<string>} */
     private function tokens(array $json): array
     {
         if (empty($json['access_token'])) {
             throw new ConnectorException('The provider did not return an access token. Try again.', 'validation');
         }
 
-        return ['credentials' => ['access_token' => $json['access_token'], 'refresh_token' => $json['refresh_token'] ?? null], 'expires_at' => ! empty($json['expires_in']) ? now()->addSeconds((int) $json['expires_in']) : null];
+        return ['credentials' => ['access_token' => $json['access_token'], 'refresh_token' => $json['refresh_token'] ?? null], 'expires_at' => ! empty($json['expires_in']) ? now()->addSeconds((int) $json['expires_in']) : null]
+            + (is_string($json['scope'] ?? null) ? ['scopes' => preg_split('/[\s,]+/', $json['scope'], -1, PREG_SPLIT_NO_EMPTY)] : []);
     }
 }

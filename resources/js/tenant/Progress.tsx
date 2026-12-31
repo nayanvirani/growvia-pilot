@@ -4,6 +4,7 @@ import { useForm } from '../lib/form';
 import { money, number } from '../lib/format';
 import { Button, Card, Field, Grid, How, Load, Mut, Note, Page, Pill, Row, Select, Table, Tabs } from '../lib/ui';
 import { useMe } from './me';
+import { ANALYTICS } from './shared';
 
 type Key = 'visits' | 'inquiries' | 'leads' | 'orders' | 'sales' | 'hours';
 type Values = Partial<Record<Key, number>>;
@@ -70,7 +71,7 @@ export function Progress() {
     const write = can('content.write');
     return (
         <Page title="Before and now" lead="Compare the month before you started with your newest month.">
-            <Tabs items={[['Sales and reports', '/analytics', false], ['Before and now', '/analytics/progress', true]]} />
+            <Tabs items={ANALYTICS(1)} />
             <Load q={q}>
                 {(d) => {
                     if (!d.start || !d.months || !d.compare) {

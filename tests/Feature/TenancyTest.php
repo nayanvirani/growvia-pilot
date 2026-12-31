@@ -6,14 +6,17 @@ use App\Models\AgentRun;
 use App\Models\Approval;
 use App\Models\Campaign;
 use App\Models\ChannelAccount;
+use App\Models\Contact;
 use App\Models\ContentItem;
 use App\Models\Icp;
 use App\Models\Invitation;
+use App\Models\Keyword;
 use App\Models\Lead;
 use App\Models\Product;
 use App\Models\ResearchProject;
 use App\Models\Store;
 use App\Models\Task;
+use App\Models\TextRating;
 use App\Models\User;
 use App\Models\Workflow;
 use App\Models\WorkflowRun;
@@ -54,21 +57,27 @@ class TenancyTest extends TestCase
                 'item' => ContentItem::create(['type' => 'email', 'title' => 'T'])->id, 'task' => Task::create(['title' => 'T'])->id, 'workflow' => $workflow->id,
                 'run' => WorkflowRun::create(['workflow_id' => $workflow->id, 'event_key' => 'k', 'steps' => []])->id, 'approval' => Approval::create(['action_type' => 'approve_content', 'title' => 'A', 'payload' => []])->id,
                 'invitation' => Invitation::create(['email' => 'x@example.com', 'role' => 'admin', 'token_hash' => 'h', 'expires_at' => now()->addDay()])->id,
+                'contact' => Contact::create(['email' => 'c@example.com'])->id, 'keyword' => Keyword::create(['word' => 'k'])->id,
             ];
         });
+        $item = $this->inTenant($theirs, fn () => ContentItem::find($ids['item']));
+        $ids += ['rating' => $this->inTenant($theirs, fn () => TextRating::create(['content_item_id' => $item->id, 'user_id' => $theirs->users()->first()->id, 'type' => 'email', 'good' => false])->id), 'user' => $theirs->users()->first()->id, 'client' => $theirs->id, 'tenant' => $theirs->id, 'kind' => 'payment'];
 
+        // These name no record of a workspace: catalogue keys, months, news for everyone, and links with their own secret.
+        $free = ['provider', 'key', 'month', 'id', 'token'];
         $checked = 0;
         foreach (app('router')->getRoutes() as $route) {
-            if (! str_starts_with($route->uri(), 'api/') || ! preg_match('/\{(\w+)\}/', $route->uri(), $m) || ! isset($ids[$m[1]])) {
+            if (! str_starts_with($route->uri(), 'api/') || str_starts_with($route->uri(), 'api/admin') || ! preg_match('/\{(\w+)\}/', $route->uri(), $m) || in_array($m[1], $free, true)) {
                 continue;
             }
+            $this->assertArrayHasKey($m[1], $ids, "Add a record for {$route->uri()} so this test covers it.");
             $method = $route->methods()[0];
             $id = $m[1] === 'run' && str_contains($route->uri(), 'agent/') ? $ids['agent'] : $ids[$m[1]];
-            $uri = '/'.str_replace(["{{$m[1]}}", '{action}', '{step}'], [(string) $id, 'pause', '0'], $route->uri());
-            $this->assertSame(404, $this->as($user, $mine)->json($method, $uri)->status(), "{$method} {$uri}");
+            $uri = '/'.str_replace(["{{$m[1]}}", '{action}', '{step}', '{comment}', '{version}', '{id}'], [(string) $id, 'pause', '0', '1', '1', '1'], $route->uri());
+            $this->assertSame(404, $this->as($user, $mine)->json($method, $uri, ['role' => 'admin'])->status(), "{$method} {$uri}");
             $checked++;
         }
-        $this->assertGreaterThan(35, $checked);
+        $this->assertGreaterThan(55, $checked);
 
         foreach (['products' => 'page.data', 'leads' => 'data', 'content' => null, 'approvals' => 'page.data', 'tasks' => 'data', 'research' => 'projects', 'campaigns' => null] as $list => $key) {
             $this->as($user, $mine)->getJson("/api/{$list}")->assertOk()->assertJsonCount(0, $key);

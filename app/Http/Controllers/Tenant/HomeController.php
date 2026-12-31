@@ -20,6 +20,7 @@ use App\Models\Store;
 use App\Models\Task;
 use App\Models\WorkflowRun;
 use App\Notifications\TaskAssigned;
+use App\Reports\Buyers;
 use App\Reports\Metrics;
 use App\Reports\Sales;
 use App\Support\Audit;
@@ -151,6 +152,11 @@ class HomeController extends Controller
     public function report(Metrics $metrics)
     {
         return response()->json($metrics->weekly(), 201);
+    }
+
+    public function buyers(TenantContext $context)
+    {
+        return Buyers::overview($context->tenant()->timezone);
     }
 
     public function exportReports()

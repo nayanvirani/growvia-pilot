@@ -13,6 +13,7 @@ use App\Models\ChannelAccount;
 use App\Models\Integration;
 use App\Models\Store;
 use App\Models\SyncRun;
+use App\Platform\Permissions;
 use App\Platform\Providers;
 use App\Stores\Stores;
 use App\Stores\WooCommerceConnector;
@@ -30,8 +31,10 @@ class ConnectController extends Controller
     {
         return [
             'providers' => Providers::all(),
-            'stores' => Store::with('integration:id,store_id,health,last_error,checked_at')->withCount('products')->where('status', '!=', 'disconnected')->orderBy('name')->get(),
-            'channels' => ChannelAccount::orderBy('name')->get(['id', 'provider', 'name', 'status', 'options', 'selected', 'last_error', 'synced_at']),
+            'stores' => Store::with('integration:id,store_id,health,last_error,checked_at,scopes')->withCount('products')->where('status', '!=', 'disconnected')->orderBy('name')->get()
+                ->each(fn ($s) => $s->setAttribute('allowed', Permissions::of($s->platform, $s->integration?->scopes))),
+            'channels' => ChannelAccount::orderBy('name')->get(['id', 'provider', 'name', 'status', 'options', 'selected', 'last_error', 'synced_at', 'scopes'])
+                ->each(fn ($c) => $c->setAttribute('allowed', Permissions::of($c->provider, $c->scopes))->makeHidden('scopes')),
             'history' => SyncRun::with('store:id,name')->latest('id')->limit(15)->get(['id', 'store_id', 'resource', 'status', 'processed', 'error', 'created_at', 'finished_at']),
             'waiting' => Approval::where('status', 'waiting')->groupBy('needs')->selectRaw('needs, COUNT(*) as n')->toBase()->pluck('n', 'needs'),
         ];

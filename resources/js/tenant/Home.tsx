@@ -8,7 +8,7 @@ import { Area, Bar, Bullets, Button, Card, Check, CopyButton, Field, Grid, How, 
 
 import { useMe } from './me';
 import { SalesCards, type Change, type SalesData } from './Sales';
-import { Score, Status, useGoal } from './shared';
+import { Score, Status, useGoal, ANALYTICS } from './shared';
 import { FIGURES, PROVIDERS, type Question, type Run, type Usage } from './types';
 
 /* ---------- Command Center ---------- */
@@ -308,7 +308,7 @@ export function Analytics() {
         <Page title="Analytics" lead="Only figures your connected accounts report. Nothing is estimated."
             agent={goal.can ? { text: 'The agent can read these figures and plan what to do next.', action: 'Plan my next steps', busy: goal.busy, onClick: () => goal.ask('Look at my weakest listings and plan what to improve in the next two weeks') } : null}
             actions={<>{can('data.export') && <Button href={download('/analytics/export')}>Export CSV</Button>}{can('content.write') && <Button kind="main" busy={busy} onClick={() => send({ path: '/analytics/report', say: 'Report created' })}>Create report now</Button>}</>}>
-            <Tabs items={[['Sales and reports', '/analytics', true], ['Before and now', '/analytics/progress', false]]} />
+            <Tabs items={ANALYTICS(0)} />
             <Load q={q}>
                 {(d) => {
                     const total = d.scores.good + d.scores.fair + d.scores.weak;

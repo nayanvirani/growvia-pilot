@@ -160,7 +160,7 @@ class WooCommerceConnector implements Connector
         return ['options' => $options] + (! isset($p['stock_quantity']) && $counted ? ['stock' => (int) array_sum($counted)] : []);
     }
 
-    /** Buyer names, addresses and e-mails are deliberately not kept. */
+    /** Only the country is kept. Buyer names, addresses and e-mails are deliberately not. */
     private function order(array $o): array
     {
         return [
@@ -169,6 +169,7 @@ class WooCommerceConnector implements Connector
             'currency' => $o['currency'] ?? 'INR',
             'status' => $o['status'] ?? 'unknown',
             'placed_at' => isset($o['date_created_gmt']) ? $o['date_created_gmt'].'Z' : null,
+            'country' => ($o['shipping']['country'] ?? '') ?: ($o['billing']['country'] ?? null),
             'lines' => array_map(fn ($l) => ['product_ref' => empty($l['product_id']) ? null : (string) $l['product_id'], 'title' => ($l['parent_name'] ?? null) ?: ($l['name'] ?? 'Product'), 'quantity' => (int) ($l['quantity'] ?? 1), 'total' => $l['total'] ?? 0], $o['line_items'] ?? []),
         ];
     }
