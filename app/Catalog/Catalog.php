@@ -126,7 +126,8 @@ class Catalog
                 }
                 ContentItem::where('product_id', $old->id)->update(['product_id' => $match->id]);
                 foreach (Approval::where('action_type', 'publish_product')->whereIn('status', ['pending', 'waiting'])->where('payload->product_id', $old->id)->get() as $approval) {
-                    $approval->update(['payload' => ['product_id' => $match->id] + $approval->payload]);
+                    // The website shows less than the shop knows. From now on the text of the shop counts.
+                    $approval->update(['payload' => ['product_id' => $match->id, 'before' => Product::find($match->id)->only(['title', 'description', 'meta_title', 'meta_description'])] + $approval->payload]);
                 }
                 // What people entered moves along, unless the product in the shop already has it.
                 $match->refresh()->fill(array_filter($old->refresh()->only(['facts', 'not_true', 'unit_cost']), fn ($v, $k) => $v !== null && $match->{$k} === null, ARRAY_FILTER_USE_BOTH))->save();

@@ -138,7 +138,7 @@ export function Approvals() {
 /** A long text scrolls in its box, so the keyboard must reach it too. */
 const Text = ({ children, label = 'Text', tone = 'bg-ground' }: { children: string; label?: string; tone?: string }) => <div tabIndex={0} role="group" aria-label={label} className={`${tone} max-h-72 overflow-y-auto rounded-lg p-3.5 break-words whitespace-pre-wrap`}>{children}</div>;
 
-function What({ a }: { a: Approval }) {
+function What({ a, after = 'After approval' }: { a: Approval; after?: string }) {
     const p = a.payload;
     if (a.action_type === 'publish_product') {
         const changed = Object.keys(FIELDS).filter((k) => p.changes[k] && p.changes[k] !== p.before[k]);
@@ -146,8 +146,8 @@ function What({ a }: { a: Approval }) {
             <div key={k} className="flex flex-col gap-2">
                 <b>{FIELDS[k]}</b>
                 <Grid min={260}>
-                    <div><Mut small>Now</Mut><Text label={`${FIELDS[k]} now`}>{p.before[k] || 'Empty'}</Text></div>
-                    <div><Mut small>After approval</Mut><Text label={`${FIELDS[k]} after approval`} tone="bg-ok-soft">{p.changes[k]}</Text></div>
+                    <div><Mut small>{after === 'After approval' ? 'Now' : 'In your store now'}</Mut><Text label={`${FIELDS[k]} now`}>{p.before[k] || 'Empty'}</Text></div>
+                    <div><Mut small>{after}</Mut><Text label={`${FIELDS[k]}: ${after}`} tone="bg-ok-soft">{p.changes[k]}</Text></div>
                 </Grid>
             </div>
         )) : <Mut>Nothing would change.</Mut>;
@@ -217,14 +217,16 @@ export function Undo({ id, label = 'Undo' }: { id: number; label?: string }) {
 function Past({ a }: { a: Approval }) {
     const { can } = useMe();
     const { send, busy } = useSend();
+    const conflict = a.status === 'failed' && !!a.payload.conflict;
     return (
         <Card title={a.title} action={<Status of={a.status} />}>
             <Mut small>{a.reviewed_at ? `${a.reviewer ? a.reviewer.name : 'Your agent’s rule'}, ${when(a.reviewed_at)}` : when(a.created_at)}{a.note ? `. Note: ${a.note}` : ''}</Mut>
             {a.error && <Note tone="bad">{a.error}</Note>}
+            {conflict && <What a={a} after="This text" />}
             {a.status === 'waiting' && <Note tone="wait">Approved. It goes out after you connect {a.needs === 'store' ? 'your store' : PROVIDERS[a.needs ?? '']}. <Link className="font-bold underline" to={a.needs === 'store' ? '/connect' : `/connect/${a.needs}`}>Connect now</Link></Note>}
             {a.undone_at && <Mut small>Undo started on {when(a.undone_at)}. How it went is shown in its own entry.</Mut>}
             {a.can_undo && can('approvals.review') && <Row><Undo id={a.id} /></Row>}
-            {a.status === 'failed' && a.action_type !== 'restore_product' && can('approvals.review') && <Row><Button busy={busy} onClick={() => send({ path: `/approvals/${a.id}/retry`, say: 'Trying again' })}>Try again</Button>{a.content_item && <Button to={`/studio/${a.content_item.id}`}>Open the text</Button>}</Row>}
+            {a.status === 'failed' && a.action_type !== 'restore_product' && can('approvals.review') && <Row><Button busy={busy} onClick={() => send({ path: `/approvals/${a.id}/retry`, say: conflict ? 'Replacing the text' : 'Trying again' })}>{conflict ? 'Replace it anyway' : 'Try again'}</Button>{a.content_item && <Button to={`/studio/${a.content_item.id}`}>Open the text</Button>}</Row>}
         </Card>
     );
 }

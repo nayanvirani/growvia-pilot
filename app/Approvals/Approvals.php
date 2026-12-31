@@ -133,6 +133,10 @@ class Approvals
         if (! Approval::whereKey($approval->id)->where('status', 'failed')->update(['status' => 'approved', 'error' => null])) {
             throw new UserError('Only failed actions can be tried again.');
         }
+        if ($approval->payload['conflict'] ?? false) {
+            Audit::log('approval.replaced_newer', $approval->title);
+            $approval->update(['payload' => ['conflict' => false] + $approval->payload]);
+        }
         ExecuteApproval::dispatch($approval->id, $approval->tenant_id);
     }
 
@@ -319,6 +323,12 @@ class Approvals
         $product = Product::with('store.integration')->find($approval->payload['product_id']) ?? throw new UserError('The product no longer exists.');
         // Read and saved first: once the shop is changed, its old text is gone.
         $now = $this->stores->original($product);
+        if ($now && $this->differs($now, $approval)) {
+            // Shown to the person, who can try again: then this is the text they agreed to replace.
+            $seen = array_map(Stores::plain(...), $now);
+            $approval->update(['payload' => ['before' => $seen + $approval->payload['before'], 'conflict' => true] + $approval->payload]);
+            throw new UserError('The text in your store is not the one this was written for. Somebody may have changed it, so nothing was replaced. Compare both texts and decide.');
+        }
         // An earlier try may have reached the shop although it reported an error. Then the text saved before it is the real one.
         if (! $approval->original || ! $now || ! $this->shows($now, $approval)) {
             $approval->update(['original' => $now]);
@@ -341,6 +351,27 @@ class Approvals
         if ($source->contentItem?->status === 'published') {
             $source->contentItem->update(['status' => 'draft', 'published_at' => null]);
         }
+    }
+
+    /** Whether the shop has words that nobody saw when this change was requested. An empty text cannot be lost. */
+    private function differs(array $now, Approval $approval): bool
+    {
+        $words = fn (?string $text) => preg_replace('/[^\p{L}\p{M}\p{N}]+/u', '', Stores::plain((string) $text));
+        foreach (['title', 'description'] as $field) {
+            $ours = $approval->payload['changes'][$field] ?? '';
+            $theirs = $words($now[$field] ?? '');
+            // The words of this change itself mean that an earlier try got through.
+            if (! array_key_exists($field, $approval->payload['before'] ?? []) || in_array($theirs, ['', $words($approval->payload['before'][$field]), $words(nl2br(e($ours)))], true)) {
+                continue;
+            }
+            if ($field === 'title' && mb_strlen($approval->payload['before'][$field]) >= 250 && str_starts_with($theirs, $words($approval->payload['before'][$field]))) {
+                continue; // Our copy of a very long title is shorter.
+            }
+
+            return true;
+        }
+
+        return false;
     }
 
     /** Whether the shop shows the words this approval published. Shops change the formatting, so only words count. */

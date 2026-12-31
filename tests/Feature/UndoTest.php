@@ -105,6 +105,24 @@ class UndoTest extends TestCase
         $this->assertSame(['name' => 'Old scarf', 'description' => self::HTML], $this->shop);
     }
 
+    public function test_publishing_never_overwrites_a_newer_text_without_asking(): void
+    {
+        [$user, $tenant] = $this->workspace();
+        $product = $this->shop($tenant);
+        $this->shop['description'] = '<p>The owner wrote this today.</p>'; // Not in our copy yet.
+        $approval = $this->publish($user, $tenant, $product);
+        $this->assertSame('failed', $approval->status);
+        $this->assertStringContainsString('nothing was replaced', $approval->error);
+        $this->assertSame(['name' => 'Old scarf', 'description' => '<p>The owner wrote this today.</p>'], $this->shop);
+        $this->assertSame('The owner wrote this today.', $approval->payload['before']['description']);
+
+        // The person has read it now and decides.
+        $this->as($user, $tenant)->postJson("/api/approvals/{$approval->id}/retry")->assertSuccessful();
+        $this->assertSame(['executed', 'New scarf'], [$this->fresh($tenant, $approval)->status, $this->shop['name']]);
+        $this->as($user, $tenant)->postJson("/api/approvals/{$approval->id}/undo")->assertSuccessful();
+        $this->assertSame('<p>The owner wrote this today.</p>', $this->shop['description']);
+    }
+
     public function test_the_original_survives_lost_answers(): void
     {
         [$user, $tenant] = $this->workspace();
@@ -153,7 +171,7 @@ class UndoTest extends TestCase
         $product = $this->inTenant($tenant, function () {
             $store = app(Stores::class)->connect('shopify', 'Shop', 'a.myshopify.com', ['credentials' => ['access_token' => 't']]);
 
-            return Product::create(['store_id' => $store->id, 'external_id' => 'gid://shopify/Product/1', 'title' => 'Old', 'description' => 'x']);
+            return Product::create(['store_id' => $store->id, 'external_id' => 'gid://shopify/Product/1', 'title' => 'Old', 'description' => 'Soft cotton & wool. Warm']);
         });
         $approval = $this->publish($user, $tenant, $product);
         $this->assertSame('executed', $approval->status, (string) $approval->error);
