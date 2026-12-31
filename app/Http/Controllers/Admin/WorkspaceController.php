@@ -15,6 +15,7 @@ use App\Models\SupportRequest;
 use App\Models\Tenant;
 use App\Models\WorkspaceNote;
 use App\Notifications\PaymentReceived;
+use App\Platform\Quiet;
 use App\Platform\Support;
 use App\Support\Audit;
 use App\Support\Csv;
@@ -35,9 +36,10 @@ class WorkspaceController extends Controller
     {
         $page = $this->filtered($request)->with('plan:id,name', 'parent:id,name')->withCount('users')->paginate(25);
         $subs = Subscription::acrossTenants()->whereIn('tenant_id', $page->pluck('id'))->get()->keyBy('tenant_id');
+        $last = Quiet::last($page->pluck('id'));
 
         return $page->through(fn ($t) => $t->only(['id', 'name', 'timezone', 'created_at', 'users_count']) + [
-            'plan' => $t->plan->name, 'agency' => $t->parent?->name, 'status' => $t->status === 'suspended' ? 'suspended' : $subs[$t->id]->status, 'period_end' => $subs[$t->id]->period_end,
+            'plan' => $t->plan->name, 'agency' => $t->parent?->name, 'status' => $t->status === 'suspended' ? 'suspended' : $subs[$t->id]->status, 'period_end' => $subs[$t->id]->period_end, 'last_used' => $last[$t->id] ?? null,
         ]);
     }
 
@@ -55,11 +57,12 @@ class WorkspaceController extends Controller
 
     private function filtered(Request $request): Builder
     {
-        $f = $request->validate(['search' => 'nullable|string|max:100', 'status' => 'nullable|in:trialing,active,past_due,expired,suspended', 'plan' => 'nullable|integer', 'ending' => 'nullable|in:7,14,30']);
+        $f = $request->validate(['search' => 'nullable|string|max:100', 'status' => 'nullable|in:trialing,active,past_due,expired,suspended', 'plan' => 'nullable|integer', 'ending' => 'nullable|in:7,14,30', 'quiet' => 'nullable|in:7,14,30']);
         $status = $f['status'] ?? null;
         $end = Subscription::acrossTenants()->whereColumn('tenant_id', 'tenants.id')->select('period_end');
 
         return Tenant::query()->when($f['plan'] ?? null, fn ($q, $v) => $q->where('plan_id', $v))
+            ->when($f['quiet'] ?? null, fn ($q, $v) => $q->whereIn('id', Quiet::find((int) $v)->select('id')))
             // Clients of an agency have no cycle of their own to renew.
             ->when($f['ending'] ?? null, fn ($q, $v) => $q->where('status', 'active')->whereNull('parent_id')->whereIn('id', Subscription::acrossTenants()->whereIn('status', ['trialing', 'active', 'past_due'])->where('period_end', '<=', now()->addDays((int) $v))->select('tenant_id'))->orderBy($end))
             ->when($f['search'] ?? null, fn ($q, $v) => $q->where(fn ($w) => $w->whereLike('name', "%{$v}%")->orWhereHas('users', fn ($u) => $u->whereLike('email', "%{$v}%"))))
@@ -98,6 +101,7 @@ class WorkspaceController extends Controller
             'payments' => Payment::with('plan:id,name', 'recorder:id,name')->latest('cycle_start')->latest('id')->get()->makeVisible('note'),
             'plans' => Plan::orderBy('sort')->get(['id', 'name', 'price_inr', 'active']),
             'notes' => WorkspaceNote::with('admin:id,name')->where('tenant_id', $tenant->id)->latest('id')->limit(100)->get(['id', 'text', 'remind_on', 'admin_id', 'created_at']),
+            'last_used' => Quiet::last(collect([$tenant->id]))->first(), 'steps' => Quiet::steps(),
             'today' => now($tenant->timezone)->toDateString(),
         ]);
     }

@@ -10,7 +10,7 @@ import { STATUS, useGroup, useMe, useSettings, type SettingsData, type Values } 
 
 /* ---------- overview ---------- */
 type Data = {
-    workspaces: Record<string, number>; collected: { currency: string; total: string; payments: number }[]; ai: { requests: number; cost: number }; requests: number; ending: { id: number; name: string; plan: string; status: string; period_end: string }[]; reminders: { id: number; workspace_id: number; name: string; text: string; remind_on: string }[]; resting: { kind: string; name: string; rest_reason: string | null; resting_until: string | null }[];
+    workspaces: Record<string, number>; collected: { currency: string; total: string; payments: number }[]; ai: { requests: number; cost: number }; requests: number; quiet: { id: number; name: string; status: string; last_used: string | null }[]; ending: { id: number; name: string; plan: string; status: string; period_end: string }[]; reminders: { id: number; workspace_id: number; name: string; text: string; remind_on: string }[]; resting: { kind: string; name: string; rest_reason: string | null; resting_until: string | null }[];
     system: { main: boolean; agent: boolean; failed_jobs: number; errors: number; last_sync: string | null; backup: { on: boolean; at?: string; failed_at?: string | null; error?: string | null; checked_at?: string; check_error?: string | null } }; checklist: { server: boolean; two_factor: boolean; billing: boolean; mail: number; ai: number; agent: boolean; store: boolean; channel: boolean; workspace: boolean; legal: boolean };
 };
 
@@ -33,7 +33,7 @@ export function Overview() {
                     const done = list.filter((x) => x[2]).length;
                     const next = list.findIndex((x) => !x[2]);
                     const w = d.workspaces;
-                    const needs = d.system.errors + d.ending.length + d.resting.length + d.requests + d.reminders.length;
+                    const needs = d.system.errors + d.ending.length + d.resting.length + d.requests + d.reminders.length + d.quiet.length;
                     return (
                         <>
                             <Split side={
@@ -45,6 +45,8 @@ export function Overview() {
                                                 {d.system.errors > 0 && <Line title={many(d.system.errors, 'open error')} text="Something in the app did not work"><Button to="/business/errors">See errors</Button></Line>}
                                                 {d.reminders.map((n) => <Line key={`note${n.id}`} title={n.name} text={`Your note for ${day(n.remind_on)}: ${n.text}`}><Button to={`/workspaces/${n.workspace_id}`} label={`Open ${n.name}`}>Open</Button></Line>)}
                                                 {d.resting.map((r) => <Line key={r.kind + r.name} title={`${r.name} is resting`} text={`${r.rest_reason ?? 'Limit reached'}${r.resting_until ? `, until ${when(r.resting_until)}` : ''}`}><Button to={`/providers/${r.kind}`} label={`View ${r.name}`}>View</Button></Line>)}
+                                                {d.quiet.map((w) => <Line key={`quiet${w.id}`} title={w.name} text={`Has gone quiet. ${w.last_used ? `Last used ${day(w.last_used)}` : 'No use recorded'}`}><Pill tone={STATUS[w.status][1]}>{STATUS[w.status][0]}</Pill><Button to={`/workspaces/${w.id}`} label={`Open ${w.name}`}>Open</Button></Line>)}
+                                                {d.quiet.length > 0 && <Link className="link py-3" to="/workspaces?quiet=7">All quiet customers</Link>}
                                                 {d.ending.map((e) => <Line key={e.id} title={e.name} text={`${e.plan}, ${e.status === 'expired' ? 'ended' : e.status === 'past_due' ? 'ended, still working,' : 'ends'} ${day(e.period_end)}`}><Pill tone={STATUS[e.status][1]}>{STATUS[e.status][0]}</Pill><Button to={`/workspaces/${e.id}`} label={`Open ${e.name}`}>Open</Button></Line>)}
                                             </Rows>
                                         ) : <Mut>Nothing right now.</Mut>}

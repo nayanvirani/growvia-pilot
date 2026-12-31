@@ -214,6 +214,12 @@ php artisan growvia:backup --check  # test the newest one
 
 `/admin/business/health` shows how often store updates, publishing, automations and the agent worked, how fast store messages were handled, and which features workspaces use.
 
+`App\Platform\Quiet` finds customers who stopped using the app (Overview and the **Last used** filter under Workspaces). It counts entries in the activity log that a person made, and work for a client counts for its agency.
+
+## Limits under load
+
+Limits are counted after a row lock (`PlanLimits::within()`, `PlanLimits::spend()`, `WorkflowEngine::start()`). MySQL runs with `READ COMMITTED`, as PostgreSQL does by default. With MySQL's own default, a count after the lock can come from old figures, and parallel jobs pass the limit.
+
 ## Start page, terms and privacy policy
 
 Visitors see a start page with the plans at `/`. Its texts are under **Settings > Start page**. The terms and the privacy policy are published under **Settings > Terms and privacy** (`legal_texts`); a published text is never changed. `legal_acceptances` keeps who agreed to which version and when. After an important change everybody is asked once more when they open the app.

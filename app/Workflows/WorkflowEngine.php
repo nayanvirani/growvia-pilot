@@ -66,16 +66,23 @@ class WorkflowEngine
 
     public function start(Workflow $workflow, array $context, string $key): ?WorkflowRun
     {
-        if (! $this->billing->current($this->context->tenant())->usable() || $workflow->runs()->where('created_at', '>=', now()->startOfDay())->count() >= $workflow->daily_limit) {
+        if (! $this->billing->current($this->context->tenant())->usable()) {
             return null;
         }
         try {
-            // Savepoint: a duplicate must not poison an outer transaction on PostgreSQL.
-            $run = DB::transaction(fn () => WorkflowRun::create(['workflow_id' => $workflow->id, 'event_key' => $key, 'context' => $context, 'steps' => $workflow->steps, 'log' => []]));
+            // One at a time per automation, so events that arrive together cannot pass the daily limit. The savepoint keeps a duplicate from breaking an outer transaction on PostgreSQL.
+            $run = DB::transaction(function () use ($workflow, $context, $key) {
+                Workflow::whereKey($workflow->id)->lockForUpdate()->first(['id']);
+
+                return $workflow->runs()->where('created_at', '>=', now()->startOfDay())->count() >= $workflow->daily_limit ? null
+                    : WorkflowRun::create(['workflow_id' => $workflow->id, 'event_key' => $key, 'context' => $context, 'steps' => $workflow->steps, 'log' => []]);
+            });
         } catch (UniqueConstraintViolationException) {
             return null; // Same event delivered twice.
         }
-        RunWorkflow::dispatch($run->id, $run->tenant_id)->afterCommit();
+        if ($run) {
+            RunWorkflow::dispatch($run->id, $run->tenant_id)->afterCommit();
+        }
 
         return $run;
     }

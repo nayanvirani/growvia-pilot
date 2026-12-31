@@ -4,7 +4,7 @@ import { download, search, useGet, useSend } from '../lib/api';
 import { ask } from '../lib/feedback';
 import { useForm } from '../lib/form';
 import { day, money, number, when } from '../lib/format';
-import { Area, Bar, Button, Card, Field, Grid, Load, Mut, Note, Page, Pager, Pill, Row, Select, Split, Steps, Table, type Paged } from '../lib/ui';
+import { Area, Bar, Button, Card, Field, Grid, Line, Load, Mut, Note, Page, Pager, Pill, Row, Rows, Select, Split, Steps, Table, type Paged } from '../lib/ui';
 import { method, METHODS } from '../lib/payments';
 import { ReceiptPage } from '../lib/Receipt';
 import { RequestCard, type Asked } from './Requests';
@@ -18,7 +18,7 @@ export function Receipt() {
 }
 
 type Note_ = { id: number; text: string; remind_on: string | null; created_at: string; admin: { name: string } | null };
-type WorkspaceRow = { id: number; name: string; timezone: string; users_count: number; plan: string; agency: string | null; status: string; period_end: string };
+type WorkspaceRow = { id: number; name: string; timezone: string; users_count: number; plan: string; agency: string | null; status: string; period_end: string; last_used: string | null };
 export function Workspaces() {
     const [params, setParams] = useSearchParams();
     const f = Object.fromEntries(params) as Record<string, string>;
@@ -35,12 +35,13 @@ export function Workspaces() {
                         <Select label="Status" value={f.status} onValue={(v) => set('status', v)} options={[['', 'All'], ...Object.entries(STATUS).map(([k, [t]]): [string, string] => [k, t])]} />
                         <Select label="Plan" value={f.plan} onValue={(v) => set('plan', v)} options={[['', 'All'], ...(Array.isArray(plans) ? plans : []).map((p): [number, string] => [p.id, p.name])]} />
                         <Select label="Cycle ends" value={f.ending} onValue={(v) => set('ending', v)} options={[['', 'Any time'], ['7', 'Within 7 days'], ['14', 'Within 14 days'], ['30', 'Within 30 days']]} />
+                        <Select label="Last used" value={f.quiet} onValue={(v) => set('quiet', v)} options={[['', 'Any time'], ['7', 'Not for 7 days'], ['14', 'Not for 14 days'], ['30', 'Not for 30 days']]} />
                     </Grid>
                 </form>
                 <Load q={q}>
                     {(d) => (
                         <>
-                            <Table head={['Workspace', 'Plan', 'Status', 'Cycle ends', 'People', '']} empty="No workspace found." rows={d.data.map((w) => [<>{w.name}{w.agency && <span className="text-mut block text-sm font-normal">Client of {w.agency}</span>}</>, w.plan, <Status of={w.status} />, day(w.period_end, w.timezone), number(w.users_count), <Button to={`/workspaces/${w.id}`} label={`Open ${w.name}`}>Open</Button>])} />
+                            <Table head={['Workspace', 'Plan', 'Status', 'Cycle ends', 'Last used', 'People', '']} empty="No workspace found." rows={d.data.map((w) => [<>{w.name}{w.agency && <span className="text-mut block text-sm font-normal">Client of {w.agency}</span>}</>, w.plan, <Status of={w.status} />, day(w.period_end, w.timezone), day(w.last_used) || 'Not known', number(w.users_count), <Button to={`/workspaces/${w.id}`} label={`Open ${w.name}`}>Open</Button>])} />
                             <Pager page={d} go={(n) => setParams({ ...f, page: String(n) })} />
                         </>
                     )}
@@ -56,8 +57,9 @@ type Full = {
     requests: Asked[]; notes: Note_[];
     agency: { id: number; name: string } | null; clients: { id: number; name: string; status: string }[]; topups: Topup[];
     workspace: { id: number; name: string; status: string; timezone: string; shop_url: string | null; created_at: string }; owners: { name: string; email: string }[]; subscription: { status: string; period_end: string; trial_ends_at: string | null; trial_plan_id: number | null; plan: { id: number; name: string } };
-    usage: { key: string; label: string; used: number; limit: number; extra?: number }[]; payments: Payment[]; plans: { id: number; name: string; price_inr: number | null; active: boolean }[]; today: string;
+    usage: { key: string; label: string; used: number; limit: number; extra?: number }[]; payments: Payment[]; plans: { id: number; name: string; price_inr: number | null; active: boolean }[]; today: string; last_used: string | null; steps: Record<string, boolean>;
 };
+const STEPS: [string, string][] = [['store', 'Shop connected'], ['agent', 'AI agent used'], ['text', 'First text written'], ['published', 'Something published'], ['automation', 'Automation switched on']];
 
 const d10 = (v: string) => v.slice(0, 10);
 
@@ -91,6 +93,10 @@ export function Workspace() {
                                     {trial && <Trial d={d} close={() => setTrial(false)} />}
                                 </Card>
                                 {d.clients.length > 0 && <Card title={`Clients (${d.clients.length})`}><ul className="flex flex-col gap-2">{d.clients.map((c) => <li key={c.id} className="flex flex-wrap items-center gap-2"><Link className="link" to={`/workspaces/${c.id}`}>{c.name}</Link>{c.status !== 'active' && <Pill tone="bad">Suspended</Pill>}</li>)}</ul></Card>}
+                                <Card title="How far they got">
+                                    <Rows>{STEPS.map(([k, name]) => <Line key={k} title={name}><Pill tone={d.steps[k] ? 'ok' : 'off'}>{d.steps[k] ? 'Yes' : 'Not yet'}</Pill></Line>)}</Rows>
+                                    <Mut small>{d.last_used ? `Last used ${when(d.last_used)}.` : 'No use recorded.'} Only what a person did counts, not opening a page.</Mut>
+                                </Card>
                                 <Card title="What happens next"><p>The owner gets a reminder before the end. If no payment is recorded, everything keeps working for the days you set under Settings. After that the workspace is read-only until you record one.</p></Card>
                             </>
                         }>
