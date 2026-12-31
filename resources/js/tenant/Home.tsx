@@ -81,7 +81,7 @@ export function Home() {
 /* ---------- Approvals ---------- */
 type Approval = {
     id: number; title: string; action_type: string; status: string; can_undo: boolean; undone_at: string | null; needs: string | null; error: string | null; note: string | null; created_at: string; reviewed_at: string | null; payload: Record<string, any>;
-    content_item: { id: number; type: string; warnings: string[] | null; questions: Question[] | null; agent_run_id: number | null } | null; requester: { name: string } | null; reviewer: { name: string } | null;
+    content_item: { id: number; type: string; warnings: string[] | null; questions: Question[] | null; agent_run_id: number | null; comments_count: number } | null; requester: { name: string } | null; reviewer: { name: string } | null;
 };
 type Counts = { all: number; listings: number; posts: number; messages: number };
 const FIELDS: Record<string, string> = { title: 'Title', description: 'Description', meta_title: 'Title for Google', meta_description: 'Description for Google' };
@@ -166,6 +166,7 @@ function Decision({ a }: { a: Approval }) {
         <Card title={a.title}>
             <Mut small>{item?.agent_run_id ? 'Prepared by your AI agent' : a.requester ? `Asked by ${a.requester.name}` : 'Prepared by an automation'}, {when(a.created_at)}. {ACTION[a.action_type]}.</Mut>
             <What a={a} />
+            {!!item?.comments_count && <Link className="link" to={`/studio/${item.id}`}>Read {many(item.comments_count, 'comment')} from your team</Link>}
             {(item?.warnings ?? []).map((w) => <Note key={w} tone="wait">{w}</Note>)}
             {open.length > 0 && (
                 <div className="bg-wait-soft flex flex-col gap-3 rounded-xl p-4">
@@ -176,7 +177,7 @@ function Decision({ a }: { a: Approval }) {
             )}
             {can('approvals.review') ? (
                 <>
-                    <Field label="Note (optional)" value={note} onValue={setNote} />
+                    <Field label="Note (optional)" value={note} onValue={setNote} hint={item ? 'If you reject it, the writer sees this next to the text.' : undefined} />
                     <Row>
                         <Button kind="main" busy={busy} disabled={!ready} onClick={() => decide(true)}>{a.action_type === 'publish_product' ? 'Approve and update store' : 'Approve'}</Button>
                         {item && a.action_type !== 'send_outreach' && <Button to={`/studio/${item.id}`}>Edit text</Button>}

@@ -4,11 +4,11 @@ import { useGet, useSend } from '../lib/api';
 import { ask, toast } from '../lib/feedback';
 import { lines, useForm } from '../lib/form';
 import { day, forInput, fromInput, money, number, when } from '../lib/format';
-import { Area, Bar, Bullets, Button, Card, Check, CopyButton, CopyLine, Field, Grid, How, Line, Load, Mut, Note, Out, Page, Pill, Row, Rows, Select, Split, Table, Tabs, type Tone } from '../lib/ui';
+import { Area, Bar, Bullets, Button, Card, Check, CopyButton, CopyLine, Field, Grid, How, Line, Load, More, Mut, Note, Out, Page, Pill, Row, Rows, Select, Split, Table, Tabs, type Tone } from '../lib/ui';
 import { figures } from './Home';
 import { useMe } from './me';
 import { Status, useGoal } from './shared';
-import { FIGURES, PROVIDERS, STATUS, TYPES, type Item } from './types';
+import { FIGURES, PROVIDERS, STATUS, TYPES, type Item, type Version } from './types';
 
 type Small = { id: number; type: string; channel: string | null; title: string; status: string; scheduled_at: string | null; published_at: string | null; campaign_id: number | null; product_id: number | null };
 const TABS: [string, string][] = [['Texts', '/studio'], ['Calendar', '/studio/calendar'], ['Brand voice', '/studio/brand']];
@@ -170,7 +170,7 @@ export function Create() {
 export function Editor() {
     const { id } = useParams();
     const q = useGet<Item>(`/content/${id}`, (i) => (i?.open_approval?.status === 'approved' ? 4000 : false));
-    return <Load q={q}>{(i) => <EditorForm key={`${i.id}-${i.title}-${i.status}-${i.meta?.image_url ?? ''}`} i={i} />}</Load>;
+    return <Load q={q}>{(i) => <EditorForm key={`${i.id}-${i.versions[0]?.id}-${i.title}-${i.status}-${i.meta?.image_url ?? ''}`} i={i} />}</Load>;
 }
 
 function EditorForm({ i }: { i: Item }) {
@@ -266,12 +266,58 @@ function EditorForm({ i }: { i: Item }) {
                         <form className="flex flex-col gap-3.5" onSubmit={(e) => { e.preventDefault(); send({ path: `${path}/rewrite`, body: { wish: wish || null }, say: 'Written again', then: () => setWish('') }); }}>
                             {!listing && <Field label="What should be different? (optional)" value={wish} onValue={setWish} placeholder="Shorter, and mention free delivery" />}
                             <Button submit busy={now === `${path}/rewrite`}>Write it again</Button>
-                            <Mut small>Uses 1 AI credit and replaces the text above.</Mut>
+                            <Mut small>Uses 1 AI credit and replaces the text above. The old text is kept under Earlier versions.</Mut>
                         </form>
                     </Card>
                 )}
+                <Comments i={i} />
+                {i.versions.length > 0 && <Versions i={i} locked={locked} changed={changed} />}
             </Split>
         </Page>
+    );
+}
+
+/** Remarks for the team. They are never published. */
+function Comments({ i }: { i: Item }) {
+    const { can, user } = useMe();
+    const { send, busy, errors } = useSend();
+    const [text, setText] = useState('');
+    const path = `/content/${i.id}/comments`;
+    return (
+        <Card title={i.comments.length ? `Comments (${i.comments.length})` : 'Comments'}>
+            {i.comments.length > 0 && <Rows>{i.comments.map((c) => (
+                <Line key={c.id} title={<span className="font-normal break-words whitespace-pre-wrap">{c.text}</span>} text={`${c.by ?? 'Someone who left'}, ${when(c.created_at)}`}>
+                    {(c.user_id === user.id || can('approvals.review')) && <Button disabled={busy} onClick={() => send({ method: 'DELETE', path: `${path}/${c.id}`, say: 'Comment deleted' })} label={`Delete the comment: ${c.text.slice(0, 40)}`}>Delete</Button>}
+                </Line>
+            ))}</Rows>}
+            <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); send({ path, body: { text }, say: 'Comment added', then: () => setText('') }); }}>
+                <Area label="Write to your team" rows={2} value={text} onValue={setText} error={errors.text} hint="Only your team sees this. The writer gets an e-mail." />
+                <Button submit busy={busy} disabled={!text.trim()}>Add comment</Button>
+            </form>
+        </Card>
+    );
+}
+
+const WHY: Record<string, string> = { edit: 'changed it', rewrite: 'had it written again', restore: 'put an older version back' };
+function Versions({ i, locked, changed }: { i: Item; locked: boolean; changed: boolean }) {
+    const { send, busy } = useSend();
+    const restore = async (v: Version) => {
+        const sure = await ask({ title: 'Use this version again?', text: `${changed ? 'Your unsaved changes are lost. ' : ''}The text of today is kept as a version too.${['review', 'approved', 'scheduled'].includes(i.status) ? ' It needs approval again.' : ''}`, action: 'Use this version' });
+        if (sure !== null) send({ path: `/content/${i.id}/versions/${v.id}/restore`, say: 'The earlier text is back' });
+    };
+    return (
+        <More title={`Earlier versions (${i.versions.length})`}>
+            {i.versions.map((v) => (
+                <Card key={v.id} title={v.title} action={!locked && <Button disabled={busy} onClick={() => void restore(v)} label={`Use the version “${v.title}” from ${when(v.created_at)}`}>Use this version</Button>}>
+                    <Mut small>Until {when(v.created_at)}, when {v.by ?? 'someone'} {WHY[v.reason] ?? 'changed it'}.</Mut>
+                    {v.body && <div className="bg-ground max-h-60 overflow-y-auto rounded-lg p-3.5 break-words whitespace-pre-wrap">{v.body}</div>}
+                    {v.meta?.meta_title && <Mut small>Title for Google: {v.meta.meta_title}</Mut>}
+                    {v.meta?.meta_description && <Mut small>Description for Google: {v.meta.meta_description}</Mut>}
+                    {v.meta?.hashtags && <Mut small>{v.meta.hashtags.join(' ')}</Mut>}
+                    {v.meta?.faqs && <Mut small>{v.meta.faqs.length} common questions</Mut>}
+                </Card>
+            ))}
+        </More>
     );
 }
 

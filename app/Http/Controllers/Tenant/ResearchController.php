@@ -16,13 +16,16 @@ use Illuminate\Support\Str;
 
 class ResearchController extends Controller
 {
+    /** Keeps the monthly use of AI credits small. */
+    private const REPEATING = 5;
+
     public function index(TenantContext $context)
     {
         $profile = $context->tenant()->profile ?? [];
         [$what, $where] = [$profile['category'] ?? null, $profile['countries'][0] ?? 'India'];
 
         return [
-            'projects' => ResearchProject::latest('id')->limit(100)->get(['id', 'title', 'category', 'country', 'status', 'researched_at']),
+            'projects' => ResearchProject::latest('id')->limit(100)->get(['id', 'title', 'category', 'country', 'status', 'researched_at', 'repeat_at']),
             'can_search' => WebSearch::ready(), 'category' => $what, 'country' => $where,
             'ideas' => $what ? ["What do buyers in {$where} look for in {$what}?", "What do other shops that sell {$what} leave out?", "When do people buy {$what} as a gift?"] : [],
         ];
@@ -45,9 +48,21 @@ class ResearchController extends Controller
 
     public function again(ResearchProject $project, Specialists $specialists)
     {
-        $specialists->investigate($project, [trim("{$project->category} {$project->country} {$project->question}")]);
+        $specialists->again($project);
 
         return $project->refresh();
+    }
+
+    /** Once a month, in the background. Each run uses one AI credit. */
+    public function repeat(Request $request, ResearchProject $project)
+    {
+        $on = $request->validate(['on' => 'required|boolean'])['on'];
+        if ($on && ! $project->repeat_at && ResearchProject::whereNotNull('repeat_at')->count() >= self::REPEATING) {
+            throw new UserError('Up to '.self::REPEATING.' questions can repeat. Turn one off first.');
+        }
+        $project->update(['repeat_at' => $on ? ($project->repeat_at ?? now()->addMonthNoOverflow()) : null]);
+
+        return $project;
     }
 
     public function task(Request $request, ResearchProject $project)

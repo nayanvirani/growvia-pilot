@@ -348,6 +348,12 @@ class Specialists
     }
 
     /** Finds pages, reads them and lets the AI answer. Also used by Research Lab. */
+    /** The same question again, with a note of what is different from last time. */
+    public function again(ResearchProject $project): void
+    {
+        $this->investigate($project, [trim("{$project->category} {$project->country} {$project->question}")]);
+    }
+
     public function investigate(ResearchProject $project, array $queries): void
     {
         $urls = $project->source_urls ?? [];
@@ -371,15 +377,22 @@ class Specialists
                 $sources[] = ['url' => $page['url'], 'title' => $page['title'], 'description' => $page['description'], 'text' => $page['text']];
             }
         }
+        $before = $project->findings;
         try {
-            $findings = $this->ai->run($this->prompts->research((string) $project->question, $project->category, $project->country, $sources))->data;
+            $findings = $this->ai->run($this->prompts->research((string) $project->question, $project->category, $project->country, $sources, $before))->data;
         } catch (UserError $e) {
             $project->update(['status' => 'failed', 'error' => $e->getMessage()]);
             throw $e;
         }
         // Only notes about pages that were really read are kept.
         $findings['competitors'] = array_values(array_filter($findings['competitors'], fn ($c) => isset($sources[$c['source_index']])));
-        $project->update(['status' => 'complete', 'error' => null, 'findings' => $findings, 'researched_at' => now(), 'sources' => array_map(fn ($s) => ['url' => $s['url'], 'title' => $s['title'], 'read_at' => now()->toIso8601String()], $sources)]);
+        $urls = fn (array $list) => array_column($list, 'title', 'url');
+        $changes = $before ? [
+            'since' => $project->researched_at?->toIso8601String(), 'items' => $findings['changes'] ?? [],
+            'new_pages' => array_values(array_diff_key($urls($sources), $urls($project->sources ?? []))), 'gone_pages' => array_values(array_diff_key($urls($project->sources ?? []), $urls($sources))),
+        ] : null;
+        unset($findings['changes']);
+        $project->update(['status' => 'complete', 'error' => null, 'findings' => $findings, 'changes' => $changes, 'researched_at' => now(), 'sources' => array_map(fn ($s) => ['url' => $s['url'], 'title' => $s['title'], 'read_at' => now()->toIso8601String()], $sources)]);
     }
 
     /** The cap protects the owner's credits and the platform's cost. Work already done is kept. */

@@ -3,12 +3,12 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useGet, useSend } from '../lib/api';
 import { ask } from '../lib/feedback';
 import { lines, useForm } from '../lib/form';
-import { day, when } from '../lib/format';
-import { Area, Bullets, Button, Card, CopyButton, Field, Grid, How, Line, Load, More, Mut, Note, Out, Page, Pill, Row, Rows, Split, Table } from '../lib/ui';
+import { day, many, when } from '../lib/format';
+import { Area, Bullets, Button, Card, Check, CopyButton, Field, Grid, How, Line, Load, More, Mut, Note, Out, Page, Pill, Row, Rows, Split, Table } from '../lib/ui';
 import { useMe } from './me';
 import { useGoal } from './shared';
 
-type Project = { id: number; title: string; category: string; country: string; status: string; researched_at: string | null };
+type Project = { id: number; title: string; category: string; country: string; status: string; researched_at: string | null; repeat_at: string | null };
 type Findings = {
     summary: string; keywords: { theme: string; intent: string; words: string[] }[]; competitors: { source_index: number; promises: string; leaves_out: string; confidence: string }[];
     ideas: { idea: string; why: string; confidence: string }[]; seasons: { idea: string; confidence: string }[]; caveats: string[];
@@ -27,7 +27,7 @@ export function Research() {
             <Load q={q}>
                 {(d) => (
                     <Card title="Your questions">
-                        <Table head={['Question', 'Market', 'Status', 'Last run', '']} empty="Nothing asked yet." rows={d.projects.map((p) => { const [text, tone] = STATE[p.status] ?? STATE.draft; return [p.title, `${p.category}, ${p.country}`, <Pill tone={tone}>{text}</Pill>, p.researched_at ? day(p.researched_at) : 'Never', <Button to={`/research/${p.id}`} label={`Open ${p.title}`}>Open</Button>]; })} />
+                        <Table head={['Question', 'Market', 'Status', 'Last run', '']} empty="Nothing asked yet." rows={d.projects.map((p) => { const [text, tone] = STATE[p.status] ?? STATE.draft; return [<>{p.title}{p.repeat_at && <span className="text-mut block text-sm">Repeats monthly, next on {day(p.repeat_at)}</span>}</>, `${p.category}, ${p.country}`, <Pill tone={tone}>{text}</Pill>, p.researched_at ? day(p.researched_at) : 'Never', <Button to={`/research/${p.id}`} label={`Open ${p.title}`}>Open</Button>]; })} />
                     </Card>
                 )}
             </Load>
@@ -65,11 +65,13 @@ export function Ask() {
 
 const sure = (c: string) => <Pill tone={c === 'high' ? 'ok' : c === 'medium' ? 'info' : 'off'}>{c === 'high' ? 'Well supported' : c === 'medium' ? 'Likely' : 'A guess'}</Pill>;
 
+type Changes = { since: string | null; items: string[]; new_pages: string[]; gone_pages: string[] };
+
 export function Findings() {
     const { id } = useParams();
     const go = useNavigate();
     const { can } = useMe();
-    const q = useGet<Project & { question: string | null; findings: Findings | null; sources: { url: string; title: string; read_at: string }[] | null; error: string | null }>(`/research/${id}`, (p) => (p?.status === 'running' ? 4000 : false));
+    const q = useGet<Project & { question: string | null; findings: Findings | null; sources: { url: string; title: string; read_at: string }[] | null; error: string | null; changes: Changes | null }>(`/research/${id}`, (p) => (p?.status === 'running' ? 4000 : false));
     const { send, now, busy } = useSend();
     const [made, setMade] = useState<string[]>([]);
     const task = (idea: string) => send({ path: `/research/${id}/task`, body: { idea }, say: 'Task created', then: () => setMade((m) => [...m, idea]) });
@@ -85,9 +87,21 @@ export function Findings() {
                         actions={can('content.write') && <><Button kind="danger" onClick={() => void remove()}>Delete</Button><Button busy={now === `/research/${id}/again`} onClick={() => send({ path: `/research/${id}/again`, say: 'Read again' })}>Run again</Button></>}>
                         {p.status === 'running' && <Note>Reading the pages. The result appears here by itself.</Note>}
                         {p.error && <Note tone="bad">{p.error}</Note>}
+                        {p.changes && (
+                            <Card title={`What changed since ${day(p.changes.since)}`}>
+                                {p.changes.items.length ? <Bullets items={p.changes.items} /> : <Mut>Nothing important was noticed.</Mut>}
+                                {p.changes.new_pages.length > 0 && <Mut small>New pages read: {p.changes.new_pages.join(', ')}</Mut>}
+                                {p.changes.gone_pages.length > 0 && <Mut small>Not read this time: {p.changes.gone_pages.join(', ')}</Mut>}
+                            </Card>
+                        )}
+                        {d && can('content.write') && (
+                            <Card title="Keep watching this market">
+                                <Check label="Ask this again every month" hint={p.repeat_at ? `Next on ${day(p.repeat_at)}. You get a notice in the app with what changed.` : 'Uses 1 AI credit each time. You get a notice in the app with what changed.'} value={!!p.repeat_at} onValue={(on) => send({ method: 'PUT', path: `/research/${id}/repeat`, body: { on }, say: on ? 'It repeats every month' : 'It no longer repeats' })} />
+                            </Card>
+                        )}
                         {d && (
                             <>
-                                <Card title="Short answer"><p className="text-[17px]">{d.summary}</p><Note tone="wait">Based on {p.sources?.length ?? 0} pages. Treat it as a starting point, not as market data.</Note></Card>
+                                <Card title="Short answer"><p className="text-[17px]">{d.summary}</p><Note tone="wait">Based on {many(p.sources?.length ?? 0, 'page')}. Treat it as a starting point, not as market data.</Note></Card>
                                 <Split side={
                                     <>
                                         <Card title="Sources">{p.sources?.length ? <Rows>{p.sources.map((s) => <Line key={s.url} title={<Out to={s.url}>{s.title || s.url}</Out>} text={`Read ${when(s.read_at)}`} />)}</Rows> : <Mut>No pages were read.</Mut>}</Card>

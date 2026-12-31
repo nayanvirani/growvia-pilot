@@ -13,10 +13,14 @@ use App\Models\Approval;
 use App\Models\BrandProfile;
 use App\Models\Campaign;
 use App\Models\ChannelAccount;
+use App\Models\ContentComment;
 use App\Models\ContentItem;
+use App\Models\ContentVersion;
 use App\Models\Product;
 use App\Models\ResearchProject;
 use App\Pictures\Pictures;
+use App\Studio\Comments;
+use App\Studio\Versions;
 use App\Support\UserError;
 use App\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
@@ -86,6 +90,7 @@ class StudioController extends Controller
 
         return $item->load('product:id,title,url,images', 'campaign:id,name')->toArray() + [
             'open_approval' => Approval::where('content_item_id', $item->id)->whereIn('status', ['pending', 'waiting', 'approved', 'failed'])->latest('id')->first(['id', 'status', 'needs', 'error', 'note']),
+            'comments' => Comments::of($item), 'versions' => Versions::of($item),
             'provider' => $wanted, 'pictures' => $this->pictures->of($item), 'can_make_pictures' => Pictures::ready(), 'picture_credits' => (int) config('growvia.ai.picture_credits'), 'ai_picture' => Pictures::isAi($item->meta['image_url'] ?? null),
             'places' => $wanted ? ChannelAccount::where('status', 'connected')->whereIn('provider', $item->type === 'email' ? ['mailchimp'] : ['meta', 'pinterest'])->get()->flatMap(fn ($a) => array_map(fn ($t) => ['account_id' => $a->id, 'provider' => $a->provider, 'target' => $t['id'], 'name' => $t['name'], 'default' => ($a->selected['publish'] ?? null) === $t['id']], $a->options['publish'] ?? []))->values() : [],
         ];
@@ -106,6 +111,7 @@ class StudioController extends Controller
         if (! empty($data['campaign_id'])) {
             Campaign::findOrFail($data['campaign_id']);
         }
+        $before = Versions::wording($item);
         $this->approvals->withdraw($item);
         $meta = array_filter(array_intersect_key($data, array_flip(['link', 'image_url', 'meta_title', 'meta_description', 'hashtags']))) + array_diff_key($item->meta ?? [], array_filter(array_intersect_key($data, array_flip(['link', 'image_url'])), 'is_null'));
         $meta = array_filter(array_intersect_key($data, ['faqs' => 1, 'faqs_off' => 1])) + array_diff_key($meta, array_intersect_key($data, ['faqs' => 1, 'faqs_off' => 1]));
@@ -120,13 +126,14 @@ class StudioController extends Controller
         };
         $item->warnings = Prompts::warnings("{$item->title} {$item->body} ".json_encode($meta, JSON_UNESCAPED_UNICODE), BrandProfile::first());
         $item->save();
+        Versions::keep($item, $before, 'edit');
         $this->pictures->mark($item);
         Facts::learn($item);
 
         return $this->show($item);
     }
 
-    /** Writes the same idea again. The old text is replaced. */
+    /** Writes the same idea again. The old text stays available as an earlier version. */
     public function rewrite(Request $request, ContentItem $item)
     {
         $wish = $request->validate(['wish' => 'nullable|string|max:500'])['wish'] ?? '';
@@ -134,10 +141,44 @@ class StudioController extends Controller
             throw new UserError('This text cannot be written again.');
         }
         $new = $item->type === 'listing' && $item->product ? $this->writer->listing($item->product) : $this->writer->content($item->type, $item->channel, trim(($item->meta['brief'] ?? $item->title)." {$wish}"), $item->product, $item->campaign);
+        $before = Versions::wording($item);
         $this->approvals->withdraw($item);
         $item->update(['title' => $new->title, 'body' => $new->body, 'warnings' => $new->warnings, 'questions' => $new->questions, 'prompt_version' => $new->prompt_version, 'status' => 'draft', 'meta' => $new->meta + ($item->meta ?? [])]);
         $new->delete();
+        Versions::keep($item, $before, 'rewrite');
         $this->pictures->mark($item);
+
+        return $this->show($item);
+    }
+
+    /** An earlier wording again. It needs approval like any other change. */
+    public function restore(ContentItem $item, int $version)
+    {
+        if ($item->status === 'published') {
+            throw new UserError('This is already online. Make a copy to change it.');
+        }
+        $old = ContentVersion::where('content_item_id', $item->id)->findOrFail($version);
+        $this->approvals->withdraw($item);
+        Versions::restore($item, $old);
+        $item->update(['warnings' => Prompts::warnings("{$item->title} {$item->body} ".json_encode($item->meta, JSON_UNESCAPED_UNICODE), BrandProfile::first())]);
+        $this->pictures->mark($item);
+
+        return $this->show($item);
+    }
+
+    public function comment(Request $request, ContentItem $item, Comments $comments)
+    {
+        $comments->add($item, $request->user(), $request->validate(['text' => 'required|string|max:2000'])['text']);
+
+        return $this->show($item);
+    }
+
+    /** People remove their own remarks; owners and admins remove any. */
+    public function deleteComment(Request $request, TenantContext $context, ContentItem $item, int $comment)
+    {
+        $found = ContentComment::where('content_item_id', $item->id)->findOrFail($comment);
+        abort_unless($found->user_id === $request->user()->id || $context->can('approvals.review'), 403, 'You can only delete your own comments.');
+        $found->delete();
 
         return $this->show($item);
     }

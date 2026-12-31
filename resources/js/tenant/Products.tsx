@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { download, search, useGet, useSend } from '../lib/api';
 import { useForm } from '../lib/form';
 import { day, many, money, number, when } from '../lib/format';
-import { Area, Bullets, Button, Card, Check, Field, Grid, How, Line, Load, Mut, Page, Pager, Pill, Row, Rows, Select, Split, Table, type Paged } from '../lib/ui';
+import { Area, Bullets, Button, Card, Check, Field, Grid, How, Line, Load, Mut, Note, Page, Pager, Pill, Row, Rows, Select, Split, Table, type Paged } from '../lib/ui';
 import { Undo } from './Home';
 import { useMe } from './me';
 import { Score, Status, useGoal } from './shared';
@@ -28,12 +28,14 @@ export function Products() {
     const { send, busy } = useSend<{ id: number }>();
     const edit = can('content.write');
     const q = useGet<{ stores: { id: number; name: string }[]; page: Paged<Product>; low_stock: number }>(`/products${search(f)}`);
+    const soon = useGet<Soon>('/products/restock').data;
     const set = (key: string, value: string) => setParams(Object.fromEntries(Object.entries({ ...f, page: '', [key]: value }).filter(([, v]) => v)), { replace: true });
     return (
         <Page title="Products" lead="One catalogue across your stores. The weakest listings come first."
             actions={<>{can('data.export') && <Button href={download('/products/export')}>Export CSV</Button>}{can('stores.manage') && <Button kind="main" to="/connect">Add products</Button>}</>}
             agent={goal.can && q.data?.page.total ? { text: 'The agent can rewrite the weakest listings for you. You check each one before it goes live.', action: 'Improve my weakest listings', busy: goal.busy, onClick: () => goal.ask('Improve my 5 weakest product listings') } : null}>
             <How steps={['Open a product with a low score. The page shows what is missing.', 'Press **Write a better listing** and check the text.', 'Approve it. Then your store is updated.', 'To improve several at once, tick them and let the agent write them.']} />
+            {!!soon?.products.length && <Note tone="wait">{many(soon.products.length, 'product')} may run out within {soon.soon} days. <Link className="font-bold underline" to="/products/restock">See what to order again</Link></Note>}
             <Card>
                 <form onSubmit={(e) => { e.preventDefault(); set('search', words); }}>
                     <Grid min={170}>
@@ -63,6 +65,32 @@ export function Products() {
                     )}
                 </Load>
             </Card>
+        </Page>
+    );
+}
+
+type Soon = { soon: number; enough: number; products: { id: number; title: string; stock: number; units: number; days: number; left: number; order: number }[] };
+
+/** What to order again soon, counted from the shop's own orders. */
+export function Restock() {
+    const { can } = useMe();
+    const q = useGet<Soon>('/products/restock');
+    const { send, busy } = useSend();
+    const [made, setMade] = useState<number[]>([]);
+    return (
+        <Page title="Order again soon" lead="Products that sell fast and have little stock left." back={['Products', '/products']}>
+            <Load q={q}>
+                {(d) => (
+                    <Card>
+                        <Table head={['Product', 'In stock', 'Sold', 'Lasts about', 'Order', '']} empty="Nothing runs out soon. Products appear here when a connected shop reports stock and at least two weeks of orders."
+                            rows={d.products.map((p) => [
+                                <Link className="link" to={`/products/${p.id}`}>{p.title}</Link>, number(p.stock), `${number(p.units)} in ${p.days} days`, p.stock === 0 ? <Pill tone="bad">Sold out</Pill> : p.left === 0 ? 'Less than a day' : many(p.left, 'day'), many(p.order, 'piece'),
+                                can('content.write') && (made.includes(p.id) ? <Pill tone="ok">Task made</Pill> : <Button disabled={busy} label={`Make a task to order ${p.title}`} onClick={() => send({ path: '/tasks', body: { title: `Order again: ${p.title}`.slice(0, 250), details: `About ${p.order} pieces are enough for ${d.enough} days. In stock now: ${p.stock}.` }, say: 'Task created', then: () => setMade([...made, p.id]) })}>Make a task</Button>),
+                            ])} />
+                        <Mut small>{`Counted from your orders of the last 4 weeks. “Order” is what you need for ${d.enough} days at the same speed. Seasons and offers can change it.`}</Mut>
+                    </Card>
+                )}
+            </Load>
         </Page>
     );
 }

@@ -11,6 +11,6 @@ class ResearchProject extends Model
 
     protected function casts(): array
     {
-        return ['source_urls' => 'array', 'sources' => 'array', 'findings' => 'array', 'researched_at' => 'datetime'];
+        return ['source_urls' => 'array', 'sources' => 'array', 'findings' => 'array', 'researched_at' => 'datetime', 'changes' => 'array', 'repeat_at' => 'datetime'];
     }
 }

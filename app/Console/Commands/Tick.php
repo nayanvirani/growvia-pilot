@@ -5,7 +5,9 @@ namespace App\Console\Commands;
 use App\Agent\Agent;
 use App\Billing\Billing;
 use App\Campaigns\Campaigns;
+use App\Catalog\Stock;
 use App\Jobs\ExecuteApproval;
+use App\Jobs\RepeatResearch;
 use App\Jobs\RunAgent;
 use App\Jobs\RunWorkflow;
 use App\Jobs\SyncChannel;
@@ -14,6 +16,8 @@ use App\Models\Approval;
 use App\Models\Campaign;
 use App\Models\ChannelAccount;
 use App\Models\ContentItem;
+use App\Models\Order;
+use App\Models\ResearchProject;
 use App\Models\Store;
 use App\Models\Subscription;
 use App\Models\Task;
@@ -74,6 +78,12 @@ class Tick extends Command
             });
         }
 
+        foreach ($in(ResearchProject::class)->where('repeat_at', '<=', now())->limit(50)->get() as $project) {
+            // The next date comes first, so a failure is not repeated every minute.
+            ResearchProject::acrossTenants()->whereKey($project->id)->update(['repeat_at' => now()->addMonthNoOverflow()]);
+            RepeatResearch::dispatch($project->id, $project->tenant_id);
+        }
+
         $this->reports($context, clone $usable);
 
         if ($this->option('sync')) {
@@ -81,6 +91,10 @@ class Tick extends Command
             $dated = $in(Campaign::class)->whereIn('status', ['planning', 'active'])->where(fn ($q) => $q->whereNotNull('starts_on')->orWhereNotNull('ends_on'))->select('tenant_id');
             foreach (Tenant::whereIn('id', $dated)->with('plan')->get() as $tenant) {
                 rescue(fn () => $context->run($tenant, fn () => app(Campaigns::class)->due()));
+            }
+            $selling = $in(Order::class)->where('placed_at', '>=', now()->subDays(28))->select('tenant_id');
+            foreach (Tenant::whereIn('id', $selling)->with('plan')->get() as $tenant) {
+                rescue(fn () => $context->run($tenant, fn () => Stock::warn()));
             }
             foreach ($in(ChannelAccount::class)->where('status', 'connected')->where(fn ($q) => $q->whereNull('synced_at')->orWhere('synced_at', '<', now()->subHours(6)))->get(['id', 'tenant_id']) as $account) {
                 SyncChannel::dispatch($account->id, $account->tenant_id);

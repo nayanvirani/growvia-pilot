@@ -7,6 +7,7 @@ use App\Ai\Writer;
 use App\Approvals\Approvals;
 use App\Catalog\Catalog;
 use App\Catalog\Facts;
+use App\Catalog\Stock;
 use App\Http\Controllers\Controller;
 use App\Models\Approval;
 use App\Models\ContentItem;
@@ -32,6 +33,12 @@ class ProductController extends Controller
                 ->orderBy('score')->orderBy('id')->paginate(25, ['id', 'store_id', 'title', 'sku', 'price', 'currency', 'stock', 'score', 'images']),
             'low_stock' => (int) config('growvia.low_stock_threshold'),
         ];
+    }
+
+    /** What to order again soon, at the speed it sells now. */
+    public function restock()
+    {
+        return ['soon' => Stock::SOON, 'enough' => Stock::ENOUGH, 'products' => array_map(fn ($p) => array_diff_key($p, ['warned_at' => 1]), array_slice(Stock::runningOut(), 0, 100))];
     }
 
     public function show(Product $product)

@@ -6,6 +6,7 @@ use App\Approvals\Approvals;
 use App\Catalog\Facts;
 use App\Http\Controllers\Controller;
 use App\Models\Approval;
+use App\Studio\Comments;
 use Illuminate\Http\Request;
 
 class ApprovalController extends Controller
@@ -19,13 +20,13 @@ class ApprovalController extends Controller
         $show = $request->validate(['show' => 'nullable|in:all,listings,posts,messages,history'])['show'] ?? 'all';
         $open = Approval::where('status', 'pending')->selectRaw('action_type, COUNT(*) as n')->groupBy('action_type')->toBase()->pluck('n', 'action_type');
         $sum = fn (array $types) => array_sum(array_map(fn ($t) => (int) ($open[$t] ?? 0), $types));
-        $query = Approval::with('contentItem:id,type,warnings,questions,agent_run_id,status', 'requester:id,name', 'reviewer:id,name')
+        $query = Approval::with(['contentItem' => fn ($q) => $q->select('id', 'type', 'warnings', 'questions', 'agent_run_id', 'status')->withCount('comments'), 'requester:id,name', 'reviewer:id,name'])
             ->when($show === 'history', fn ($q) => $q->where('status', '!=', 'pending'), fn ($q) => $q->where('status', 'pending')->when(isset(self::GROUPS[$show]), fn ($w) => $w->whereIn('action_type', self::GROUPS[$show])));
 
         return ['counts' => ['all' => (int) $open->sum()] + array_map($sum, self::GROUPS), 'page' => $query->latest('id')->simplePaginate(20)];
     }
 
-    public function decide(Request $request, Approval $approval)
+    public function decide(Request $request, Comments $comments, Approval $approval)
     {
         $data = $request->validate(['approve' => 'required|boolean', 'note' => 'nullable|string|max:1000', 'confirmed' => 'boolean']);
         if ($data['approve'] && ($data['confirmed'] ?? false) && $item = $approval->contentItem) {
@@ -33,7 +34,12 @@ class ApprovalController extends Controller
             Facts::learn($item);
         }
 
-        return $this->approvals->decide($approval, $data['approve'], $data['note'] ?? null);
+        $decided = $this->approvals->decide($approval, $data['approve'], $data['note'] ?? null);
+        if (! $data['approve'] && ! empty($data['note']) && $item = $approval->contentItem) {
+            $comments->add($item, $request->user(), $data['note']); // The writer sees the reason next to the text.
+        }
+
+        return $decided;
     }
 
     public function undo(Approval $approval)

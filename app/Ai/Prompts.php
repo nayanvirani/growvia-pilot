@@ -75,18 +75,19 @@ class Prompts
     }
 
     /** @param list<array{url: string, title: string, description: string, text: string}> $sources */
-    public function research(string $question, string $category, string $country, array $sources): AiRequest
+    /** @param ?array $before The findings from last time, to say what changed */
+    public function research(string $question, string $category, string $country, array $sources, ?array $before = null): AiRequest
     {
         $titles = Product::orderBy('score')->limit(30)->pluck('title')->all();
 
-        return $this->make('research', 'Answer the question for this shop. Then list the words buyers use, grouped by theme, what each source promises and leaves out, ideas the shop can use, and season ideas. Refer to sources by their index. Give each finding a confidence of low, medium or high; anything without a source is a guess with low confidence. Never state search volumes.',
-            ['question' => $question, 'product_group' => $category, 'country' => $country, 'our_products' => $titles, 'sources' => array_map(fn ($s, $i) => ['index' => $i, 'url' => $s['url'], 'title' => $s['title'], 'description' => $s['description'], 'text' => mb_substr($s['text'], 0, 5000)], $sources, array_keys($sources))],
+        return $this->make('research', 'Answer the question for this shop. Then list the words buyers use, grouped by theme, what each source promises and leaves out, ideas the shop can use, and season ideas. Refer to sources by their index. Give each finding a confidence of low, medium or high; anything without a source is a guess with low confidence. Never state search volumes.'.($before ? ' last_time holds the findings of an earlier run. In changes list up to 6 short statements about what is really different now, such as a new promise of a shop, a new buyer word or another price level. Different wording is not a change; leave it empty if nothing changed.' : ''),
+            ($before ? ['last_time' => ['summary' => $before['summary'] ?? '', 'words' => array_merge(...array_column($before['keywords'] ?? [], 'words')), 'shops' => array_column($before['competitors'] ?? [], 'promises'), 'ideas' => array_column($before['ideas'] ?? [], 'idea')]] : []) + ['question' => $question, 'product_group' => $category, 'country' => $country, 'our_products' => $titles, 'sources' => array_map(fn ($s, $i) => ['index' => $i, 'url' => $s['url'], 'title' => $s['title'], 'description' => $s['description'], 'text' => mb_substr($s['text'], 0, 5000)], $sources, array_keys($sources))],
             [
                 'summary' => 'string', 'keywords' => [['theme' => 'string', 'intent' => 'string', 'words' => ['string']]],
                 'competitors' => [['source_index' => 'integer', 'promises' => 'string', 'leaves_out' => 'string', 'confidence' => 'string']],
                 'ideas' => [['idea' => 'string', 'why' => 'string', 'confidence' => 'string']], 'seasons' => [['idea' => 'string', 'confidence' => 'string']], 'caveats' => ['string'],
-            ],
-            function () use ($category, $country, $sources) {
+            ] + ($before ? ['changes' => ['string']] : []),
+            function () use ($category, $country, $sources, $before) {
                 $c = mb_strtolower($category);
 
                 return [
@@ -94,7 +95,7 @@ class Prompts
                     'keywords' => [['theme' => 'Buying', 'intent' => 'Buy', 'words' => ["buy {$c}", "{$c} price", "{$c} online"]], ['theme' => 'Comparing', 'intent' => 'Compare', 'words' => ["best {$c}", "{$c} reviews"]], ['theme' => 'Wholesale', 'intent' => 'Business', 'words' => ["wholesale {$c}", "{$c} supplier"]]],
                     'competitors' => array_map(fn ($s, $i) => ['source_index' => $i, 'promises' => $s['description'] ?: $s['title'], 'leaves_out' => '', 'confidence' => 'low'], $sources, array_keys($sources)),
                     'ideas' => [], 'seasons' => [], 'caveats' => ['These keywords are word patterns, not measured demand.'],
-                ];
+                ] + ($before ? ['changes' => []] : []);
             });
     }
 

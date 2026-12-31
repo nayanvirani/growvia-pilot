@@ -91,6 +91,7 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['run', 'appr
     Route::controller(ProductController::class)->prefix('products')->group(function () {
         Route::get('/', 'index');
         Route::get('/export', 'export')->middleware('can.do:data.export');
+        Route::get('/restock', 'restock');
         Route::get('/{product}', 'show');
         Route::put('/{product}/facts', 'facts')->middleware('can.do:content.write');
         Route::post('/improve', 'improveMany')->middleware(['can.do:content.write', 'throttle:ai']);
@@ -117,6 +118,7 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['run', 'appr
         Route::middleware('can.do:content.write')->group(function () {
             Route::post('/', 'store')->middleware('throttle:ai');
             Route::post('/{project}/again', 'again')->middleware('throttle:ai');
+            Route::put('/{project}/repeat', 'repeat');
             Route::post('/{project}/task', 'task');
             Route::post('/{project}/campaign', 'campaign');
             Route::delete('/{project}', 'destroy');
@@ -163,6 +165,8 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['run', 'appr
         Route::get('/content/calendar', 'calendar');
         Route::get('/content/ideas', 'ideas');
         Route::get('/content/{item}', 'show');
+        Route::post('/content/{item}/comments', 'comment')->middleware('throttle:30,1');
+        Route::delete('/content/{item}/comments/{comment}', 'deleteComment')->whereNumber('comment');
         Route::get('/brand', 'brand');
         Route::get('/campaigns', 'campaigns');
         Route::get('/campaigns/{campaign}', 'campaign');
@@ -173,6 +177,7 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['run', 'appr
             Route::post('/content/{item}/picture', 'picture')->middleware('throttle:ai');
             Route::post('/content/{item}/send', 'send');
             Route::post('/content/{item}/move', 'move');
+            Route::post('/content/{item}/versions/{version}/restore', 'restore')->whereNumber('version');
             Route::post('/content/{item}/posted', 'posted');
             Route::delete('/content/{item}', 'destroy');
             Route::put('/brand', 'saveBrand');

@@ -158,6 +158,13 @@ Announcements (super admin, Requests > Announcements) show at the top of every p
 - A task can belong to one person, who gets an e-mail. When that person leaves the workspace, the task is open to everyone again.
 - Private notes of super admins live in `workspace_notes`. They are never part of a workspace's screens or export. A note with a due reminder shows on the Overview.
 
+## Texts, stock and repeated research
+
+- `App\Studio\Versions` keeps the last 20 wordings of a text (`content_versions`). Every change of wording must go through `Versions::keep`. A restored version is a draft and needs approval again.
+- Comments (`content_comments`) stay inside the workspace. The note of a rejection becomes a comment, so the writer sees the reason.
+- `App\Catalog\Stock` compares stock with the sales of the last 28 days. It says nothing before a shop has 14 days of orders or a product has sold 3 pieces. The hourly run writes one notice, and names the same product again after 14 days at the earliest.
+- A research question with `repeat_at` runs again each month and saves what is different in `changes`. A workspace can repeat 5 questions.
+
 ## Agencies
 
 A plan with client workspaces lets its owner add one workspace per client under Settings, Clients. Clients follow the agency's plan and cycle and share its limits, while their data stays apart. If the plan also allows an own brand, clients see the agency's name and logo in the app and in e-mails. The sign-in page and password e-mails keep the platform's name.
