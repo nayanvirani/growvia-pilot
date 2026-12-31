@@ -4,7 +4,7 @@ After=network-online.target mysql.service
 
 [Service]
 WorkingDirectory=@APP@
-ExecStart=@PHP@ artisan queue:work --queue=high,default --tries=3 --timeout=300 --sleep=2 --max-time=3600
+ExecStart=@PHP@ artisan queue:work --queue=high,default,slow --tries=3 --timeout=300 --sleep=2 --max-time=3600
 Restart=always
 RestartSec=5
 # Files it creates in storage stay writable for the web server group.

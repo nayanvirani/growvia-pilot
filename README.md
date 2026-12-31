@@ -25,6 +25,8 @@ The last command installs three systemd user services. They start with the machi
 | `growvia-pilot-agent` | The AI agent, apart from the rest so a long setup never holds up other work |
 | `growvia-pilot-scheduler` | Planned posts, billing dates, hourly store updates, weekly reports, nightly backup and clean-up |
 
+The queue worker takes `high` first (e-mail), then `default`, then `slow` (store updates). Store updates and sending customers to Mailchimp stop after 30 seconds (`TenantJob::PART`) and go on in a new job, so a large shop does not hold up other workspaces.
+
 After changing code by hand run `php artisan queue:restart`, so the workers load it at once.
 
 ```bash

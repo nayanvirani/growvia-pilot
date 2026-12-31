@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Models\Tenant;
 use App\Tenancy\TenantContext;
+use Carbon\CarbonInterface;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 
@@ -15,6 +16,9 @@ abstract class TenantJob implements ShouldQueue
     public int $timeout = 300;
 
     public int $tries = 1;
+
+    /** Long work stops after this many seconds and goes on in a new job, so other workspaces get their turn. */
+    protected const PART = 30;
 
     public function __construct(public int $recordId, public int $tenantId) {}
 
@@ -35,6 +39,11 @@ abstract class TenantJob implements ShouldQueue
     }
 
     protected function interrupted(): void {}
+
+    protected function timeUp(CarbonInterface $started): bool
+    {
+        return $started->diffInSeconds(now()) >= static::PART;
+    }
 
     abstract protected function process(): void;
 }

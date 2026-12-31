@@ -5,6 +5,7 @@ namespace App\Stores;
 use App\Models\Integration;
 use App\Models\Product;
 use App\Support\SafeHttp;
+use App\Support\UserError;
 use Carbon\CarbonInterface;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
@@ -115,6 +116,8 @@ class WooCommerceConnector implements Connector
                 ->acceptJson()->{$method}($url, $data);
         } catch (ConnectionException) {
             throw new ConnectorException('WooCommerce did not respond.', 'retryable');
+        } catch (UserError $e) {
+            throw new ConnectorException($e->getMessage(), 'retryable'); // For example, the address cannot be found for a moment.
         }
         if (! $response->successful()) {
             throw ConnectorException::fromResponse('WooCommerce', $response);

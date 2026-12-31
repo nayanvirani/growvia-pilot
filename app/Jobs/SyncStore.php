@@ -14,6 +14,12 @@ class SyncStore extends TenantJob
 {
     public int $tries = 6;
 
+    public function __construct(int $recordId, int $tenantId)
+    {
+        parent::__construct($recordId, $tenantId);
+        $this->onQueue('slow'); // Approved posts and e-mails go first.
+    }
+
     protected function process(): void
     {
         $run = SyncRun::with('store.integration')->find($this->recordId);
@@ -31,11 +37,20 @@ class SyncStore extends TenantJob
         $connector = $stores->connector($store->platform);
         $catalog = app(Catalog::class);
         [$fetch, $save] = $run->resource === 'products' ? [$connector->fetchProducts(...), $catalog->saveProducts(...)] : [$connector->fetchOrders(...), $catalog->saveOrders(...)];
+        $started = now();
         try {
             do {
+                if ($run->created_at < now()->subDay()) {
+                    throw new ConnectorException('Loading this shop took more than a day, so it was stopped.', 'validation');
+                }
                 $page = $fetch($store->integration, $run->cursor, $run->since);
                 $save($store, $page->items, $run->initial);
                 $run->update(['cursor' => $page->nextCursor, 'processed' => $run->processed + count($page->items)]);
+                if ($page->nextCursor !== null && $this->timeUp($started)) {
+                    self::dispatch($run->id, $this->tenantId);
+
+                    return;
+                }
             } while ($page->nextCursor !== null);
         } catch (ConnectorException $e) {
             $stores->failed($store, $e);

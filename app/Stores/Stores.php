@@ -83,7 +83,7 @@ class Stores
             if (! in_array($capability, $can, true)) {
                 continue;
             }
-            $active = $store->syncRuns()->where('resource', $resource)->whereIn('status', ['queued', 'running', 'retrying'])->where('updated_at', '>', now()->subMinutes(30))->first();
+            $active = $store->syncRuns()->where('resource', $resource)->whereIn('status', ['queued', 'running', 'retrying'])->where('updated_at', '>', now()->subHours(2))->first(); // An older one was lost.
             if (! $active) {
                 $last = $store->syncRuns()->where('resource', $resource)->where('status', 'succeeded')->latest('id')->first();
                 // Overlaps a little, so records changed during the previous run are not missed.
