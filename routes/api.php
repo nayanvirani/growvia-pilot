@@ -276,7 +276,7 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['run', 'appr
         Route::patch('/', 'update')->middleware('can.do:workspace.manage');
         Route::delete('/', 'destroy');
         Route::middleware('can.do:members.manage')->group(function () {
-            Route::post('/invitations', 'invite');
+            Route::post('/invitations', 'invite')->middleware('throttle:30,60,invite');
             Route::delete('/invitations/{invitation}', 'cancelInvite');
             Route::patch('/members/{user}', 'updateMember');
             Route::delete('/members/{user}', 'removeMember');

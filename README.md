@@ -131,6 +131,7 @@ A score comes from the ideal customer: words, country, kind of business and whet
 There is no payment gateway. Collect the payment yourself, then record it at `/admin/workspaces`, choosing the plan and the exact cycle it covers. The workspace status follows from the recorded cycles:
 
 - A customer presses **I have paid** under Plan and usage and gives the reference. It arrives at `/admin/requests` and by e-mail. **Record the payment** opens the form filled in; saving it also answers the customer. Nothing changes before a super admin records it.
+- The owner gets an e-mail before the end, at the end, two days before the workspace becomes read-only, and when it does. Each names the exact dates, the price and your text under **How to pay**. While **I have paid** is not answered yet, it says that you are checking the payment instead.
 - A cycle covering today makes the workspace active on that plan. A future cycle starts by itself.
 - After the last cycle or trial ends there is a grace period, then the workspace becomes read-only until the next payment.
 - A wrong entry can be corrected or voided. Voided entries stay in the history.

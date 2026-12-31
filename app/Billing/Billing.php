@@ -3,6 +3,7 @@
 namespace App\Billing;
 
 use App\Models\Payment;
+use App\Models\Plan;
 use App\Models\Subscription;
 use App\Models\Tenant;
 use App\Notifications\BillingNotice;
@@ -19,6 +20,9 @@ use Illuminate\Support\Facades\Notification;
  */
 class Billing
 {
+    /** Days between the last reminder and read-only. */
+    private const LAST_CALL = 2;
+
     public function __construct(private TenantContext $context) {}
 
     /** Runs a change to a workspace's payments and recalculates its subscription in one step. */
@@ -77,7 +81,14 @@ class Billing
             if ($remind) {
                 $state['reminded_for'] = $end;
             }
-            $state['next_change_at'] = collect([$end->addSecond(), $end->addDays($grace), $reminded || $remind ? null : $remindAt, ...$future])->filter(fn ($at) => $at?->gt($now))->min();
+            // One more reminder shortly before nothing can be changed any more.
+            $warnAt = $grace >= self::LAST_CALL + 2 && $future->isEmpty() ? $end->addDays($grace - self::LAST_CALL) : null;
+            $warned = $sub->warned_for?->equalTo($end) ?? false;
+            $warn = $state['status'] === 'past_due' && $warnAt && ! $warned && $now->gte($warnAt);
+            if ($warn) {
+                $state['warned_for'] = $end;
+            }
+            $state['next_change_at'] = collect([$end->addSecond(), $end->addDays($grace), $reminded || $remind ? null : $remindAt, $warnAt, ...$future])->filter(fn ($at) => $at?->gt($now))->min();
 
             $sub->update($state);
             if ($tenant->plan_id !== $state['plan_id']) {
@@ -89,7 +100,7 @@ class Billing
                 Tenant::whereIn('id', $clients)->update(['plan_id' => $state['plan_id']]);
                 Subscription::acrossTenants()->whereIn('tenant_id', $clients)->update(self::copy($sub));
             }
-            $this->announce($tenant, $sub, $before, $remind);
+            $this->announce($tenant, $sub, $before, $remind, $warn);
 
             return $sub->load('plan');
         }));
@@ -109,23 +120,43 @@ class Billing
         return $sub->next_change_at?->isPast() ? $this->refresh($tenant) : $sub;
     }
 
-    private function announce(Tenant $tenant, Subscription $sub, string $before, bool $remind): void
+    private function announce(Tenant $tenant, Subscription $sub, string $before, bool $remind, bool $warn): void
     {
-        $day = $sub->period_end->copy()->setTimezone($tenant->timezone)->format('j M Y');
         $changed = $sub->status !== $before;
         if ($changed) {
             Audit::log('billing.status_changed', $sub->status, ['from' => $before]);
         }
-        $message = match (true) {
-            $changed && $sub->status === 'past_due' => "Your plan ended on {$day}. Renew it to keep working after the grace period.",
-            $changed && $sub->status === 'expired' => 'Your plan has expired and the workspace is read-only until it is renewed.',
-            $remind => ($sub->status === 'trialing' ? 'Your trial ends' : 'Your current cycle ends')." on {$day}.",
-            default => null,
+        $date = fn ($at) => $at->toImmutable()->setTimezone($tenant->timezone)->format('j M Y');
+        [$end, $readOnly] = [$date($sub->period_end), $date($sub->readOnlyAt())];
+        $what = $sub->payment_id === null ? 'trial' : 'plan';
+        $kept = 'Nothing is deleted. As soon as we record a payment, you can go on where you stopped.';
+        [$message, $facts] = match (true) {
+            $warn => ["Your workspace becomes read-only on {$readOnly}, because your {$what} ended on {$end}.", [$kept]],
+            $changed && $sub->status === 'past_due' => ["Your {$what} ended on {$end}. Everything keeps working until {$readOnly}.", ["After that you can look at everything, but not change it. {$kept}"]],
+            $changed && $sub->status === 'expired' => ["Your {$what} has ended and the workspace is read-only until it is renewed.", [$kept]],
+            $remind => ["Your {$what} ends on {$end}.", [$sub->readOnlyAt()->gt($sub->period_end) ? "Everything keeps working until {$readOnly}. After that the workspace is read-only until you renew. Nothing is deleted." : 'After that the workspace is read-only until you renew. Nothing is deleted.']],
+            default => [null, []],
         };
         if ($message) {
             Audit::alert($message, $sub->status === 'expired' ? 'error' : 'info', '/settings/plan');
+            $facts = array_values(array_filter([...$facts, $this->price($sub)]));
+            $claimed = Subscription::claimed();
             $owners = $tenant->users()->wherePivot('role', 'owner')->get();
-            DB::afterCommit(fn () => rescue(fn () => Notification::send($owners, new BillingNotice($tenant->name, $message))));
+            DB::afterCommit(fn () => rescue(fn () => Notification::send($owners, new BillingNotice($tenant->name, $message, $facts, $claimed))));
         }
+    }
+
+    /** What to pay: the last payment, because a price may have been agreed, or where the plans start. */
+    private function price(Subscription $sub): ?string
+    {
+        $money = fn ($currency, $amount) => $currency.' '.number_format((float) $amount, fmod((float) $amount, 1) ? 2 : 0);
+        if ($sub->payment_id) {
+            $last = Payment::with('plan')->find($sub->payment_id);
+
+            return $last && (float) $last->amount > 0 ? "Your last payment was {$money($last->currency, $last->amount)} for the {$last->plan->name} plan, {$last->cycle_start->format('j M Y')} to {$last->cycle_end->format('j M Y')}." : null;
+        }
+        $from = Plan::where('active', true)->where('price_inr', '>', 0)->min('price_inr');
+
+        return $from ? "Plans start at {$money('INR', $from)} a month." : null;
     }
 }

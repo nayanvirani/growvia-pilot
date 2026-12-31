@@ -10,6 +10,7 @@ use App\Tenancy\TenantContext;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
+use Illuminate\Mail\Markdown;
 use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Queue\Events\Looping;
 use Illuminate\Support\Facades\Cache;
@@ -41,6 +42,8 @@ class AppServiceProvider extends ServiceProvider
         Event::listen(Looping::class, function (Looping $e): void {
             Cache::put('worker:'.(str_contains($e->queue, 'agent') ? 'agent' : 'main'), now()->getTimestamp(), 600);
         });
+        // Names and comments people typed cannot turn into links in our e-mails.
+        Markdown::withSecuredEncoding();
         Mail::extend('growvia', fn () => new FailoverTransport(new ProviderPool('mail')));
 
         RateLimiter::for('api', fn (Request $r) => Limit::perMinute(300)->by($r->user()?->id ?: $r->ip()));

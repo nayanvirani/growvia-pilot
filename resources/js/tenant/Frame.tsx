@@ -154,20 +154,20 @@ function Header({ notices, openMenu }: { notices?: Notices; openMenu: () => void
 
 function PlanNotice({ notices, zone }: { notices?: Notices; zone: string }) {
     if (!notices) return null;
-    const { status, period_end, grace_days } = notices.plan;
-    const left = Math.ceil((new Date(period_end).getTime() - Date.now()) / 864e5);
+    const { status, period_end, read_only_at, trial, ending, claimed } = notices.plan;
     if (notices.plan.managed) return (
         <>
             {status === 'expired' && <Note tone="bad"><b>This workspace is read-only right now.</b> You can look at everything, but not change it. Contact the agency that manages it.</Note>}
             {!notices.working && <Note tone="wait">Background work is paused right now. Nothing is lost.</Note>}
         </>
     );
-    const how = <Link to="/settings/plan" className="font-bold underline">How to renew</Link>;
+    const what = trial ? 'Your trial' : 'Your plan';
+    const how = claimed ? 'You told us that you have paid. We are checking it.' : <Link to="/settings/plan" className="font-bold underline">How to renew</Link>;
     return (
         <>
-            {status === 'expired' && <Note tone="bad"><b>Your plan ended on {day(period_end, zone)}.</b> You can look at everything, but not change it. {how}</Note>}
-            {status === 'past_due' && <Note tone="wait"><b>Your plan ended on {day(period_end, zone)}.</b> Everything keeps working for {grace_days} days after that date. {how}</Note>}
-            {(status === 'trialing' || status === 'active') && left <= 7 && <Note><b>{status === 'trialing' ? 'Your trial' : 'Your plan'} ends on {day(period_end, zone)}.</b> {how}</Note>}
+            {status === 'expired' && <Note tone="bad"><b>{what} ended on {day(period_end, zone)}.</b> You can look at everything, but not change it. {how}</Note>}
+            {status === 'past_due' && <Note tone="wait"><b>{what} ended on {day(period_end, zone)}.</b> Everything keeps working until {day(read_only_at, zone)}. {how}</Note>}
+            {(status === 'trialing' || status === 'active') && ending && <Note><b>{what} ends on {day(period_end, zone)}.</b> {how}</Note>}
             {!notices.working && <Note tone="wait">Background work is paused right now, so syncs and the AI agent wait. Your provider has been told. Nothing is lost.</Note>}
         </>
     );

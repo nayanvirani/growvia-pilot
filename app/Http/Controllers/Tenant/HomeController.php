@@ -67,7 +67,7 @@ class HomeController extends Controller
         $sub = $billing->current($context->tenant());
 
         return [
-            'plan' => $sub->only(['status', 'period_end']) + ['managed' => $context->tenant()->parent_id !== null, 'grace_days' => (int) config('growvia.billing.grace_days')],
+            'plan' => $sub->notice() + ['managed' => $context->tenant()->parent_id !== null],
             'pending' => Approval::where('status', 'pending')->count(), 'unread' => Alert::whereNull('read_at')->count(),
             'items' => Alert::latest('id')->limit(15)->get(['id', 'level', 'message', 'link', 'read_at', 'created_at']),
             'news' => Announcement::visibleTo($context->tenant())->whereDoesntHave('readers', fn ($q) => $q->whereKey(auth()->id()))->latest('id')->limit(3)->get(self::NEWS),

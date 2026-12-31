@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { download, queries, useGet, useSend } from '../lib/api';
 import { ask } from '../lib/feedback';
 import { lines, useForm } from '../lib/form';
@@ -9,7 +10,7 @@ import { Area, Bar, Button, Card, Check, Field, Grid, Line, Load, Mut, Note, Pag
 import { useMe } from './me';
 import { Status } from './shared';
 import { InviteForm } from './Start';
-import { LANGUAGES, ROLES, type Usage } from './types';
+import { LANGUAGES, ROLES, type PlanState, type Usage } from './types';
 
 export function SettingsFrame({ lead, actions, children }: { lead: string; actions?: React.ReactNode; children: React.ReactNode }) {
     const { can, workspace } = useMe();
@@ -115,8 +116,8 @@ export function Team() {
 type Limits = Record<string, number>;
 type Billing = { billing_details: string | null;
     managed_by: string | null; topups: { id: number; credits: number; amount: string; currency: string; method: string; reference: string | null; paid_on: string }[];
-    subscription: { status: string; period_end: string; plan: { id: number; name: string } }; usage: Usage; plans: { id: number; name: string; price_inr: number | null; description: string | null; limits: Limits }[];
-    payments: { id: number; amount: string; currency: string; method: string; reference: string | null; paid_on: string; cycle_start: string; cycle_end: string; plan: { name: string } }[]; instructions: string | null; support_email: string | null; grace_days: number;
+    subscription: PlanState & { plan: { id: number; name: string } }; usage: Usage; plans: { id: number; name: string; price_inr: number | null; description: string | null; limits: Limits }[];
+    payments: { id: number; amount: string; currency: string; method: string; reference: string | null; paid_on: string; cycle_start: string; cycle_end: string; plan: { name: string } }[]; instructions: string | null; support_email: string | null;
 };
 export function Plan() {
     const { workspace, can } = useMe();
@@ -134,16 +135,16 @@ export function Plan() {
                                 <div id="renew" className="flex flex-col gap-3">
                                     <h2 className="text-lg font-bold">How to renew</h2>
                                     <Steps steps={[
-                                        { title: 'Pay', state: 'now', body: d.instructions ? <p className="break-words whitespace-pre-wrap">{d.instructions}</p> : <p>Ask your provider for the payment details{d.support_email && <>: <a className="link" href={`mailto:${d.support_email}`}>{d.support_email}</a></>}.</p> },
-                                        { title: 'Tell us', body: can('workspace.manage') ? <><p>Give us the reference, so that we find your payment.</p><Button kind="main" to="/help/ask?kind=payment">I have paid</Button></> : <p>An owner or admin sends us the reference.</p> },
-                                        { title: 'We update your plan', body: <p>You get a notice when it is done.</p> },
+                                        { title: 'Pay', state: s.claimed ? 'done' : 'now', body: s.claimed ? null : d.instructions ? <p className="break-words whitespace-pre-wrap">{d.instructions}</p> : <p>Ask your provider for the payment details{d.support_email && <>: <a className="link" href={`mailto:${d.support_email}`}>{d.support_email}</a></>}.</p> },
+                                        { title: 'Tell us', state: s.claimed ? 'done' : undefined, body: s.claimed ? <p>You told us that you have paid. We are checking it. <Link className="link" to="/help">See your request</Link></p> : can('workspace.manage') ? <><p>Give us the reference, so that we find your payment.</p><Button kind="main" to="/help/ask?kind=payment">I have paid</Button></> : <p>An owner or admin sends us the reference.</p> },
+                                        { title: 'We update your plan', state: s.claimed ? 'now' : undefined, body: <p>You get a notice when it is done.</p> },
                                         { title: 'Only need more AI credits?', body: <><p>Ask for a top-up. Your plan and its dates stay as they are.</p>{can('workspace.manage') && <Button to="/help/ask?kind=credits">Ask for credits</Button>}</> },
                                     ]} />
                                 </div>
                             }>
-                                <Card title={`${s.plan.name} plan`} action={<Status of={s.status} />}>
-                                    <p className="text-[17px]">{s.status === 'trialing' ? 'Trial until' : s.status === 'active' ? 'Paid until' : 'Ended on'} <b>{day(s.period_end, workspace.timezone)}</b></p>
-                                    <Mut>{s.status === 'expired' ? 'You can look at everything, but not change it, until your provider records a payment.' : `After that date everything keeps working for ${d.grace_days} days. Then the workspace is read-only until you renew. Nothing is deleted.`}</Mut>
+                                <Card title={`${s.plan.name} plan`} action={s.trial && s.status === 'past_due' ? <Pill tone="wait">Trial ended</Pill> : <Status of={s.status} />}>
+                                    <p className="text-[17px]">{s.status === 'trialing' ? 'Trial until' : s.status === 'active' ? 'Paid until' : s.trial ? 'Trial ended on' : 'Ended on'} <b>{day(s.period_end, workspace.timezone)}</b></p>
+                                    <Mut>{s.status === 'expired' ? 'You can look at everything, but not change it, until we record a payment. Nothing is deleted.' : `Everything keeps working until ${day(s.read_only_at, workspace.timezone)}. After that the workspace is read-only until you renew. Nothing is deleted.`}</Mut>
                                     {d.usage.map((u) => <Bar key={u.key} label={u.label} value={u.used} max={u.limit} />)}
                                     {extra > 0 && <Note tone="ok"><b>{number(extra)} extra AI credits</b> are used when the monthly ones are gone. They do not run out of date.</Note>}
                                 </Card>
