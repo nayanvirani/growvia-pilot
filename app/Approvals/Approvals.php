@@ -109,6 +109,20 @@ class Approvals
         return ['done' => $count, 'left' => $left];
     }
 
+    /** The worker was stopped in the middle. Nobody can tell whether the change went out, so a person looks before it is tried again. */
+    public function interrupted(int $id): void
+    {
+        $approval = Approval::whereIn('status', ['approved', 'executing'])->find($id);
+        if (! $approval) {
+            return;
+        }
+        if ($approval->action_type === 'restore_product') {
+            Approval::whereKey($approval->payload['undoes'])->update(['undone_at' => null]);
+        }
+        $approval->update(['status' => 'failed', 'error' => $approval->status === 'approved' ? 'This was interrupted before it started. Try again.' : 'This was interrupted, so it may already have gone out. Look there first, and try again only if it did not.']);
+        Audit::alert("This was interrupted: {$approval->title}", 'error', '/approvals?show=history');
+    }
+
     public function retry(Approval $approval): void
     {
         if ($approval->action_type === 'restore_product') {

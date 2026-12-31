@@ -26,5 +26,15 @@ abstract class TenantJob implements ShouldQueue
         }
     }
 
+    /** The worker was stopped or took too long, so process() could not finish its own bookkeeping. */
+    public function failed(?\Throwable $e): void
+    {
+        if ($tenant = Tenant::find($this->tenantId)) {
+            app(TenantContext::class)->run($tenant, fn () => $this->interrupted());
+        }
+    }
+
+    protected function interrupted(): void {}
+
     abstract protected function process(): void;
 }

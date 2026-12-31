@@ -220,6 +220,8 @@ php artisan growvia:backup --check  # test the newest one
 
 Limits are counted after a row lock (`PlanLimits::within()`, `PlanLimits::spend()`, `WorkflowEngine::start()`). MySQL runs with `READ COMMITTED`, as PostgreSQL does by default. With MySQL's own default, a count after the lock can come from old figures, and parallel jobs pass the limit.
 
+Records of one shop are saved one after the other (`Catalog` locks the shop), and so are changes to one subscription (`Billing::refresh()`). A job whose worker was stopped cleans up in `interrupted()`: publishing is then marked as failed and never repeated by itself, because it may already have gone out.
+
 ## Start page, terms and privacy policy
 
 Visitors see a start page with the plans at `/`. Its texts are under **Settings > Start page**. The terms and the privacy policy are published under **Settings > Terms and privacy** (`legal_texts`); a published text is never changed. `legal_acceptances` keeps who agreed to which version and when. After an important change everybody is asked once more when they open the app.

@@ -132,7 +132,7 @@ class AdminTest extends TestCase
             ->assertOk()->assertJsonPath('subscription.period_end', '2027-02-04T18:29:59.000000Z');
 
         // Next cycle paid early: it starts by itself when the first one ends.
-        $this->pay($tenant, 'starter', '2027-02-05', '2027-03-04')->assertOk()->assertJsonPath('subscription.plan.slug', 'pro');
+        $this->pay($tenant, 'starter', '2027-02-05', '2027-03-04', ['again' => true])->assertOk()->assertJsonPath('subscription.plan.slug', 'pro');
         $this->travelTo('2027-02-05 01:00:00');
         $this->artisan('growvia:tick');
         $this->assertSame('starter', $tenant->fresh()->plan->slug);
@@ -148,7 +148,7 @@ class AdminTest extends TestCase
         $this->browser()->actingAs($this->admin(), 'admin');
         $today = now($tenant->timezone);
         $this->pay($tenant, 'growth', $today->toDateString(), $today->copy()->addDays(60)->toDateString())->assertOk();
-        $this->pay($tenant, 'pro', $today->toDateString(), $today->copy()->addDays(30)->toDateString())->assertJsonPath('subscription.plan.slug', 'pro');
+        $this->pay($tenant, 'pro', $today->toDateString(), $today->copy()->addDays(30)->toDateString(), ['again' => true])->assertJsonPath('subscription.plan.slug', 'pro');
         $id = $this->inTenant($tenant, fn () => Payment::latest('id')->first()->id);
         $this->postJson("/api/admin/workspaces/{$tenant->id}/payments/{$id}/void", ['reason' => 'Bounced'])->assertOk()->assertJsonPath('subscription.plan.slug', 'growth')->assertJsonPath('subscription.status', 'active');
         $this->pay($tenant, 'pro', '2027-01-01', '2027-02-01', ['amount' => 0])->assertUnprocessable();

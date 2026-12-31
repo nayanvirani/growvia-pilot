@@ -285,6 +285,14 @@ class WorkflowEngine
         return Product::find($context['product_id'] ?? 0) ?? throw new UserError('This step needs a product, but there is none.');
     }
 
+    /** The worker was stopped in the middle of a step. Steps before it are done and are not repeated. */
+    public function interrupted(int $id): void
+    {
+        if ($run = WorkflowRun::with('workflow')->whereIn('status', ['queued', 'running'])->find($id)) {
+            $this->failed($run, $run->steps[$run->step] ?? ['type' => 'action'], new UserError('It was interrupted. Check whether the last step was done, then try again.'));
+        }
+    }
+
     private function failed(WorkflowRun $run, array $step, \Throwable $e): void
     {
         $known = $e instanceof UserError;

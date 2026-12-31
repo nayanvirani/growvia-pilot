@@ -13,4 +13,9 @@ class ExecuteApproval extends TenantJob
             app(Approvals::class)->execute($record);
         }
     }
+
+    protected function interrupted(): void
+    {
+        app(Approvals::class)->interrupted($this->recordId);
+    }
 }

@@ -27,6 +27,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class WorkspaceController extends Controller
 {
@@ -146,6 +147,7 @@ class WorkspaceController extends Controller
                 abort_if($row->voided_at !== null, 422, 'A voided payment cannot be changed.');
                 $row->update($data);
             } else {
+                $this->once($request, $tenant, Payment::class, $data);
                 $this->receipt($tenant, Payment::create($data + ['recorded_by' => $request->user('admin')->id]));
             }
         });
@@ -174,10 +176,11 @@ class WorkspaceController extends Controller
             'reference' => 'nullable|string|max:120', 'paid_on' => 'required|date|before_or_equal:+1 day', 'note' => 'nullable|string|max:1000',
         ], ['amount.gt' => 'Enter the amount you received. For free credits choose Complimentary.']);
         $data['amount'] = $data['method'] === 'complimentary' ? 0 : $data['amount'];
-        $this->context->run($tenant, function () use ($data, $request, $tenant) {
+        $this->context->run($tenant, fn () => DB::transaction(function () use ($data, $request, $tenant) {
+            $this->once($request, $tenant, CreditTopup::class, $data);
             $this->receipt($tenant, CreditTopup::create($data + ['recorded_by' => $request->user('admin')->id]));
             Audit::alert("{$data['credits']} extra AI credits were added.", 'info', '/settings/plan');
-        });
+        }));
         $this->close($request, $tenant, "{$data['credits']} AI credits were added.");
         $this->log($tenant, 'billing.credits_added', ['credits' => $data['credits'], 'amount' => "{$data['amount']} {$data['currency']}"]);
 
@@ -207,6 +210,27 @@ class WorkspaceController extends Controller
     }
 
     /** Tells the owners that the money arrived. Free cycles need no receipt. */
+    /** Money that looks as if it was entered before is only recorded when the super admin says that it is another payment. */
+    private function once(Request $request, Tenant $tenant, string $model, array $data): void
+    {
+        if ($data['amount'] <= 0 || $request->boolean('again')) {
+            return;
+        }
+        Tenant::whereKey($tenant->id)->lockForUpdate()->first(['id']); // Two people may save at the same moment.
+        $reference = trim((string) ($data['reference'] ?? ''));
+        foreach ([Payment::class, CreditTopup::class] as $kind) {
+            $same = $kind::acrossTenants()->whereNull('voided_at')->where('amount', '>', 0)->where(fn ($q) => $q
+                ->when($reference !== '', fn ($w) => $w->whereRaw('LOWER(reference) = ?', [mb_strtolower($reference)]))
+                ->when($kind === $model, fn ($w) => $w->orWhere(fn ($x) => $x->where('tenant_id', $tenant->id)->where('amount', $data['amount'])->where('currency', $data['currency'])->whereDate('paid_on', $data['paid_on'])))
+                ->when($kind !== $model && $reference === '', fn ($w) => $w->whereRaw('1 = 0')))->latest('id')->first();
+            if ($same) {
+                $name = $same->tenant_id === $tenant->id ? 'this workspace' : Tenant::whereKey($same->tenant_id)->value('name');
+                $what = $reference !== '' && mb_strtolower((string) $same->reference) === mb_strtolower($reference) ? 'the same reference' : 'the same amount and date';
+                throw ValidationException::withMessages(['again' => "A payment with {$what} is already recorded for {$name}: {$same->amount} {$same->currency}, paid on {$same->paid_on->format('j M Y')}."]);
+            }
+        }
+    }
+
     private function receipt(Tenant $tenant, Payment|CreditTopup $row): void
     {
         if ($row->amount > 0) {

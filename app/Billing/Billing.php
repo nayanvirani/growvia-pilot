@@ -40,12 +40,12 @@ class Billing
             return $this->context->run($tenant, fn () => Subscription::with('plan')->firstOrFail());
         }
 
-        return $this->context->run($tenant, function () use ($tenant) {
+        return $this->context->run($tenant, fn () => DB::transaction(function () use ($tenant) {
             $now = CarbonImmutable::now();
             $today = $now->setTimezone($tenant->timezone)->toDateString();
             $startOf = fn (string $day) => CarbonImmutable::parse($day, $tenant->timezone)->startOfDay()->utc();
             $endOf = fn (string $day) => CarbonImmutable::parse($day, $tenant->timezone)->endOfDay()->startOfSecond()->utc();
-            $sub = Subscription::firstOrFail();
+            $sub = Subscription::lockForUpdate()->firstOrFail(); // One at a time, so nobody is reminded twice.
             $before = $sub->status;
             $grace = (int) config('growvia.billing.grace_days');
 
@@ -92,7 +92,7 @@ class Billing
             $this->announce($tenant, $sub, $before, $remind);
 
             return $sub->load('plan');
-        });
+        }));
     }
 
     /** What a client workspace takes over from its agency's subscription. */

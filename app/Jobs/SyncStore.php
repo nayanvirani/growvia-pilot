@@ -5,11 +5,9 @@ namespace App\Jobs;
 use App\Approvals\Approvals;
 use App\Catalog\Catalog;
 use App\Models\SyncRun;
-use App\Models\Tenant;
 use App\Stores\ConnectorException;
 use App\Stores\Stores;
 use App\Support\Audit;
-use App\Tenancy\TenantContext;
 
 /** Pages through one resource, saving the cursor after every page so a retry resumes where it stopped. */
 class SyncStore extends TenantJob
@@ -57,10 +55,8 @@ class SyncStore extends TenantJob
         }
     }
 
-    public function failed(?\Throwable $e): void
+    protected function interrupted(): void
     {
-        if ($tenant = Tenant::find($this->tenantId)) {
-            app(TenantContext::class)->run($tenant, fn () => SyncRun::whereKey($this->recordId)->update(['status' => 'failed', 'error_type' => 'internal', 'error' => 'Something went wrong on our side. The next sync tries again.', 'finished_at' => now()]));
-        }
+        SyncRun::whereKey($this->recordId)->update(['status' => 'failed', 'error_type' => 'internal', 'error' => 'Something went wrong on our side. The next sync tries again.', 'finished_at' => now()]);
     }
 }

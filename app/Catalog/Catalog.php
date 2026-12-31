@@ -26,10 +26,11 @@ class Catalog
      */
     public function saveProducts(Store $store, array $items, bool $quiet = false): void
     {
-        $known = $store->products()->whereIn('external_id', array_column($items, 'external_id'))->get()->keyBy('external_id');
         $threshold = config('growvia.low_stock_threshold');
         $events = [];
-        DB::transaction(function () use ($store, $items, $known, $quiet, $threshold, &$events) {
+        DB::transaction(function () use ($store, $items, $quiet, $threshold, &$events) {
+            $this->lock($store);
+            $known = $store->products()->whereIn('external_id', array_column($items, 'external_id'))->get()->keyBy('external_id');
             foreach ($items as $data) {
                 $data['title'] = mb_substr($data['title'], 0, 250);
                 foreach (['sku', 'meta_title'] as $short) {
@@ -61,10 +62,11 @@ class Catalog
     /** @param list<array<string, mixed>> $items */
     public function saveOrders(Store $store, array $items, bool $quiet = false): void
     {
-        $known = Order::where('store_id', $store->id)->whereIn('external_id', array_column($items, 'external_id'))->get()->keyBy('external_id');
-        $withLines = OrderItem::whereIn('order_id', $known->pluck('id'))->distinct()->pluck('order_id')->flip();
         $events = [];
-        DB::transaction(function () use ($store, $items, $known, $withLines, $quiet, &$events) {
+        DB::transaction(function () use ($store, $items, $quiet, &$events) {
+            $this->lock($store);
+            $known = Order::where('store_id', $store->id)->whereIn('external_id', array_column($items, 'external_id'))->get()->keyBy('external_id');
+            $withLines = OrderItem::whereIn('order_id', $known->pluck('id'))->distinct()->pluck('order_id')->flip();
             foreach ($items as $data) {
                 $lines = $data['lines'] ?? [];
                 unset($data['lines']);
@@ -149,5 +151,11 @@ class Catalog
             'score' => array_sum(array_map(fn ($c) => $c[1] ? $c[2] : 0, $checks)),
             'checks' => array_map(fn ($c) => ['label' => $c[0], 'passed' => $c[1], 'points' => $c[2]], $checks),
         ];
+    }
+
+    /** A message from the shop and a planned update can bring the same record together. The second one waits and then sees it. */
+    private function lock(Store $store): void
+    {
+        Store::whereKey($store->id)->lockForUpdate()->first(['id']);
     }
 }

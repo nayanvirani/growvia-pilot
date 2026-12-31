@@ -13,4 +13,9 @@ class RunWorkflow extends TenantJob
             app(WorkflowEngine::class)->run($record);
         }
     }
+
+    protected function interrupted(): void
+    {
+        app(WorkflowEngine::class)->interrupted($this->recordId);
+    }
 }

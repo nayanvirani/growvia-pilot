@@ -4,7 +4,7 @@ import { download, search, useGet, useSend } from '../lib/api';
 import { ask } from '../lib/feedback';
 import { useForm } from '../lib/form';
 import { day, money, number, when } from '../lib/format';
-import { Area, Bar, Button, Card, Field, Grid, Line, Load, Mut, Note, Page, Pager, Pill, Row, Rows, Select, Split, Steps, Table, type Paged } from '../lib/ui';
+import { Area, Bar, Button, Card, Check, Field, Grid, Line, Load, Mut, Note, Page, Pager, Pill, Row, Rows, Select, Split, Steps, Table, type Paged } from '../lib/ui';
 import { method, METHODS } from '../lib/payments';
 import { ReceiptPage } from '../lib/Receipt';
 import { RequestCard, type Asked } from './Requests';
@@ -184,7 +184,7 @@ function PayForm({ d, old, asked }: { d: Full; old?: Payment; asked?: Asked }) {
     const price = (plan: string) => d.plans.find((p) => String(p.id) === plan)?.price_inr ?? null;
     const plan = String(old?.plan_id ?? asked?.plan_id ?? d.subscription.plan.id);
     const months = asked?.months ?? 1;
-    const f = useForm({ plan_id: plan, months: old ? '0' : [1, 3, 6, 12].includes(months) ? String(months) : '0', cycle_start: old ? d10(old.cycle_start) : next, cycle_end: old ? d10(old.cycle_end) : lastDay(next, months), method: old?.method ?? asked?.method ?? 'upi', amount: String(old ? Number(old.amount) : asked?.amount ? Number(asked.amount) : (price(plan) ?? '')), currency: old?.currency ?? asked?.currency ?? 'INR', paid_on: old ? d10(old.paid_on) : asked?.paid_on ? d10(asked.paid_on) : d.today, reference: old?.reference ?? asked?.reference ?? '', note: old?.note ?? '' }, errors);
+    const f = useForm({ plan_id: plan, months: old ? '0' : [1, 3, 6, 12].includes(months) ? String(months) : '0', cycle_start: old ? d10(old.cycle_start) : next, cycle_end: old ? d10(old.cycle_end) : lastDay(next, months), method: old?.method ?? asked?.method ?? 'upi', amount: String(old ? Number(old.amount) : asked?.amount ? Number(asked.amount) : (price(plan) ?? '')), currency: old?.currency ?? asked?.currency ?? 'INR', paid_on: old ? d10(old.paid_on) : asked?.paid_on ? d10(asked.paid_on) : d.today, reference: old?.reference ?? asked?.reference ?? '', note: old?.note ?? '', again: false }, errors);
     const v = f.values;
     /** Plan, length and start fill in the end and the amount. Both can still be changed. */
     const change = (patch: Partial<typeof v>) => f.setValues((old) => {
@@ -202,13 +202,13 @@ function PayForm({ d, old, asked }: { d: Full; old?: Payment; asked?: Asked }) {
     const problem = v.cycle_end && v.cycle_start && v.cycle_end < v.cycle_start;
     return (
         <Page title={old ? 'Correct a payment' : 'Record a payment'} lead={`For ${d.workspace.name}. ${old ? 'The cycle is worked out again when you save.' : 'Collect the money first, then enter it here.'}`} back={[d.workspace.name, back]}>
-            <form onSubmit={f.submit((x) => send({ method: old ? 'PUT' : 'POST', path: `/workspaces/${d.workspace.id}/payments${old ? `/${old.id}` : ''}`, body: { plan_id: Number(x.plan_id), method: x.method, amount: free ? 0 : Number(x.amount), currency: x.currency.toUpperCase(), reference: x.reference || null, paid_on: x.paid_on, cycle_start: x.cycle_start, cycle_end: x.cycle_end, note: x.note || null, request_id: asked?.id }, say: old ? 'Payment corrected' : 'Payment recorded', then: () => go(back) }))} className="flex flex-col gap-5">
+            <form onSubmit={f.submit((x) => send({ method: old ? 'PUT' : 'POST', path: `/workspaces/${d.workspace.id}/payments${old ? `/${old.id}` : ''}`, body: { plan_id: Number(x.plan_id), method: x.method, amount: free ? 0 : Number(x.amount), currency: x.currency.toUpperCase(), reference: x.reference || null, paid_on: x.paid_on, cycle_start: x.cycle_start, cycle_end: x.cycle_end, note: x.note || null, request_id: asked?.id, again: x.again }, say: old ? 'Payment corrected' : 'Payment recorded', then: () => go(back) }))} className="flex flex-col gap-5">
                 {asked && <Note><b>Filled in from the request.</b> Check that the money arrived and that the amount is right. Saving also answers the request.</Note>}
                 <Steps steps={[
                     { title: 'What did they pay for?', state: 'now', body: <Grid min={240}><Select label="Plan" value={v.plan_id} onValue={(x) => change({ plan_id: x })} error={errors.plan_id} options={d.plans.map((p) => [p.id, `${p.name}${p.price_inr === null ? '' : `, ${money(p.price_inr)} a month`}`])} /><Select label="Cycle length" value={v.months} onValue={(x) => change({ months: x })} options={[['1', '1 month'], ['3', '3 months'], ['6', '6 months'], ['12', '1 year'], ['0', 'Custom dates']]} /></Grid> },
                     { title: 'Which dates does it cover?', state: 'now', body: <><Grid min={240}><Field label="Starts" type="date" value={v.cycle_start} onValue={(x) => change({ cycle_start: x })} error={errors.cycle_start} required /><Field label="Last day" type="date" value={v.cycle_end} onValue={(x) => f.setValues((o) => ({ ...o, cycle_end: x, months: '0' }))} error={problem ? 'The last day is before the start.' : errors.cycle_end} required /></Grid>{!old && <Mut>{latest && latest >= d.today ? 'Filled in for you: it continues right after the current cycle.' : 'Filled in for you: it starts today.'} Change it if you agreed on something else.</Mut>}</> },
                     { title: 'How was it paid?', state: 'now', body: <><Grid min={200}><Select label="Method" {...f.at('method')} options={METHODS} />{!free && <><Field label="Amount" type="number" min={0} step="0.01" {...f.at('amount')} required /><Field label="Currency" {...f.at('currency')} required /></>}<Field label={free ? 'Given on' : 'Paid on'} type="date" {...f.at('paid_on')} required />{!free && <Field label="Reference" {...f.at('reference')} hint="Transaction or cheque number" />}</Grid><Field label="Private note (optional)" {...f.at('note')} hint="Only super admins see this" /></> },
-                    { title: 'Check and save', state: 'now', body: <>{!problem && v.cycle_start && v.cycle_end && <Note>{d.workspace.name} is on <b>{d.plans.find((p) => String(p.id) === v.plan_id)?.name}</b> from {day(v.cycle_start)} until <b>{day(v.cycle_end)}</b>. {v.cycle_start > d.today && 'The new cycle starts by itself on that day.'}</Note>}<Row><Button to={back}>Cancel</Button><Button submit kind="main" busy={busy} disabled={!!problem}>{old ? 'Save correction' : 'Record payment'}</Button></Row></> },
+                    { title: 'Check and save', state: 'now', body: <>{!problem && v.cycle_start && v.cycle_end && <Note>{d.workspace.name} is on <b>{d.plans.find((p) => String(p.id) === v.plan_id)?.name}</b> from {day(v.cycle_start)} until <b>{day(v.cycle_end)}</b>. {v.cycle_start > d.today && 'The new cycle starts by itself on that day.'}</Note>}<Again error={errors.again} value={f.values.again} onValue={(x) => f.set('again', x)} /><Row><Button to={back}>Cancel</Button><Button submit kind="main" busy={busy} disabled={!!problem}>{old ? 'Save correction' : 'Record payment'}</Button></Row></> },
                 ]} />
             </form>
         </Page>
@@ -216,6 +216,11 @@ function PayForm({ d, old, asked }: { d: Full; old?: Payment; asked?: Asked }) {
 }
 
 /** Extra AI credits the customer paid for by hand. */
+/** Shown when the same money seems to be recorded already. */
+function Again({ error, value, onValue }: { error?: string; value: boolean; onValue: (v: boolean) => void }) {
+    return error || value ? <Note tone="wait"><p>{error ?? 'You said that this is another payment.'}</p><Check label="This is another payment. Record it too." value={value} onValue={onValue} /></Note> : null;
+}
+
 export function Credits() {
     const { id } = useParams();
     const [params] = useSearchParams();
@@ -226,7 +231,7 @@ function CreditForm({ d, asked }: { d: Full; asked?: Asked }) {
     const go = useNavigate();
     const { send, busy, errors } = useSend();
     const back = `/workspaces/${d.workspace.id}`;
-    const f = useForm({ credits: asked?.credits ? String(asked.credits) : '', method: 'upi', amount: '', currency: 'INR', paid_on: d.today, reference: '', note: '' }, errors);
+    const f = useForm({ credits: asked?.credits ? String(asked.credits) : '', method: 'upi', amount: '', currency: 'INR', paid_on: d.today, reference: '', note: '', again: false }, errors);
     const free = f.values.method === 'complimentary';
     return (
         <Page title="Add AI credits" lead={`For ${d.workspace.name}. Collect the money first, then enter it here.`} back={[d.workspace.name, back]}>
@@ -241,6 +246,7 @@ function CreditForm({ d, asked }: { d: Full; asked?: Asked }) {
                         {!free && <Field label="Reference" {...f.at('reference')} hint="Transaction or cheque number" />}
                     </Grid>
                     <Field label="Private note (optional)" {...f.at('note')} />
+                    <Again error={errors.again} value={f.values.again} onValue={(x) => f.set('again', x)} />
                     <Row><Button to={back}>Cancel</Button><Button submit kind="main" busy={busy}>Add credits</Button></Row>
                 </form>
             </Card>
