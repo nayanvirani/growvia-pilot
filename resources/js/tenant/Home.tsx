@@ -7,6 +7,7 @@ import { day, many, money, number, sentence, when } from '../lib/format';
 import { Area, Bar, Bullets, Button, Card, Check, CopyButton, Field, Grid, How, Line, Load, Mut, Note, Out, Page, Pager, Pill, Row, Rows, Split, Table, Tabs, type Paged } from '../lib/ui';
 
 import { useMe } from './me';
+import { SalesCards, type Change, type SalesData } from './Sales';
 import { Score, Status, useGoal } from './shared';
 import { FIGURES, PROVIDERS, type Question, type Run, type Usage } from './types';
 
@@ -274,7 +275,8 @@ export const figures = (f: Metric['figures']) => Object.entries(f).filter(([k, v
 
 export function Analytics() {
     const { can } = useMe();
-    const q = useGet<{ scores: { good: number; fair: number; weak: number }; channels: Metric[]; revenue: Money[]; has_orders: boolean; reports: Report[] }>('/analytics');
+    const [params] = useSearchParams();
+    const q = useGet<{ scores: { good: number; fair: number; weak: number }; channels: Metric[]; sales: SalesData; listings: Change[]; has_orders: boolean; reports: Report[] }>(`/analytics${search({ days: params.get('days') })}`);
     const { send, busy } = useSend();
     const goal = useGoal();
     const [open, setOpen] = useState<number | null>(null);
@@ -298,19 +300,17 @@ export function Analytics() {
                                     </>
                                 ) : <Mut>Your first report comes next Monday. You can also create one now. It uses 1 AI credit.</Mut>}
                             </Card>
+                            {d.has_orders || d.sales.currencies.length ? <SalesCards sales={d.sales} changes={d.listings} /> : <Card title="Sales"><Mut>Connect Shopify, WooCommerce or Etsy to see your sales here.</Mut><Button to="/connect">Connect a store</Button></Card>}
                             <Split side={
                                 <>
-                                    <Card title="Orders, last 30 days">
-                                        {d.revenue.length ? <Rows>{d.revenue.map((r) => <Line key={r.currency} title={money(r.total, r.currency)} text={many(r.orders, 'order')} />)}</Rows> : d.has_orders ? <Mut>No orders in the last 30 days.</Mut> : <><Mut>Connect Shopify, WooCommerce or Etsy to see orders here.</Mut><Button to="/connect">Connect a store</Button></>}
+                                    <Card title="Listing scores">
+                                        <Bar label="Good, 80 or more" value={d.scores.good} max={total} text={many(d.scores.good, 'product')} color="bg-ok" />
+                                        <Bar label="Fair, 50 to 79" value={d.scores.fair} max={total} text={many(d.scores.fair, 'product')} color="bg-[#C77F00]" />
+                                        <Bar label="Weak, below 50" value={d.scores.weak} max={total} text={many(d.scores.weak, 'product')} color="bg-bad" />
                                     </Card>
                                     {d.reports.length > 1 && <Card title="Past reports"><Rows>{d.reports.map((r) => <Line key={r.id} title={day(r.period_end.slice(0, 10))}><Button onClick={() => { setOpen(r.id); scrollTo({ top: 0, behavior: 'smooth' }); }} label={`Open report of ${day(r.period_end.slice(0, 10))}`}>Open</Button></Line>)}</Rows></Card>}
                                 </>
                             }>
-                                <Card title="Listing scores">
-                                    <Bar label="Good, 80 or more" value={d.scores.good} max={total} text={many(d.scores.good, 'product')} color="bg-ok" />
-                                    <Bar label="Fair, 50 to 79" value={d.scores.fair} max={total} text={many(d.scores.fair, 'product')} color="bg-[#C77F00]" />
-                                    <Bar label="Weak, below 50" value={d.scores.weak} max={total} text={many(d.scores.weak, 'product')} color="bg-bad" />
-                                </Card>
                                 <Card title="Channel results, last 30 days">
                                     <Table head={['Campaign', 'Source', 'What it reports']} rows={d.channels.map((m) => [m.campaign_name, FIGURES[m.source] ?? m.source, figures(m.figures)])} empty={<>No connected account reports results yet. <Link className="link" to="/connect">Connect one</Link></>} />
                                 </Card>

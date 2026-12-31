@@ -1,0 +1,88 @@
+<?php
+
+namespace App\Reports;
+
+use App\Models\Approval;
+use App\Models\Order;
+use App\Models\OrderItem;
+use App\Models\Product;
+use Carbon\CarbonImmutable;
+
+/** What the shops really sold. Sums stay split by currency, and nothing is estimated. */
+class Sales
+{
+    /** Days before and after a new listing that are compared. */
+    private const COMPARE = 28;
+
+    /** Sums per day, or per week for the long period, with the same length of time before it. */
+    public static function period(int $days, string $tz): array
+    {
+        $step = $days > 31 ? 7 : 1;
+        $count = intdiv($days, $step);
+        $end = CarbonImmutable::now($tz)->startOfDay()->addDay();
+        $starts = array_map(fn ($i) => $end->subDays(($count - $i) * $step), range(0, $count));
+        $utc = array_map(fn ($d) => $d->utc(), $starts);
+        $length = $count * $step;
+        $before = [$utc[0]->subDays($length), CarbonImmutable::now('UTC')->subDays($length)];
+
+        $columns = ['currency', 'SUM(CASE WHEN placed_at >= ? THEN 1 ELSE 0 END) as orders', 'SUM(CASE WHEN placed_at < ? THEN 1 ELSE 0 END) as earlier_orders', 'SUM(CASE WHEN placed_at < ? THEN total ELSE 0 END) as earlier'];
+        $bindings = [$utc[0], $before[1], $before[1]];
+        for ($i = 0; $i < $count; $i++) {
+            $columns[] = "SUM(CASE WHEN placed_at >= ? AND placed_at < ? THEN total ELSE 0 END) as p{$i}";
+            array_push($bindings, $utc[$i], $utc[$i + 1]);
+        }
+        $rows = Order::whereNotIn('status', Order::LOST)->where('placed_at', '>=', $before[0])->where('placed_at', '<', $utc[$count])
+            ->groupBy('currency')->selectRaw(implode(', ', $columns), $bindings)->toBase()->get();
+
+        $first = Order::min('placed_at');
+
+        return [
+            // Without orders from the whole time before, a comparison would mislead.
+            'comparable' => $first !== null && CarbonImmutable::parse($first, 'UTC')->lte($before[0]), 'days' => $length, 'step' => $step, 'dates' => array_map(fn ($d) => $d->toDateString(), array_slice($starts, 0, $count)),
+            'currencies' => $rows->map(function ($r) use ($count) {
+                $points = array_map(fn ($i) => round((float) $r->{"p{$i}"}, 2), range(0, $count - 1));
+
+                return ['currency' => $r->currency, 'orders' => (int) $r->orders, 'total' => round(array_sum($points), 2), 'earlier' => round((float) $r->earlier, 2), 'earlier_orders' => (int) $r->earlier_orders, 'points' => $points];
+            })->sortByDesc('orders')->values()->all(),
+            'best' => self::best($utc[0]),
+        ];
+    }
+
+    /** The products sold most often. */
+    private static function best(CarbonImmutable $from): array
+    {
+        $rows = OrderItem::sold()->where('placed_at', '>=', $from)->whereNotNull('product_ref')->groupBy('orders.store_id', 'product_ref', 'currency')
+            ->selectRaw('orders.store_id, product_ref, currency, MAX(order_items.title) as title, SUM(quantity) as units, SUM(order_items.total) as total')
+            ->orderByDesc('units')->orderBy('product_ref')->limit(10)->toBase()->get();
+        $products = Product::whereIn('external_id', $rows->pluck('product_ref')->unique())->get(['id', 'store_id', 'external_id', 'title', 'score'])->keyBy(fn ($p) => "{$p->store_id}:{$p->external_id}");
+
+        return $rows->map(function ($r) use ($products) {
+            $p = $products["{$r->store_id}:{$r->product_ref}"] ?? null;
+
+            return ['id' => $p?->id, 'title' => $p->title ?? $r->title, 'score' => $p?->score, 'units' => (int) $r->units, 'total' => (float) $r->total, 'currency' => $r->currency];
+        })->all();
+    }
+
+    /** Pieces sold before and after each newest listing change, over equally long times. */
+    public static function listings(): array
+    {
+        $changes = Approval::where('action_type', 'publish_product')->where('status', 'executed')->whereNull('undone_at')->whereBetween('executed_at', [now()->subDays(180), now()->subDays(7)])
+            ->latest('executed_at')->limit(60)->get(['id', 'payload', 'executed_at'])->unique(fn ($a) => $a->payload['product_id'])->take(10);
+        $products = Product::whereIn('id', $changes->map(fn ($a) => $a->payload['product_id']))->get(['id', 'store_id', 'external_id', 'title'])->keyBy('id');
+        $first = Order::whereIn('store_id', $products->pluck('store_id')->unique())->groupBy('store_id')->selectRaw('store_id, MIN(placed_at) as first')->toBase()->pluck('first', 'store_id');
+        $rows = [];
+        foreach ($changes as $change) {
+            $product = $products[$change->payload['product_id']] ?? null;
+            if (! $product || ! isset($first[$product->store_id])) {
+                continue; // The shop reports no orders, so there is nothing to compare.
+            }
+            $at = CarbonImmutable::instance($change->executed_at);
+            $days = min(self::COMPARE, (int) $at->diffInDays(now()));
+            $sum = OrderItem::sold()->where('orders.store_id', $product->store_id)->where('product_ref', $product->external_id)->where('placed_at', '>=', $at->subDays($days))->where('placed_at', '<', $at->addDays($days))
+                ->selectRaw('COALESCE(SUM(CASE WHEN placed_at < ? THEN quantity ELSE 0 END), 0) as earlier, COALESCE(SUM(CASE WHEN placed_at >= ? THEN quantity ELSE 0 END), 0) as later', [$at, $at])->toBase()->first();
+            $rows[] = ['id' => $product->id, 'title' => $product->title, 'changed_at' => $change->executed_at, 'days' => $days, 'before' => $at->subDays($days)->gte($first[$product->store_id]) ? (int) $sum->earlier : null, 'after' => (int) $sum->later];
+        }
+
+        return $rows;
+    }
+}

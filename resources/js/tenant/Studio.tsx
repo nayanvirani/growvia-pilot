@@ -56,6 +56,19 @@ export function Calendar() {
     const [y, m] = month.split('-').map(Number);
     const move = (by: number) => { const d = new Date(y, m - 1 + by, 1); setParams({ month: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` }, { replace: true }); };
     const q = useGet<Small[]>(`/content/calendar?month=${month}`);
+    const { send, busy } = useSend();
+    const [over, setOver] = useState<number | null>(null);
+    const movable = (i: Small) => !busy && i.status !== 'published' && (can('approvals.review') || (can('content.write') && !['approved', 'scheduled'].includes(i.status)));
+    /** Same time of day, another day. */
+    const drop = (id: number, d: number) => {
+        setOver(null);
+        const item = (q.data ?? []).find((i) => i.id === id);
+        if (!item) return;
+        const at = new Date(item.scheduled_at!);
+        if (at.getDate() === d) return;
+        at.setDate(d);
+        send({ path: `/content/${id}/move`, body: { scheduled_at: at.toISOString() }, say: `Moved to ${when(at.toISOString())}` });
+    };
     const lead = (new Date(y, m - 1, 1).getDay() + 6) % 7;
     const days = new Date(y, m, 0).getDate();
     const on = (d: number) => (q.data ?? []).filter((i) => { const x = new Date(i.scheduled_at!); return x.getMonth() === m - 1 && x.getDate() === d; });
@@ -70,9 +83,10 @@ export function Calendar() {
                             const d = k - lead + 1;
                             const inside = d >= 1 && d <= days;
                             return (
-                                <div key={k} className={`border-line flex min-h-24 min-w-0 flex-col gap-1.5 border-r border-b p-2 text-sm ${inside ? '' : 'bg-ground'}`}>
+                                <div key={k} className={`border-line flex min-h-24 min-w-0 flex-col gap-1.5 border-r border-b p-2 text-sm ${!inside ? 'bg-ground' : over === d ? 'bg-sky' : ''}`}
+                                    onDragOver={(e) => { if (inside) { e.preventDefault(); if (over !== d) setOver(d); } }} onDrop={(e) => { e.preventDefault(); if (inside) drop(Number(e.dataTransfer.getData('text/plain')), d); }}>
                                     {inside && <span className={d === now.getDate() && m === now.getMonth() + 1 && y === now.getFullYear() ? 'text-blue font-bold' : ''}>{d}</span>}
-                                    {inside && on(d).map((i) => <Link key={i.id} to={`/studio/${i.id}`} className={`rounded-md px-2 py-1 text-[13px] leading-tight font-semibold break-words ${BG[STATUS[i.status]?.[1] ?? 'off']}`}>{i.title}</Link>)}
+                                    {inside && on(d).map((i) => <Link key={i.id} to={`/studio/${i.id}`} draggable={movable(i)} onDragStart={(e) => e.dataTransfer.setData('text/plain', String(i.id))} onDragEnd={() => setOver(null)} className={`rounded-md px-2 py-1 text-[13px] leading-tight font-semibold break-words ${BG[STATUS[i.status]?.[1] ?? 'off']}`}>{i.title}</Link>)}
                                 </div>
                             );
                         })}
@@ -81,6 +95,7 @@ export function Calendar() {
                 <div className="md:hidden"><Rows>{(q.data ?? []).map((i) => <Line key={i.id} title={<Link className="link" to={`/studio/${i.id}`}>{i.title}</Link>} text={when(i.scheduled_at)}><Status of={i.status} /></Line>)}</Rows></div>
                 {q.data && !q.data.length && <Mut>Nothing is planned in this month.</Mut>}
                 <Row><Pill tone="wait">Needs approval</Pill><Pill tone="ok">Scheduled or published</Pill><Pill>Draft</Pill></Row>
+                {can('content.write') && !!q.data?.length && <Mut small><span className="max-md:hidden">Drag a text to another day to move it. </span>To change the time as well, open the text. Moving needs no new approval.</Mut>}
             </Card>
         </Page>
     );
@@ -175,7 +190,10 @@ function EditorForm({ i }: { i: Item }) {
     const [answers, setAnswers] = useState<Record<number, 'yes' | 'no'>>({});
     const [wish, setWish] = useState('');
     const v = f.values;
-    const changed = v.title !== i.title || v.body !== (i.body ?? '') || v.place !== start || v.link !== (m.link ?? '') || v.image_url !== (m.image_url ?? '') || v.scheduled_at !== forInput(i.scheduled_at) || v.meta_title !== (m.meta_title ?? '') || v.meta_description !== (m.meta_description ?? '') || v.hashtags !== (m.hashtags ?? []).join(' ') || Object.keys(answers).length > 0 || JSON.stringify(faqs) !== JSON.stringify(startFaqs) || faqsOn === !!m.faqs_off;
+    const moved = v.scheduled_at !== forInput(i.scheduled_at);
+    const edited = v.title !== i.title || v.body !== (i.body ?? '') || v.place !== start || v.link !== (m.link ?? '') || v.image_url !== (m.image_url ?? '') || v.meta_title !== (m.meta_title ?? '') || v.meta_description !== (m.meta_description ?? '') || v.hashtags !== (m.hashtags ?? []).join(' ') || Object.keys(answers).length > 0 || JSON.stringify(faqs) !== JSON.stringify(startFaqs) || faqsOn === !!m.faqs_off;
+    const changed = edited || moved;
+    const canMove = moved && !edited && !!v.scheduled_at && (i.status === 'review' || (['approved', 'scheduled'].includes(i.status) && can('approvals.review')));
     const body = () => {
         const [account, target] = v.place.split('|');
         return {
@@ -193,7 +211,7 @@ function EditorForm({ i }: { i: Item }) {
             {open?.status === 'waiting' && <Note tone="wait">Approved. It goes out after you connect {open.needs === 'store' ? 'your store' : PROVIDERS[open.needs ?? '']}. <Link className="font-bold underline" to={open.needs === 'store' ? '/connect' : `/connect/${open.needs}`}>Connect now</Link></Note>}
             {open?.status === 'failed' && <Note tone="bad">{open.error}</Note>}
             {i.status === 'published' && <Note tone="ok">Published {when(i.published_at)}. {i.external_url && <Out to={i.external_url}>See it online</Out>}</Note>}
-            {!locked && ['review', 'approved', 'scheduled'].includes(i.status) && <Note>If you save a change, this needs approval again.</Note>}
+            {!locked && ['review', 'approved', 'scheduled'].includes(i.status) && <Note>If you save a change, this needs approval again.{!listing && !outreach && ' A new date alone does not: press Move.'}</Note>}
             <Split side={
                 <>
                     {!outreach && !listing && (
@@ -204,6 +222,7 @@ function EditorForm({ i }: { i: Item }) {
                                 ) : <Mut>This text is for you to use. It is not published by the app.</Mut>}
                                 {i.provider && <><Field label="Link" type="url" {...f.at('link')} placeholder="https://" /><Field label="Address of the photo" type="url" {...f.at('image_url')} placeholder="https://" hint={i.type === 'pin' ? 'Every Pin needs a photo.' : undefined} /></>}
                                 <Field label="Date and time" type="datetime-local" {...f.at('scheduled_at')} hint={i.provider ? 'Leave empty to publish on approval' : 'Shows it in your calendar'} />
+                                {canMove && !locked && <Button kind="main" busy={now === `${path}/move`} onClick={() => send({ path: `${path}/move`, body: { scheduled_at: fromInput(v.scheduled_at) }, say: 'Moved. No new approval needed.' })}>Move to this time</Button>}
                             </fieldset>
                             {/^https?:/.test(v.image_url) && <img src={v.image_url} alt="The photo for this text" referrerPolicy="no-referrer" className="bg-ground max-h-60 w-full rounded-lg object-contain" />}
                             {i.ai_picture && v.image_url === m.image_url && <span><Pill tone="info">Made by AI</Pill></span>}

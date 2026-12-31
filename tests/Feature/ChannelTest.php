@@ -9,6 +9,7 @@ use App\Models\ContentItem;
 use App\Models\Integration;
 use App\Models\Lead;
 use App\Models\Order;
+use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\Store;
 use App\Models\Suppression;
@@ -66,7 +67,7 @@ class ChannelTest extends TestCase
             'api.etsy.com/v3/public/oauth/token' => Http::response(['access_token' => '9.tok', 'refresh_token' => '9.ref', 'expires_in' => 3600]),
             '*/users/me' => Http::response(['user_id' => 9, 'shop_id' => 77]),
             '*/shops/77/listings?*' => Http::response(['count' => 1, 'results' => [['listing_id' => 5, 'title' => 'Mug &amp; cup', 'description' => 'D', 'price' => $money, 'quantity' => 3, 'url' => 'https://etsy.com/l/5', 'images' => [['url_fullxfull' => 'https://i.etsy/1.jpg']], 'tags' => ['mug']]]]),
-            '*/shops/77/receipts*' => Http::response(['count' => 1, 'results' => [['receipt_id' => 8, 'grandtotal' => $money, 'status' => 'Paid', 'created_timestamp' => now()->getTimestamp(), 'name' => 'Buyer Name']]]),
+            '*/shops/77/receipts*' => Http::response(['count' => 1, 'results' => [['receipt_id' => 8, 'grandtotal' => $money, 'status' => 'Paid', 'created_timestamp' => now()->getTimestamp(), 'name' => 'Buyer Name', 'transactions' => [['listing_id' => 5, 'title' => 'Mug &amp; cup', 'quantity' => 2, 'price' => ['amount' => 1275, 'divisor' => 100, 'currency_code' => 'EUR']]]]]]),
             '*/shops/77/listings/5' => Http::response([]),
             '*/application/listings/5' => Http::response(['title' => 'Mug &amp; cup', 'description' => 'D']),
             '*/shops/77' => Http::response(['shop_id' => 77, 'shop_name' => 'Clay', 'currency_code' => 'EUR']),
@@ -79,6 +80,7 @@ class ChannelTest extends TestCase
             $product = Product::firstOrFail();
             $this->assertSame(['Mug & cup', '25.50', 3], [$product->title, (string) $product->price, $product->stock]);
             $this->assertSame('25.50', (string) Order::firstOrFail()->total);
+            $this->assertSame(['5', 'Mug & cup', 2, '25.50'], array_values(OrderItem::sole()->only(['product_ref', 'title', 'quantity', 'total'])));
             $this->assertStringNotContainsString('9.tok', Integration::first()->getRawOriginal('credentials'));
         });
 

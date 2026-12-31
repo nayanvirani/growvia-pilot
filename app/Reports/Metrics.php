@@ -30,7 +30,7 @@ class Metrics
     /** Revenue stays split by currency: sums across currencies would mean nothing. */
     public static function revenue(int $days): array
     {
-        return Order::where('placed_at', '>=', now()->subDays($days))->whereNotIn('status', ['cancelled', 'failed', 'refunded', 'voided', 'trash'])
+        return Order::where('placed_at', '>=', now()->subDays($days))->whereNotIn('status', Order::LOST)
             ->groupBy('currency')->selectRaw('currency, SUM(total) as total, COUNT(*) as orders')->toBase()->get()
             ->map(fn ($r) => ['currency' => $r->currency, 'total' => (float) $r->total, 'orders' => (int) $r->orders])->all();
     }

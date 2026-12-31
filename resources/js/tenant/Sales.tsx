@@ -1,0 +1,68 @@
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { day, many, money, number, when } from '../lib/format';
+import { Card, Mut, Table, Tabs } from '../lib/ui';
+import { Score } from './shared';
+
+type Line = { currency: string; orders: number; total: number; earlier: number; earlier_orders: number; points: number[] };
+export type SalesData = { comparable: boolean; days: number; step: number; dates: string[]; currencies: Line[]; best: { id: number | null; title: string; score: number | null; units: number; total: number; currency: string }[] };
+export type Change = { id: number; title: string; changed_at: string; days: number; before: number | null; after: number };
+
+const PERIODS: [number, string][] = [[7, '7 days'], [30, '30 days'], [91, '13 weeks']];
+
+function compare(now: number, before: number) {
+    if (!before) return 'Nothing was sold in the same time before';
+    const part = Math.round((100 * (now - before)) / before);
+    return part ? `${number(Math.abs(part))}% ${part > 0 ? 'more' : 'less'} than in the same time before` : 'The same as in the time before';
+}
+
+/** One bar for each day or week. The line above names the bar under the pointer or in focus. */
+function Columns({ dates, points, step, currency }: { dates: string[]; points: number[]; step: number; currency: string }) {
+    const [at, setAt] = useState<number | null>(null);
+    const top = Math.max(...points);
+    const name = (i: number) => (step > 1 ? `Week from ${day(dates[i])}` : day(dates[i]));
+    const move = (by: number) => setAt(Math.min(points.length - 1, Math.max(0, (at ?? (by > 0 ? -1 : points.length)) + by)));
+    return (
+        <div className="flex flex-col gap-1.5">
+            <p className="min-h-6 text-sm" aria-live="polite">{at === null ? <span className="text-mut">Highest: {money(top, currency)}</span> : <><b>{money(points[at], currency)}</b> {name(at)}</>}</p>
+            <div role="group" tabIndex={0} aria-label="Sales chart. Use the arrow keys to read each bar." className="border-edge flex h-40 border-b"
+                onKeyDown={(e) => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); move(e.key === 'ArrowRight' ? 1 : -1); } }} onMouseLeave={() => setAt(null)} onBlur={() => setAt(null)}>
+                {points.map((p, i) => (
+                    <div key={dates[i]} className="flex h-full min-w-0 flex-1 items-end justify-center px-px" onMouseEnter={() => setAt(i)} onClick={() => setAt(i)}>
+                        <div className={`w-full max-w-6 rounded-t ${at === i ? 'bg-navy' : 'bg-blue'}`} style={{ height: top && p ? `max(2px, ${(100 * p) / top}%)` : 0 }} />
+                    </div>
+                ))}
+            </div>
+            <div className="text-mut flex justify-between text-sm"><span>{day(dates[0])}</span><span>{step > 1 ? `Week from ${day(dates.at(-1)!)}` : 'Today'}</span></div>
+            <details><summary className="link min-h-7 w-fit">Show as a table</summary><Table head={[step > 1 ? 'Week from' : 'Day', 'Sales']} rows={dates.map((d, i) => [day(d), money(points[i], currency)])} /></details>
+        </div>
+    );
+}
+
+export function SalesCards({ sales, changes }: { sales: SalesData; changes: Change[] }) {
+    return (
+        <>
+            <Card title="Sales">
+                <Tabs items={PERIODS.map(([d, label]) => [label, `/analytics?days=${d}`, sales.days === d])} />
+                {sales.currencies.filter((c) => c.orders || c.earlier_orders).map((c) => (
+                    <div key={c.currency} className="flex flex-col gap-3">
+                        <div><span className="text-[32px] leading-tight font-bold">{money(c.total, c.currency)}</span><p>{many(c.orders, 'order')}. {sales.comparable ? compare(c.total, c.earlier) : 'Your orders do not go back far enough to compare yet'}.</p></div>
+                        {c.orders > 0 && <Columns key={sales.days} dates={sales.dates} points={c.points} step={sales.step} currency={c.currency} />}
+                    </div>
+                ))}
+                {!sales.currencies.some((c) => c.orders || c.earlier_orders) && <Mut>No orders in this time.</Mut>}
+            </Card>
+            {sales.best.length > 0 && (
+                <Card title="Sold most often">
+                    <Table head={['Product', 'Pieces', 'Sales', 'Listing score']} rows={sales.best.map((p) => [p.id ? <Link className="link" to={`/products/${p.id}`}>{p.title}</Link> : p.title, number(p.units), money(p.total, p.currency), p.score === null ? '' : <Score n={p.score} />])} />
+                </Card>
+            )}
+            {changes.length > 0 && (
+                <Card title="Did the new listings help?">
+                    <Table head={['Product', 'New text since', 'Time compared', 'Pieces before', 'Pieces after']} rows={changes.map((c) => [<Link className="link" to={`/products/${c.id}`}>{c.title}</Link>, when(c.changed_at), many(c.days, 'day'), c.before === null ? 'Not known' : number(c.before), number(c.after)])} />
+                    <Mut small>Counts pieces sold in the same number of days before and after. Seasons, prices and ads change sales too, so read small differences with care.</Mut>
+                </Card>
+            )}
+        </>
+    );
+}

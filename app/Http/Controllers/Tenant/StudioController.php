@@ -139,6 +139,14 @@ class StudioController extends Controller
         return $this->show($item);
     }
 
+    /** Another date or time, without a new approval. */
+    public function move(Request $request, ContentItem $item)
+    {
+        $this->approvals->move($item, CarbonImmutable::parse($request->validate(['scheduled_at' => 'required|date'])['scheduled_at']));
+
+        return $this->show($item->refresh());
+    }
+
     public function send(Request $request, ContentItem $item)
     {
         if (in_array($item->status, ['published', 'scheduled'], true)) {

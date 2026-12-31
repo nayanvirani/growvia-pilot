@@ -13,6 +13,8 @@ use Illuminate\Support\Facades\Http;
 
 class ShopifyConnector implements Connector
 {
+    private int $pageSize = 50;
+
     private const DOMAIN = '/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/';
 
     public function capabilities(): array
@@ -59,9 +61,9 @@ class ShopifyConnector implements Connector
 
     public function fetchProducts(Integration $integration, ?string $cursor, ?CarbonInterface $since): Page
     {
-        $data = $this->graphql($integration, <<<'GQL'
-            query($after: String, $query: String) {
-              products(first: 50, after: $after, query: $query) {
+        $data = $this->pageOf($integration, 'products', <<<'GQL'
+            query($first: Int!, $after: String, $query: String) {
+              products(first: $first, after: $after, query: $query) {
                 pageInfo { hasNextPage endCursor }
                 nodes {
                   id title descriptionHtml status totalInventory tracksInventory onlineStoreUrl vendor productType
@@ -71,21 +73,22 @@ class ShopifyConnector implements Connector
                 }
               }
             }
-            GQL, ['after' => $cursor, 'query' => $this->since($since)])['products'];
+            GQL, $cursor, $since);
 
         return new Page(array_map($this->product(...), $data['nodes']), $data['pageInfo']['hasNextPage'] ? $data['pageInfo']['endCursor'] : null);
     }
 
     public function fetchOrders(Integration $integration, ?string $cursor, ?CarbonInterface $since): Page
     {
-        $data = $this->graphql($integration, <<<'GQL'
-            query($after: String, $query: String) {
-              orders(first: 50, after: $after, query: $query) {
+        $data = $this->pageOf($integration, 'orders', <<<'GQL'
+            query($first: Int!, $after: String, $query: String) {
+              orders(first: $first, after: $after, query: $query) {
                 pageInfo { hasNextPage endCursor }
-                nodes { id createdAt displayFinancialStatus currentTotalPriceSet { shopMoney { amount currencyCode } } }
+                nodes { id createdAt displayFinancialStatus currentTotalPriceSet { shopMoney { amount currencyCode } }
+                  lineItems(first: 50) { nodes { title quantity currentQuantity product { id } discountedTotalSet { shopMoney { amount } } } } }
               }
             }
-            GQL, ['after' => $cursor, 'query' => $this->since($since)])['orders'];
+            GQL, $cursor, $since);
 
         return new Page(array_map(fn ($o) => [
             'external_id' => $o['id'],
@@ -93,6 +96,8 @@ class ShopifyConnector implements Connector
             'currency' => $o['currentTotalPriceSet']['shopMoney']['currencyCode'],
             'status' => strtolower($o['displayFinancialStatus'] ?? 'unknown'),
             'placed_at' => $o['createdAt'],
+            // The sum still includes returned pieces, so only the part that was kept counts.
+            'lines' => array_map(fn ($l) => ['product_ref' => $l['product']['id'] ?? null, 'title' => $l['title'], 'quantity' => $l['currentQuantity'], 'total' => round($l['discountedTotalSet']['shopMoney']['amount'] * $l['currentQuantity'] / max(1, $l['quantity']), 2)], $o['lineItems']['nodes'] ?? []),
         ], $data['nodes']), $data['pageInfo']['hasNextPage'] ? $data['pageInfo']['endCursor'] : null);
     }
 
@@ -199,6 +204,21 @@ class ShopifyConnector implements Connector
         return $since ? "updated_at:>='".$since->copy()->utc()->toIso8601ZuluString()."'" : null;
     }
 
+    /** Shopify refuses queries above a cost it works out itself. Then smaller pages are read, also for the rest of this sync. */
+    private function pageOf(Integration $integration, string $what, string $query, ?string $cursor, ?CarbonInterface $since): array
+    {
+        while (true) {
+            try {
+                return $this->graphql($integration, $query, ['first' => $this->pageSize, 'after' => $cursor, 'query' => $this->since($since)])[$what];
+            } catch (ConnectorException $e) {
+                if ($e->type !== 'too_big' || $this->pageSize <= 3) {
+                    throw $e;
+                }
+                $this->pageSize = intdiv($this->pageSize, 2);
+            }
+        }
+    }
+
     private function graphql(Integration $integration, string $query, array $variables = []): array
     {
         $url = "https://{$integration->store->domain}/admin/api/".config('growvia.shopify.version').'/graphql.json';
@@ -215,7 +235,7 @@ class ShopifyConnector implements Connector
         if ($errors = $response->json('errors')) {
             $code = $errors[0]['extensions']['code'] ?? '';
             throw new ConnectorException('Shopify: '.($errors[0]['message'] ?? 'unknown error'), match ($code) {
-                'THROTTLED' => 'rate_limit', 'ACCESS_DENIED' => 'permission', 'INTERNAL_SERVER_ERROR' => 'retryable', default => 'validation',
+                'THROTTLED' => 'rate_limit', 'MAX_COST_EXCEEDED' => 'too_big', 'ACCESS_DENIED' => 'permission', 'INTERNAL_SERVER_ERROR' => 'retryable', default => 'validation',
             });
         }
 

@@ -162,6 +162,7 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['run', 'appr
             Route::post('/content/{item}/rewrite', 'rewrite')->middleware('throttle:ai');
             Route::post('/content/{item}/picture', 'picture')->middleware('throttle:ai');
             Route::post('/content/{item}/send', 'send');
+            Route::post('/content/{item}/move', 'move');
             Route::post('/content/{item}/posted', 'posted');
             Route::delete('/content/{item}', 'destroy');
             Route::put('/brand', 'saveBrand');

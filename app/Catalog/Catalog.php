@@ -5,6 +5,7 @@ namespace App\Catalog;
 use App\Models\Approval;
 use App\Models\ContentItem;
 use App\Models\Order;
+use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\Store;
 use App\Workflows\WorkflowEngine;
@@ -61,19 +62,32 @@ class Catalog
     public function saveOrders(Store $store, array $items, bool $quiet = false): void
     {
         $known = Order::where('store_id', $store->id)->whereIn('external_id', array_column($items, 'external_id'))->get()->keyBy('external_id');
+        $withLines = OrderItem::whereIn('order_id', $known->pluck('id'))->distinct()->pluck('order_id')->flip();
         $events = [];
-        DB::transaction(function () use ($store, $items, $known, $quiet, &$events) {
+        DB::transaction(function () use ($store, $items, $known, $withLines, $quiet, &$events) {
             foreach ($items as $data) {
+                $lines = $data['lines'] ?? [];
+                unset($data['lines']);
                 $o = $known[$data['external_id']] ?? new Order(['store_id' => $store->id]);
                 $isNew = ! $o->exists;
                 $o->fill($data)->save();
                 $known[$data['external_id']] = $o;
+                if ($lines && ($isNew || $o->wasChanged() || ! isset($withLines[$o->id]))) {
+                    $this->saveLines($o, $lines);
+                }
                 if ($isNew && ! $quiet) {
                     $events[] = ['order.created', ['order_id' => $o->id, 'total' => $o->total, 'currency' => $o->currency, 'status' => $o->status], "order:{$o->id}"];
                 }
             }
         });
         $this->workflows->fireAll($events);
+    }
+
+    /** @param list<array{product_ref: ?string, title: string, quantity: int, total: mixed}> $lines */
+    private function saveLines(Order $order, array $lines): void
+    {
+        OrderItem::where('order_id', $order->id)->delete();
+        OrderItem::insert(array_map(fn ($l) => ['tenant_id' => $order->tenant_id, 'order_id' => $order->id, 'title' => mb_substr($l['title'], 0, 250), 'quantity' => max(0, (int) $l['quantity']), 'total' => $l['total'] ?? 0] + $l, $lines));
     }
 
     /**

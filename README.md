@@ -86,7 +86,7 @@ Each page under `/admin/providers` explains the setup step by step and shows the
 
 | Provider | Used for |
 | --- | --- |
-| Shopify, WooCommerce, Etsy | Products and orders, and approved listing changes |
+| Shopify, WooCommerce, Etsy | Products, orders with what was sold (no buyer data), and approved listing changes |
 | Alibaba.com | Products only |
 | Meta | Publishing to Facebook Pages, ad results |
 | Google | Analytics and Ads results |

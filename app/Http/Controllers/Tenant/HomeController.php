@@ -18,6 +18,7 @@ use App\Models\Store;
 use App\Models\Task;
 use App\Models\WorkflowRun;
 use App\Reports\Metrics;
+use App\Reports\Sales;
 use App\Support\Csv;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\Request;
@@ -84,12 +85,15 @@ class HomeController extends Controller
         return $new ? Task::create($data)->refresh() : tap($task)->update($data);
     }
 
-    public function analytics()
+    public function analytics(Request $request, TenantContext $context)
     {
+        $days = (int) ($request->validate(['days' => 'nullable|in:7,30,91'])['days'] ?? 30);
+
         return [
             'scores' => Metrics::counts(Product::class, ['good' => 'score >= 80', 'fair' => 'score >= 50 AND score < 80', 'weak' => 'score < 50']),
             'channels' => Channels::results(),
-            'revenue' => Metrics::revenue(30),
+            'sales' => Sales::period($days, $context->tenant()->timezone),
+            'listings' => Sales::listings(),
             'has_orders' => Store::whereIn('platform', ['shopify', 'woocommerce', 'etsy'])->where('status', 'connected')->exists(),
             'reports' => Report::latest('id')->limit(12)->get(),
         ];

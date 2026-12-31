@@ -148,6 +148,32 @@ class Approvals
         });
     }
 
+    /** Moves a planned text to another time. Text and place stay as approved, so nobody has to approve it again. */
+    public function move(ContentItem $item, CarbonImmutable $at): void
+    {
+        if ($at->isPast()) {
+            throw new UserError('Choose a time in the future.');
+        }
+        if (in_array($item->status, ['published', 'rejected'], true) || in_array($item->type, ['listing', 'outreach'], true)) {
+            throw new UserError('This text cannot be moved.');
+        }
+        if (in_array($item->status, ['approved', 'scheduled'], true) && ! $this->context->can('approvals.review')) {
+            throw new UserError('This is already approved. Ask an owner or admin to move it.');
+        }
+        DB::transaction(function () use ($item, $at) {
+            $open = Approval::where('content_item_id', $item->id)->whereIn('status', ['pending', 'waiting', 'approved', 'executing', 'failed'])->lockForUpdate()->get();
+            if ($open->contains('status', 'executing')) {
+                throw new UserError('This is going out right now, so it cannot be moved.');
+            }
+            foreach ($open as $approval) {
+                $approval->update(['payload' => ['publish_at' => $at->utc()->toIso8601String()] + $approval->payload]);
+            }
+            // An approved text without a date only needed one to be on the plan. One that waits for an account goes on waiting.
+            $item->update(['scheduled_at' => $at, 'due_notified_at' => null] + ($item->status === 'approved' && $open->isEmpty() ? ['status' => 'scheduled'] : []));
+            Audit::log('content.moved', $item->title);
+        });
+    }
+
     /** Stops everything still open for a draft that is being edited, deleted or posted by hand. */
     public function withdraw(ContentItem $item): void
     {
@@ -210,6 +236,14 @@ class Approvals
         }
         // Claim first, so a duplicate job can never repeat an outside action.
         if (! Approval::whereKey($approval->id)->where('status', 'approved')->update(['status' => 'executing'])) {
+            return;
+        }
+        // The date may have been moved between reading and claiming.
+        $approval->refresh();
+        $at = $at && ! empty($approval->payload['publish_at']) ? CarbonImmutable::parse($approval->payload['publish_at']) : null;
+        if ($at?->isFuture()) {
+            $approval->update(['status' => 'approved']);
+
             return;
         }
         try {
