@@ -11,7 +11,7 @@ use App\Support\Audit;
 /** Adds people who agreed to one Mailchimp audience. People already in it, also those who unsubscribed there, are not changed. */
 class SendContacts extends TenantJob
 {
-    public function __construct(int $accountId, int $tenantId, public string $audience, public string $name)
+    public function __construct(int $accountId, int $tenantId, public string $audience, public string $name, public array $group = [])
     {
         parent::__construct($accountId, $tenantId);
     }
@@ -24,7 +24,7 @@ class SendContacts extends TenantJob
         }
         [$added, $refused] = [0, 0];
         try {
-            Contact::where('status', 'subscribed')->where(fn ($q) => $q->whereNull('sent_to')->orWhere('sent_to', '!=', $this->audience))->chunkById(500, function ($people) use ($account, &$added, &$refused) {
+            Contact::toSend($this->audience, $this->group)->chunkById(500, function ($people) use ($account, &$added, &$refused) {
                 $result = app(MailchimpChannel::class)->addMembers($account, $this->audience, $people->all());
                 $added += $result['added'];
                 $refused += $result['refused'];

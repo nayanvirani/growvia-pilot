@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Tenant;
 use App\Ai\Prompts;
 use App\Ai\Writer;
 use App\Approvals\Approvals;
+use App\Campaigns\Campaigns;
 use App\Channels\Channels;
 use App\Http\Controllers\Controller;
 use App\Models\Approval;
@@ -17,11 +18,11 @@ use App\Models\ResearchProject;
 use App\Pictures\Pictures;
 use App\Support\UserError;
 use App\Tenancy\TenantContext;
-use App\Workflows\WorkflowEngine;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 /** Marketing Studio and Campaigns. */
 class StudioController extends Controller
@@ -206,34 +207,52 @@ class StudioController extends Controller
 
     public function campaigns()
     {
-        return Campaign::withCount(['contentItems', 'contentItems as published_count' => fn ($q) => $q->where('status', 'published')])->latest('id')->get(['id', 'name', 'channel', 'objective', 'status']);
+        $results = Channels::results();
+
+        return Campaign::withCount(['contentItems', 'contentItems as published_count' => fn ($q) => $q->where('status', 'published')])->latest('id')->get()
+            ->map(fn ($c) => $c->only(['id', 'name', 'channel', 'objective', 'status', 'content_items_count', 'published_count', 'target_metric', 'target_value']) + ['starts_on' => $c->starts_on?->toDateString(), 'ends_on' => $c->ends_on?->toDateString(), 'progress' => Campaigns::progress($c, Campaigns::results($c, $results))]);
     }
 
     public function campaign(Campaign $campaign)
     {
         $u = $campaign->utm ?? [];
         $link = $campaign->landing_url ? $campaign->landing_url.(str_contains($campaign->landing_url, '?') ? '&' : '?').http_build_query(array_filter(['utm_source' => $u['source'] ?? null, 'utm_medium' => $u['medium'] ?? null, 'utm_campaign' => $u['campaign'] ?? null])) : null;
+        $results = Campaigns::results($campaign);
 
-        return $campaign->toArray() + ['tracking_link' => $link, 'content' => ContentItem::where('campaign_id', $campaign->id)->latest('id')->get(self::CARD), 'results' => [...Channels::results($campaign->name), ...(($u['campaign'] ?? null) && mb_strtolower($u['campaign']) !== mb_strtolower($campaign->name) ? Channels::results($u['campaign']) : [])]];
+        return $campaign->toArray() + ['tracking_link' => $link, 'content' => ContentItem::where('campaign_id', $campaign->id)->latest('id')->get(self::CARD), 'results' => $results, 'progress' => Campaigns::progress($campaign, $results)];
     }
 
-    public function saveCampaign(Request $request, WorkflowEngine $workflows, ?Campaign $campaign = null)
+    public function saveCampaign(Request $request, Campaigns $campaigns, TenantContext $context, ?Campaign $campaign = null)
     {
         $new = ! $campaign?->exists;
         $data = $request->validate([
             'name' => 'required|string|max:120', 'channel' => 'required|string|max:60', 'objective' => 'required|string|max:1000', 'status' => 'sometimes|in:planning,active,paused,finished', 'budget_limit' => 'nullable|numeric|min:0|max:999999999',
             'landing_url' => 'nullable|url:http,https|max:500', 'utm' => 'nullable|array:source,medium,campaign', 'utm.*' => 'nullable|string|max:100',
-        ]);
+            'starts_on' => 'nullable|date_format:Y-m-d', 'ends_on' => ['nullable', 'date_format:Y-m-d', ...($request->input('starts_on') ? ['after_or_equal:starts_on'] : [])],
+            'target_metric' => ['nullable', 'required_with:target_value', Rule::in(array_keys(Campaigns::TARGETS))], 'target_value' => 'nullable|required_with:target_metric|numeric|gt:0|max:999999999',
+        ], ['ends_on.after_or_equal' => 'The last day must be after the first day.']);
+        $status = $data['status'] ?? $campaign?->status;
+        $end = array_key_exists('ends_on', $data) ? $data['ends_on'] : $campaign?->ends_on?->toDateString();
+        if ($status === 'active' && $end && $end < now($context->tenant()->timezone)->toDateString()) {
+            throw ValidationException::withMessages(['ends_on' => 'This day is over. Choose a later one, or remove it, to keep the campaign active.']);
+        }
         if ($new) {
             $data += ['status' => 'planning'];
             $data['utm'] ??= ['source' => Str::slug($data['channel']), 'medium' => $data['channel'] === 'E-mail' ? 'email' : 'social', 'campaign' => Str::slug($data['name'])];
         }
         $campaign = $new ? Campaign::create($data) : tap($campaign)->update($data);
         if (! $new && $campaign->wasChanged('status')) {
-            $workflows->fire('campaign.status_changed', ['campaign_id' => $campaign->id, 'title' => $campaign->name, 'status' => $campaign->status], "campaign:{$campaign->id}:{$campaign->status}:".$campaign->updated_at->getTimestamp());
+            $campaigns->moved($campaign);
         }
 
         return $this->campaign($campaign);
+    }
+
+    public function copyCampaign(Request $request, Campaigns $campaigns, Campaign $campaign)
+    {
+        $data = $request->validate(['name' => 'required|string|max:120', 'texts' => 'required|boolean']);
+
+        return response()->json($campaigns->copy($campaign, $data['name'], $data['texts'])->only(['id']), 201);
     }
 
     public function deleteCampaign(Campaign $campaign)

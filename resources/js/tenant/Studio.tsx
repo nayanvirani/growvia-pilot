@@ -3,8 +3,8 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useGet, useSend } from '../lib/api';
 import { ask, toast } from '../lib/feedback';
 import { lines, useForm } from '../lib/form';
-import { forInput, fromInput, when } from '../lib/format';
-import { Area, Bullets, Button, Card, Check, CopyButton, CopyLine, Field, Grid, How, Line, Load, Mut, Note, Out, Page, Pill, Row, Rows, Select, Split, Table, Tabs, type Tone } from '../lib/ui';
+import { day, forInput, fromInput, money, number, when } from '../lib/format';
+import { Area, Bar, Bullets, Button, Card, Check, CopyButton, CopyLine, Field, Grid, How, Line, Load, Mut, Note, Out, Page, Pill, Row, Rows, Select, Split, Table, Tabs, type Tone } from '../lib/ui';
 import { figures } from './Home';
 import { useMe } from './me';
 import { Status, useGoal } from './shared';
@@ -332,8 +332,12 @@ function Pictures({ i, locked, changed }: { i: Item; locked: boolean; changed: b
 }
 
 /* ---------- campaigns ---------- */
-type CampaignRow = { id: number; name: string; channel: string; objective: string; status: string; content_items_count: number; published_count: number };
-type FullCampaign = { id: number; name: string; channel: string; objective: string; status: string; budget_limit: string | null; currency: string; landing_url: string | null; utm: { source?: string; medium?: string; campaign?: string } | null; plan: string[] | null; tracking_link: string | null; content: Small[]; results: { id: number; source: string; figures: Record<string, any>; created_at: string }[] };
+type CampaignRow = { id: number; name: string; channel: string; objective: string; status: string; content_items_count: number; published_count: number } & Goal;
+type Goal = { starts_on: string | null; ends_on: string | null; target_metric: string | null; target_value: string | null; progress: { value: number | null; source: string | null; currency: string | null } | null };
+const TARGETS: Record<string, string> = { visits: 'Visits', clicks: 'Clicks', conversions: 'Orders or other goals', revenue: 'Sales in money', opens: 'E-mails opened' };
+const dates = (c: Goal) => (c.starts_on && c.ends_on ? `${day(c.starts_on)} to ${day(c.ends_on)}` : c.starts_on ? `From ${day(c.starts_on)}` : c.ends_on ? `Until ${day(c.ends_on)}` : '');
+const reached = (c: Goal, n: number) => (c.target_metric === 'revenue' && c.progress?.currency ? money(n, c.progress.currency) : number(n));
+type FullCampaign = { id: number; name: string; channel: string; objective: string; status: string; budget_limit: string | null; currency: string; landing_url: string | null; utm: { source?: string; medium?: string; campaign?: string } | null; plan: string[] | null; tracking_link: string | null; content: Small[]; results: { id: number; source: string; figures: Record<string, any>; created_at: string }[] } & Goal;
 const CHANNELS: [string, string][] = ['Facebook', 'Pinterest', 'E-mail', 'Instagram', 'Google', 'Other'].map((c) => [c, c]);
 
 export function Campaigns() {
@@ -357,7 +361,7 @@ export function Campaigns() {
                     </form>
                 </Card>
             )}
-            <Card><Load q={q}>{(list) => <Table head={['Campaign', 'Channel', 'Goal', 'Texts', 'Status', '']} empty="No campaigns yet." rows={list.map((c) => [c.name, c.channel, c.objective, `${c.published_count} of ${c.content_items_count} published`, <Status of={c.status} />, <Button to={`/campaigns/${c.id}`} label={`Open ${c.name}`}>Open</Button>])} />}</Load></Card>
+            <Card><Load q={q}>{(list) => <Table head={['Campaign', 'Channel', 'Goal', 'Dates', 'Texts', 'Status', '']} empty="No campaigns yet." rows={list.map((c) => [c.name, c.channel, <>{c.objective}{c.target_metric && <span className="text-mut block text-sm">{TARGETS[c.target_metric]}: {reached(c, c.progress?.value ?? 0)} of {reached(c, Number(c.target_value))}</span>}</>, dates(c), `${c.published_count} of ${c.content_items_count} published`, <Status of={c.status} />, <Button to={`/campaigns/${c.id}`} label={`Open ${c.name}`}>Open</Button>])} />}</Load></Card>
         </Page>
     );
 }
@@ -368,15 +372,33 @@ export function Campaign() {
     return <Load q={q}>{(c) => <CampaignPage key={c.id} c={c} />}</Load>;
 }
 
+/** The same campaign again, for another season or channel. */
+function CopyCampaign({ c, close }: { c: FullCampaign; close: () => void }) {
+    const go = useNavigate();
+    const { send, busy, errors } = useSend<{ id: number }>();
+    const f = useForm({ name: `${c.name} 2`.slice(0, 120), texts: true }, errors);
+    return (
+        <Card title="Copy this campaign">
+            <form className="flex flex-col gap-4" onSubmit={f.submit((v) => send({ path: `/campaigns/${c.id}/copy`, body: v, say: 'Copied', then: (r) => go(`/campaigns/${r.id}`) }))}>
+                <Field label="Name of the new campaign" {...f.at('name')} required autoFocus />
+                <Check label="Copy its texts too" hint="They become drafts and need approval again. Pictures and dates are not copied." {...f.at('texts')} />
+                <Row><Button submit kind="main" busy={busy}>Copy</Button><Button onClick={close}>Cancel</Button></Row>
+            </form>
+        </Card>
+    );
+}
+
 function CampaignPage({ c }: { c: FullCampaign }) {
     const go = useNavigate();
     const { can } = useMe();
     const { send, busy, errors } = useSend();
     const path = `/campaigns/${c.id}`;
-    const f = useForm({ name: c.name, channel: c.channel, objective: c.objective, status: c.status, budget_limit: c.budget_limit ?? '', landing_url: c.landing_url ?? '', source: c.utm?.source ?? '', medium: c.utm?.medium ?? '', campaign: c.utm?.campaign ?? '' }, errors);
+    const [copying, setCopying] = useState(false);
+    const f = useForm({ name: c.name, channel: c.channel, objective: c.objective, status: c.status, budget_limit: c.budget_limit ?? '', landing_url: c.landing_url ?? '', starts_on: c.starts_on ?? '', ends_on: c.ends_on ?? '', target_metric: c.target_metric ?? '', target_value: c.target_value ? String(Number(c.target_value)) : '', source: c.utm?.source ?? '', medium: c.utm?.medium ?? '', campaign: c.utm?.campaign ?? '' }, errors);
     const remove = async () => { if ((await ask({ title: `Delete “${c.name}”?`, text: 'Its texts stay in the studio.', action: 'Delete', danger: true })) !== null) send({ method: 'DELETE', path, then: () => go('/campaigns') }); };
     return (
-        <Page title={c.name} back={['Campaigns', '/campaigns']} lead={`${c.channel}. ${c.objective}`} actions={can('content.write') && <Button kind="main" to={`/studio/new?campaign=${c.id}`}>Add a text</Button>}>
+        <Page title={c.name} back={['Campaigns', '/campaigns']} lead={[`${c.channel}. ${c.objective}`, dates(c)].filter(Boolean).join(' · ')} actions={can('content.write') && <><Button onClick={() => setCopying(!copying)}>Copy</Button><Button kind="main" to={`/studio/new?campaign=${c.id}`}>Add a text</Button></>}>
+            {copying && <CopyCampaign c={c} close={() => setCopying(false)} />}
             <Split side={
                 <>
                     {!!c.plan?.length && <Card title="Plan"><Bullets items={c.plan} /></Card>}
@@ -384,13 +406,15 @@ function CampaignPage({ c }: { c: FullCampaign }) {
                 </>
             }>
                 <Card title="Results, last 30 days">
+                    {c.target_metric && <Bar label={`Target: ${TARGETS[c.target_metric].toLowerCase()}`} value={c.progress?.value ?? 0} max={Number(c.target_value)} text={`${reached(c, c.progress?.value ?? 0)} of ${reached(c, Number(c.target_value))}`} color={(c.progress?.value ?? 0) >= Number(c.target_value) ? 'bg-ok' : undefined} />}
+                    {c.target_metric && <Mut small>{c.progress?.source ? `Counted by ${FIGURES[c.progress.source] ?? c.progress.source}. Accounts only report the last 30 days.` : 'No connected account reports this yet.'}</Mut>}
                     <Table head={['Source', 'What it reports']} rows={c.results.map((r) => [FIGURES[r.source] ?? r.source, figures(r.figures)])} empty="No results yet." />
                     <Mut small>Shown when a connected account reports a campaign with this name.{c.results[0] && ` Read ${when(c.results[0].created_at)}.`}</Mut>
                 </Card>
                 {c.tracking_link && <Card title="Tracking link"><CopyLine label="Use this link in every post" value={c.tracking_link} /></Card>}
                 {can('content.write') && (
                     <Card title="Details">
-                        <form className="flex flex-col gap-4" onSubmit={f.submit((v) => send({ method: 'PUT', path, body: { name: v.name, channel: v.channel, objective: v.objective, status: v.status, budget_limit: v.budget_limit || null, landing_url: v.landing_url || null, utm: { source: v.source || null, medium: v.medium || null, campaign: v.campaign || null } }, say: 'Saved' }))}>
+                        <form className="flex flex-col gap-4" onSubmit={f.submit((v) => send({ method: 'PUT', path, body: { name: v.name, channel: v.channel, objective: v.objective, status: v.status, budget_limit: v.budget_limit || null, landing_url: v.landing_url || null, starts_on: v.starts_on || null, ends_on: v.ends_on || null, target_metric: v.target_metric || null, target_value: v.target_metric ? v.target_value || null : null, utm: { source: v.source || null, medium: v.medium || null, campaign: v.campaign || null } }, say: 'Saved' }))}>
                             <Grid min={220}>
                                 <Field label="Name" {...f.at('name')} required />
                                 <Select label="Channel" {...f.at('channel')} options={CHANNELS.some(([k]) => k === c.channel) ? CHANNELS : [[c.channel, c.channel], ...CHANNELS]} />
@@ -398,6 +422,13 @@ function CampaignPage({ c }: { c: FullCampaign }) {
                                 <Field label="Budget note (₹)" type="number" min={0} {...f.at('budget_limit')} hint="A reminder for you. The app never changes ad spend." />
                             </Grid>
                             <Field label="Goal" {...f.at('objective')} required />
+                            <Grid min={180}>
+                                <Field label="First day" type="date" {...f.at('starts_on')} />
+                                <Field label="Last day" type="date" {...f.at('ends_on')} />
+                                <Select label="What do you want to reach?" {...f.at('target_metric')} options={[['', 'No target'], ...Object.entries(TARGETS)]} />
+                                {f.values.target_metric && <Field label="How many?" type="number" min={0} step="any" {...f.at('target_value')} hint={f.values.target_metric === 'revenue' ? 'In the currency of your Google Analytics' : undefined} required />}
+                            </Grid>
+                            <Mut small>On the first day a planned campaign becomes active, and after the last day it is finished. Posts still go out at their own time, and ads are never changed.</Mut>
                             <Field label="Landing page" type="url" {...f.at('landing_url')} placeholder="https://" />
                             <Grid min={180}><Field label="Source in the link" {...f.at('source')} /><Field label="Medium in the link" {...f.at('medium')} /><Field label="Name in the link" {...f.at('campaign')} /></Grid>
                             <Row><Button submit kind="main" busy={busy}>Save</Button><Button kind="danger" onClick={() => void remove()}>Delete</Button></Row>

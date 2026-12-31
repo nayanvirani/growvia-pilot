@@ -142,6 +142,16 @@ Search (the button in the header, or Ctrl+K) covers products, texts, companies, 
 
 A new sign-in address is used only after the link sent to it was opened. The old address is told about the change.
 
+Announcements (super admin, Requests > Announcements) show at the top of every page until each person closes them or the last day is over. They can go to chosen plans and, once, by e-mail to owners and admins. Client workspaces never see them, because their agency speaks to them. Taking one down also stops e-mails that still wait in the queue.
+
+## Customers, campaigns and automations
+
+- Somebody who said no to e-mails can never be set back by an import or a form.
+- Sending to Mailchimp follows the country and orders chosen in the list. Only the last audience of a person is remembered, so use one audience for each group.
+- Campaign dates are checked once an hour in the workspace's time zone: planned becomes active, active becomes finished. Nothing is published and no ad spend is changed by this.
+- A target shows the highest figure one connected account reports, because several accounts count the same sale. Accounts only report the last 30 days.
+- **Test it** on an automation runs `WorkflowEngine::preview()` with the newest real event. A new action needs a line there too.
+
 ## Agencies
 
 A plan with client workspaces lets its owner add one workspace per client under Settings, Clients. Clients follow the agency's plan and cycle and share its limits, while their data stays apart. If the plan also allows an own brand, clients see the agency's name and logo in the app and in e-mails. The sign-in page and password e-mails keep the platform's name.

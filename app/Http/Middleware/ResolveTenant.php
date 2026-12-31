@@ -19,7 +19,7 @@ class ResolveTenant
         abort_unless($tenant->status === 'active', 403, 'This workspace is suspended. Contact support.');
         $this->context->set($tenant, $tenant->pivot->role);
         $readOnly = ! $request->isMethodSafe() && ! $this->billing->current($tenant)->usable();
-        abort_if($readOnly && ! $request->is('api/alerts/read', 'api/workspace', 'api/requests'), 402, $tenant->parent_id ? 'This workspace is read-only right now. Contact the agency that manages it.' : 'Your plan has ended and the workspace is read-only. See Settings, Plan and usage, to renew it.');
+        abort_if($readOnly && ! $request->is('api/alerts/read', 'api/news/*/read', 'api/workspace', 'api/requests'), 402, $tenant->parent_id ? 'This workspace is read-only right now. Contact the agency that manages it.' : 'Your plan has ended and the workspace is read-only. See Settings, Plan and usage, to renew it.');
 
         return $next($request);
     }

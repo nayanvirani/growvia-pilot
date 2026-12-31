@@ -7,6 +7,7 @@ import { day, when } from '../lib/format';
 import { Mut, Note, Pill } from '../lib/ui';
 import { useMe } from './me';
 import { Search } from './Search';
+import { News } from './News';
 import type { Notices } from './types';
 
 const NAV: [string, [string, LucideIcon, string][]][] = [
@@ -64,6 +65,7 @@ export function Frame() {
                 <Header notices={notices} openMenu={() => setMenu(true)} />
                 <main id="main" className="mx-auto flex max-w-[1240px] flex-col gap-5 px-4 py-6 md:px-8 md:py-7">
                     <PlanNotice notices={notices} zone={workspace.timezone} />
+                    <News items={notices?.news ?? []} />
                     <Suspense fallback={null}><Outlet key={workspace.id} /></Suspense>
                 </main>
             </div>

@@ -12,7 +12,7 @@ class Campaign extends Model
 
     protected function casts(): array
     {
-        return ['utm' => 'array', 'plan' => 'array', 'budget_limit' => 'decimal:2'];
+        return ['utm' => 'array', 'plan' => 'array', 'budget_limit' => 'decimal:2', 'starts_on' => 'date:Y-m-d', 'ends_on' => 'date:Y-m-d', 'target_value' => 'decimal:2'];
     }
 
     public function contentItems(): HasMany

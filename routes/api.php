@@ -56,6 +56,8 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['run', 'appr
         Route::get('/home', 'index');
         Route::get('/notices', 'notices');
         Route::post('/alerts/read', 'read');
+        Route::get('/news', 'news');
+        Route::post('/news/{id}/read', 'readNews')->whereNumber('id');
         Route::get('/tasks', 'tasks');
         Route::post('/tasks', 'saveTask')->middleware('can.do:content.write');
         Route::patch('/tasks/{task}', 'saveTask')->middleware('can.do:content.write');
@@ -144,6 +146,9 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['run', 'appr
         Route::get('/', 'index');
         Route::get('/template', 'template');
         Route::middleware('can.do:stores.manage')->group(function () {
+            Route::get('/export', 'export')->middleware('can.do:data.export');
+            Route::post('/', 'save');
+            Route::put('/{contact}', 'save');
             Route::post('/import', 'import');
             Route::post('/send', 'send');
             Route::post('/{contact}/unsubscribe', 'unsubscribe');
@@ -170,6 +175,7 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['run', 'appr
             Route::put('/brand', 'saveBrand');
             Route::post('/campaigns', 'saveCampaign');
             Route::put('/campaigns/{campaign}', 'saveCampaign');
+            Route::post('/campaigns/{campaign}/copy', 'copyCampaign');
             Route::delete('/campaigns/{campaign}', 'deleteCampaign');
         });
     });
@@ -180,6 +186,7 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['run', 'appr
         Route::middleware('can.do:workflows.manage')->group(function () {
             Route::post('/', 'save');
             Route::post('/draft', 'draft')->middleware('throttle:ai');
+            Route::post('/test', 'test');
             Route::post('/templates/{key}', 'useTemplate');
             Route::put('/{workflow}', 'save');
             Route::post('/{workflow}/status', 'status');
@@ -261,6 +268,13 @@ Route::prefix('admin')->group(function () use ($twoFactor) {
         });
         Route::get('/requests', [Admin\RequestController::class, 'index']);
         Route::post('/requests/{id}/answer', [Admin\RequestController::class, 'answer'])->whereNumber('id');
+        Route::controller(Admin\AnnouncementController::class)->prefix('announcements')->group(function () {
+            Route::get('/', 'index');
+            Route::get('/reach', 'reach');
+            Route::post('/', 'save');
+            Route::put('/{announcement}', 'save');
+            Route::post('/{announcement}/withdraw', 'withdraw');
+        });
         Route::controller(Admin\WorkspaceController::class)->group(function () {
             Route::get('/workspaces', 'index');
             Route::get('/workspaces/{tenant}', 'show');

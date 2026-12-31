@@ -48,7 +48,7 @@ class Catalog
                     continue;
                 }
                 $version = $p->id.':'.md5(json_encode($p->only(self::TRACKED)).$p->updated_at?->getTimestamp());
-                $context = ['product_id' => $p->id, 'title' => $p->title, 'price' => $p->price, 'stock' => $p->stock, 'score' => $p->score];
+                $context = WorkflowEngine::about($p);
                 $events[] = $isNew ? ['product.created', $context, "product:{$p->id}"] : ['product.updated', $context, "product:{$version}"];
                 if ($p->stock !== null && $p->stock <= $threshold && ($isNew || $oldStock === null || $oldStock > $threshold)) {
                     $events[] = ['product.low_stock', $context, "stock:{$version}"];

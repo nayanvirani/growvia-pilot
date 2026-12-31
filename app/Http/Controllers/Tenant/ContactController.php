@@ -11,20 +11,20 @@ use App\Reports\Metrics;
 use App\Support\Audit;
 use App\Support\Csv;
 use App\Support\UserError;
+use App\Tenancy\TenantContext;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class ContactController extends Controller
 {
+    public function __construct(private TenantContext $context) {}
+
     public function index(Request $request)
     {
-        $f = $request->validate(['search' => 'nullable|string|max:100', 'status' => 'nullable|in:subscribed,no_consent,unsubscribed']);
-
         return [
-            'page' => Contact::when($f['status'] ?? null, fn ($q, $v) => $q->where('status', $v))
-                ->when($f['search'] ?? null, fn ($q, $v) => $q->where(fn ($w) => $w->whereLike('email', "%{$v}%")->orWhereLike('name', "%{$v}%")))
-                ->latest('id')->paginate(30, ['id', 'email', 'name', 'country', 'status', 'orders', 'sent_at']),
+            'page' => Contact::filtered($this->filters($request))->latest('id')->paginate(30, ['id', 'email', 'name', 'country', 'status', 'orders', 'sent_at']),
             'counts' => Metrics::counts(Contact::class, ['total' => '1 = 1', 'subscribed' => "status = 'subscribed'", 'unsubscribed' => "status = 'unsubscribed'", 'repeat_buyers' => 'orders > 1']),
-            'countries' => Contact::whereNotNull('country')->groupBy('country')->selectRaw('country, COUNT(*) as n')->orderByDesc('n')->orderBy('country')->limit(8)->toBase()->get(),
+            'countries' => Contact::whereNotNull('country')->groupBy('country')->selectRaw('country, COUNT(*) as n')->orderByDesc('n')->orderBy('country')->limit(100)->toBase()->get(),
             'audiences' => ChannelAccount::where('provider', 'mailchimp')->where('status', 'connected')->get()->flatMap(fn ($a) => array_map(fn ($l) => ['account_id' => $a->id, 'id' => $l['id'], 'name' => $l['name']], $a->options['publish'] ?? []))->values(),
         ];
     }
@@ -41,6 +41,41 @@ class ContactController extends Controller
         Audit::log('contacts.imported', null, ['saved' => $result['saved'], 'subscribed' => $result['subscribed']]);
 
         return $result;
+    }
+
+    /** One customer, typed in. Somebody who said no before stays that way. */
+    public function save(Request $request, ?Contact $contact = null)
+    {
+        $new = ! $contact?->exists;
+        $request->merge(['email' => mb_strtolower(trim((string) $request->input('email')))]);
+        $data = $request->validate([
+            'email' => ['required', 'email', 'max:190', Rule::unique('contacts')->where('tenant_id', $this->context->id())->ignore($contact?->id)],
+            'name' => 'nullable|string|max:250', 'country' => 'nullable|string|max:80', 'orders' => 'nullable|integer|between:0,4000000', 'agreed' => 'required|boolean',
+        ], ['email.unique' => 'This customer is already in your list.']);
+        $was = $contact?->status;
+        $status = $was === 'unsubscribed' ? $was : ($data['agreed'] ? 'subscribed' : ($was === 'subscribed' ? 'unsubscribed' : 'no_consent'));
+        $values = ['email' => $data['email'], 'name' => $data['name'] ?? null, 'country' => $data['country'] ?? null, 'orders' => $data['orders'] ?? 0, 'status' => $status, 'consent_at' => $status === 'subscribed' ? ($contact?->consent_at ?? now()) : null];
+        if (! $new && $contact->email !== $data['email']) {
+            $values += ['sent_to' => null, 'sent_at' => null]; // Mailchimp only knows the old address.
+        }
+        $contact = $new ? Contact::create($values) : tap($contact)->update($values);
+        Audit::log($new ? 'contacts.added' : 'contacts.changed');
+
+        return response()->json($contact, $new ? 201 : 200);
+    }
+
+    public function export(Request $request)
+    {
+        $people = Contact::filtered($this->filters($request));
+        Audit::log('contacts.exported', null, ['customers' => (clone $people)->count()]);
+        $words = ['subscribed' => 'yes', 'unsubscribed' => 'no', 'no_consent' => ''];
+
+        return Csv::download('customers.csv', ['email', 'name', 'country', 'consent', 'orders'], $people->lazyById(500)->map(fn ($c) => [$c->email, $c->name, $c->country, $words[$c->status], $c->orders]));
+    }
+
+    private function filters(Request $request): array
+    {
+        return $request->validate(['search' => 'nullable|string|max:100', 'status' => 'nullable|in:subscribed,no_consent,unsubscribed', 'country' => 'nullable|string|max:80', 'orders' => 'nullable|in:none,once,repeat']);
     }
 
     /** The person said no. Imports cannot undo this. */
@@ -65,12 +100,13 @@ class ContactController extends Controller
         $data = $request->validate(['account_id' => 'required|integer', 'audience' => 'required|string|max:100', 'confirmed' => 'accepted']);
         $account = ChannelAccount::where('provider', 'mailchimp')->where('status', 'connected')->findOrFail($data['account_id']);
         $list = array_find($account->options['publish'] ?? [], fn ($l) => $l['id'] === $data['audience']) ?? throw new UserError('Choose an audience.');
-        $count = Contact::where('status', 'subscribed')->where(fn ($q) => $q->whereNull('sent_to')->orWhere('sent_to', '!=', $list['id']))->count();
+        $group = array_intersect_key($this->filters($request), ['country' => 1, 'orders' => 1]);
+        $count = Contact::toSend($list['id'], $group)->count();
         if (! $count) {
-            throw new UserError('Everyone who agreed is already in this audience.');
+            throw new UserError('Everyone here who agreed is already in this audience.');
         }
-        SendContacts::dispatch($account->id, $account->tenant_id, $list['id'], $list['name']);
+        SendContacts::dispatch($account->id, $account->tenant_id, $list['id'], $list['name'], $group);
 
-        return ['message' => "Sending {$count} people. You get a notice when it is done."];
+        return ['message' => 'Sending '.($count === 1 ? '1 person' : "{$count} people").'. You get a notice when it is done.'];
     }
 }

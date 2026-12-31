@@ -9,6 +9,7 @@ use App\Http\Controllers\Controller;
 use App\Leads\Leads;
 use App\Models\AgentRun;
 use App\Models\Alert;
+use App\Models\Announcement;
 use App\Models\Approval;
 use App\Models\ChannelAccount;
 use App\Models\ContentItem;
@@ -24,10 +25,13 @@ use App\Support\Csv;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 
 /** Command Center, notices, tasks and analytics. */
 class HomeController extends Controller
 {
+    private const NEWS = ['id', 'title', 'body', 'link', 'tone', 'created_at'];
+
     public function index(PlanLimits $limits)
     {
         $week = now()->subDays(7);
@@ -59,9 +63,24 @@ class HomeController extends Controller
             'plan' => $sub->only(['status', 'period_end']) + ['managed' => $context->tenant()->parent_id !== null, 'grace_days' => (int) config('growvia.billing.grace_days')],
             'pending' => Approval::where('status', 'pending')->count(), 'unread' => Alert::whereNull('read_at')->count(),
             'items' => Alert::latest('id')->limit(15)->get(['id', 'level', 'message', 'link', 'read_at', 'created_at']),
+            'news' => Announcement::visibleTo($context->tenant())->whereDoesntHave('readers', fn ($q) => $q->whereKey(auth()->id()))->latest('id')->limit(3)->get(self::NEWS),
             'working' => config('queue.default') === 'sync' || (int) Cache::get('worker:main', 0) > now()->subMinutes(5)->getTimestamp(),
             'to_connect' => (Store::whereNotIn('platform', ['web'])->where('status', 'connected')->exists() ? 0 : 1) + (ChannelAccount::where('status', 'connected')->exists() ? 0 : 1),
         ];
+    }
+
+    /** Older messages from the platform, on the Help page. */
+    public function news(TenantContext $context)
+    {
+        return Announcement::visibleTo($context->tenant())->latest('id')->limit(10)->get(self::NEWS);
+    }
+
+    public function readNews(Request $request, TenantContext $context, int $id)
+    {
+        Announcement::visibleTo($context->tenant())->findOrFail($id);
+        DB::table('announcement_reads')->insertOrIgnore(['announcement_id' => $id, 'user_id' => $request->user()->id, 'read_at' => now()]);
+
+        return response()->noContent();
     }
 
     public function read()

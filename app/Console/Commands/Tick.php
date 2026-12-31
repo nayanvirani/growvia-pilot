@@ -4,12 +4,14 @@ namespace App\Console\Commands;
 
 use App\Agent\Agent;
 use App\Billing\Billing;
+use App\Campaigns\Campaigns;
 use App\Jobs\ExecuteApproval;
 use App\Jobs\RunAgent;
 use App\Jobs\RunWorkflow;
 use App\Jobs\SyncChannel;
 use App\Models\AgentRun;
 use App\Models\Approval;
+use App\Models\Campaign;
 use App\Models\ChannelAccount;
 use App\Models\ContentItem;
 use App\Models\Store;
@@ -76,6 +78,10 @@ class Tick extends Command
 
         if ($this->option('sync')) {
             $this->reminders($context, clone $usable);
+            $dated = $in(Campaign::class)->whereIn('status', ['planning', 'active'])->where(fn ($q) => $q->whereNotNull('starts_on')->orWhereNotNull('ends_on'))->select('tenant_id');
+            foreach (Tenant::whereIn('id', $dated)->with('plan')->get() as $tenant) {
+                rescue(fn () => $context->run($tenant, fn () => app(Campaigns::class)->due()));
+            }
             foreach ($in(ChannelAccount::class)->where('status', 'connected')->where(fn ($q) => $q->whereNull('synced_at')->orWhere('synced_at', '<', now()->subHours(6)))->get(['id', 'tenant_id']) as $account) {
                 SyncChannel::dispatch($account->id, $account->tenant_id);
             }

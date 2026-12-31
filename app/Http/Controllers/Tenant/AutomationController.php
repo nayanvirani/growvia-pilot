@@ -68,10 +68,7 @@ class AutomationController extends Controller
         $data = $request->validate([
             'name' => 'required|string|max:120', 'trigger' => ['required', Rule::in(WorkflowEngine::TRIGGERS)], 'daily_limit' => 'required|integer|between:1,500', 'status' => 'required|in:active,paused',
             'trigger_config' => 'nullable|array:frequency,time,weekday', 'trigger_config.frequency' => 'required_if:trigger,schedule|in:daily,weekly', 'trigger_config.time' => 'required_if:trigger,schedule|date_format:H:i', 'trigger_config.weekday' => 'nullable|integer|between:0,6',
-            'steps' => 'required|array|min:1|max:20', 'steps.*.type' => 'required|in:condition,action,delay',
-            'steps.*.field' => ['required_if:steps.*.type,condition', Rule::in(WorkflowEngine::FIELDS)], 'steps.*.operator' => ['required_if:steps.*.type,condition', Rule::in(WorkflowEngine::OPERATORS)], 'steps.*.value' => 'required_if:steps.*.type,condition|max:200',
-            'steps.*.minutes' => 'required_if:steps.*.type,delay|integer|between:1,43200',
-            'steps.*.action' => ['required_if:steps.*.type,action', Rule::in(WorkflowEngine::ACTIONS)], 'steps.*.text' => 'nullable|string|max:1000', 'steps.*.content_type' => ['nullable', Rule::in(array_keys(Prompts::CONTENT_TYPES))],
+            ...self::steps(),
         ]);
         if (! $workflow?->exists) {
             return response()->json($this->create($data), 201);
@@ -80,6 +77,26 @@ class AutomationController extends Controller
         Audit::log('automation.saved', $workflow->name);
 
         return $workflow;
+    }
+
+    /** Shows what the steps on screen would do with the newest real event. Nothing is saved, written or sent. */
+    public function test(Request $request)
+    {
+        $data = $request->validate(['trigger' => ['required', Rule::in(WorkflowEngine::TRIGGERS)], 'product_id' => 'nullable|integer'] + self::steps());
+        $context = isset($data['product_id']) ? WorkflowEngine::about(Product::findOrFail($data['product_id'])) : $this->engine->example($data['trigger']);
+
+        return ['with' => $context['title'] ?? $context['company'] ?? (isset($context['order_id']) ? "Order {$context['total']} {$context['currency']}" : null), 'steps' => $this->engine->preview($data['steps'], $context)];
+    }
+
+    private static function steps(): array
+    {
+        return [
+            'steps' => 'required|array|min:1|max:20', 'steps.*.type' => 'required|in:condition,action,delay',
+            'steps.*.field' => ['required_if:steps.*.type,condition', Rule::in(WorkflowEngine::FIELDS)], 'steps.*.operator' => ['required_if:steps.*.type,condition', Rule::in(WorkflowEngine::OPERATORS)], 'steps.*.value' => 'required_if:steps.*.type,condition|max:200',
+            'steps.*.minutes' => 'required_if:steps.*.type,delay|integer|between:1,43200',
+            'steps.*.action' => ['required_if:steps.*.type,action', Rule::in(WorkflowEngine::ACTIONS)], 'steps.*.text' => 'nullable|string|max:1000', 'steps.*.content_type' => ['nullable', Rule::in(array_keys(Prompts::CONTENT_TYPES))],
+            'steps.*.due_in' => 'nullable|integer|between:0,365',
+        ];
     }
 
     public function status(Request $request, Workflow $workflow)
@@ -98,7 +115,7 @@ class AutomationController extends Controller
     {
         $id = $request->validate(['product_id' => 'nullable|integer'])['product_id'] ?? null;
         $p = $id ? Product::findOrFail($id) : null;
-        $run = $this->engine->start($workflow, $p ? ['product_id' => $p->id, 'title' => $p->title, 'price' => $p->price, 'stock' => $p->stock, 'score' => $p->score] : [], 'manual:'.Str::uuid());
+        $run = $this->engine->start($workflow, WorkflowEngine::about($p), 'manual:'.Str::uuid());
 
         return response()->json($run ?? throw new UserError('The daily limit of this automation is reached.'), 202);
     }

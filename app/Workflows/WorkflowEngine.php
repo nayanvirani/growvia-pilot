@@ -7,7 +7,10 @@ use App\Ai\Writer;
 use App\Approvals\Approvals;
 use App\Billing\Billing;
 use App\Jobs\RunWorkflow;
+use App\Models\Campaign;
 use App\Models\ContentItem;
+use App\Models\Lead;
+use App\Models\Order;
 use App\Models\Product;
 use App\Models\Task;
 use App\Models\Workflow;
@@ -29,14 +32,14 @@ class WorkflowEngine
 
     public const OPERATORS = ['eq', 'neq', 'gt', 'lt', 'contains'];
 
-    public const FIELDS = ['score', 'stock', 'price', 'title', 'total', 'status'];
+    public const FIELDS = ['score', 'stock', 'price', 'title', 'total', 'status', 'company', 'country'];
 
     /** Ready-made automations. */
     public const TEMPLATES = [
         'new-products' => ['name' => 'Improve new products', 'about' => 'When a product is added and scores below 60, write a better listing and ask for approval', 'trigger' => 'product.created', 'steps' => [['type' => 'condition', 'field' => 'score', 'operator' => 'lt', 'value' => '60'], ['type' => 'action', 'action' => 'draft_listing'], ['type' => 'action', 'action' => 'ask_approval']]],
         'low-stock' => ['name' => 'Low stock follow-up', 'about' => 'When stock gets low, create a task to restock', 'trigger' => 'product.low_stock', 'steps' => [['type' => 'action', 'action' => 'create_task', 'text' => 'Restock {title}, {stock} left']]],
         'new-order' => ['name' => 'New order alert', 'about' => 'When an order arrives, show a notice', 'trigger' => 'order.created', 'steps' => [['type' => 'action', 'action' => 'notify', 'text' => 'New order: {total} {currency}']]],
-        'qualified-lead' => ['name' => 'Good lead follow-up', 'about' => 'When a lead is marked as qualified, create a task', 'trigger' => 'lead.status_changed', 'steps' => [['type' => 'condition', 'field' => 'status', 'operator' => 'eq', 'value' => 'qualified'], ['type' => 'action', 'action' => 'create_task', 'text' => 'Write to {company}']]],
+        'qualified-lead' => ['name' => 'Good lead follow-up', 'about' => 'When a lead is marked as qualified, create a task', 'trigger' => 'lead.status_changed', 'steps' => [['type' => 'condition', 'field' => 'status', 'operator' => 'eq', 'value' => 'qualified'], ['type' => 'action', 'action' => 'create_task', 'text' => 'Write to {company}', 'due_in' => 1]]],
         'monday-report' => ['name' => 'Monday report', 'about' => 'Every Monday at 09:00, create the weekly report', 'trigger' => 'schedule', 'trigger_config' => ['frequency' => 'weekly', 'weekday' => 1, 'time' => '09:00'], 'steps' => [['type' => 'action', 'action' => 'create_report']]],
     ];
 
@@ -156,21 +159,12 @@ class WorkflowEngine
             return ['waiting', "Waits {$step['minutes']} minutes", []];
         }
         if ($step['type'] === 'condition') {
-            $actual = $context[$step['field']] ?? null;
-            $pass = $actual !== null && match ($step['operator']) {
-                'eq' => mb_strtolower((string) $actual) === mb_strtolower((string) $step['value']),
-                'neq' => mb_strtolower((string) $actual) !== mb_strtolower((string) $step['value']),
-                'gt' => is_numeric($actual) && (float) $actual > (float) $step['value'],
-                'lt' => is_numeric($actual) && (float) $actual < (float) $step['value'],
-                'contains' => mb_stripos((string) $actual, (string) $step['value']) !== false,
-            };
-
-            return [$pass ? 'done' : 'stopped', ucfirst($step['field']).' is '.($actual ?? 'not known').($pass ? ', so it continues' : ', so nothing more to do'), []];
+            return [...$this->condition($step, $context), []];
         }
-        $text = preg_replace_callback('/\{(\w+)\}/', fn ($m) => (string) ($context[$m[1]] ?? ''), (string) ($step['text'] ?? ''));
+        $text = $this->text($step, $context);
         switch ($step['action']) {
             case 'create_task':
-                Task::create(['title' => mb_substr($text ?: 'Follow up', 0, 250), 'type' => 'automation', 'link' => isset($context['product_id']) ? "/products/{$context['product_id']}" : (isset($context['lead_id']) ? "/leads/{$context['lead_id']}" : null)]);
+                Task::create(['title' => mb_substr($text ?: 'Follow up', 0, 250), 'type' => 'automation', 'lead_id' => Lead::whereKey($context['lead_id'] ?? 0)->value('id'), 'due_on' => $this->due($step), 'link' => isset($context['product_id']) ? "/products/{$context['product_id']}" : (isset($context['lead_id']) ? "/leads/{$context['lead_id']}" : null)]);
 
                 return ['done', 'Task created', []];
             case 'notify':
@@ -195,6 +189,88 @@ class WorkflowEngine
                 return ['done', 'Report created', []];
         }
         throw new UserError('This step is not known.');
+    }
+
+    /** @return array{0: string, 1: string} */
+    private function condition(array $step, array $context): array
+    {
+        $actual = $context[$step['field']] ?? null;
+        $pass = $actual !== null && match ($step['operator']) {
+            'eq' => mb_strtolower((string) $actual) === mb_strtolower((string) $step['value']),
+            'neq' => mb_strtolower((string) $actual) !== mb_strtolower((string) $step['value']),
+            'gt' => is_numeric($actual) && (float) $actual > (float) $step['value'],
+            'lt' => is_numeric($actual) && (float) $actual < (float) $step['value'],
+            'contains' => mb_stripos((string) $actual, (string) $step['value']) !== false,
+        };
+
+        return [$pass ? 'done' : 'stopped', ucfirst($step['field']).' is '.($actual ?? 'not known').($pass ? ', so it continues' : ', so nothing more to do')];
+    }
+
+    private function text(array $step, array $context): string
+    {
+        return preg_replace_callback('/\{(\w+)\}/', fn ($m) => (string) ($context[$m[1]] ?? ''), (string) ($step['text'] ?? ''));
+    }
+
+    private function due(array $step): ?string
+    {
+        return is_numeric($step['due_in'] ?? null) ? now($this->context->tenant()->timezone)->addDays((int) $step['due_in'])->toDateString() : null;
+    }
+
+    /** The newest real event of this kind, to try an automation with. */
+    public function example(string $trigger): array
+    {
+        return match (true) {
+            $trigger === 'product.low_stock' => self::about(Product::whereNotNull('stock')->orderBy('stock')->first()),
+            str_starts_with($trigger, 'product.') => self::about(Product::latest('id')->first()),
+            $trigger === 'order.created' => ($o = Order::latest('id')->first()) ? ['order_id' => $o->id, 'total' => $o->total, 'currency' => $o->currency, 'status' => $o->status] : [],
+            $trigger === 'lead.status_changed' => ($l = Lead::where('status', '!=', 'suppressed')->latest('updated_at')->first()) ? ['lead_id' => $l->id, 'company' => $l->company, 'country' => $l->country, 'status' => $l->status, 'score' => $l->fit_score] : [],
+            $trigger === 'campaign.status_changed' => ($c = Campaign::latest('id')->first()) ? ['campaign_id' => $c->id, 'title' => $c->name, 'status' => $c->status] : [],
+            default => [],
+        };
+    }
+
+    /** What automations know about a product. */
+    public static function about(?Product $p): array
+    {
+        return $p ? ['product_id' => $p->id, 'title' => $p->title, 'price' => $p->price, 'stock' => $p->stock, 'score' => $p->score] : [];
+    }
+
+    /**
+     * Says what every step would do. Writes nothing and uses no AI.
+     *
+     * @return list<array{outcome: string, message: string}>
+     */
+    public function preview(array $steps, array $context): array
+    {
+        $out = [];
+        $drafted = false;
+        foreach ($steps as $step) {
+            $text = $this->text($step, $context);
+            $empty = preg_match_all('/\{(\w+)\}/', (string) ($step['text'] ?? ''), $m) ? array_values(array_filter(array_unique($m[1]), fn ($k) => ($context[$k] ?? '') === '')) : [];
+            $say = $text === '' ? '' : ": \"{$text}\"";
+            [$outcome, $message] = match ($step['type']) {
+                'delay' => ['done', "Would wait {$step['minutes']} minutes"],
+                'condition' => $this->condition($step, $context),
+                default => match ($step['action']) {
+                    'create_task' => ['done', 'Would create a task'.($say ?: ': "Follow up"').(($due = $this->due($step)) ? ', due '.CarbonImmutable::parse($due)->format('j M Y') : '')],
+                    'notify' => ['done', 'Would show a notice'.($say ?: ': "An automation ran"')],
+                    'draft_listing' => isset($context['product_id']) ? ['done', "Would write a better listing for {$context['title']}. Uses 1 AI credit"] : ['failed', 'This step needs a product, but there is none'],
+                    'draft_content' => ['done', 'Would write a text'.($say ?: (isset($context['title']) ? " about {$context['title']}" : '')).'. Uses 1 AI credit'],
+                    'ask_approval' => $drafted ? ['done', 'Would ask you for approval'] : ['failed', 'There is no draft to approve. Add a step that writes one first'],
+                    'create_report' => ['done', 'Would create the weekly report'],
+                },
+            };
+            if ($empty && $outcome === 'done') {
+                $message .= '. Not known here, so left empty: '.implode(', ', $empty);
+            }
+            $drafted = $drafted || ($outcome === 'done' && in_array($step['action'] ?? '', ['draft_listing', 'draft_content'], true));
+            $out[] = compact('outcome', 'message');
+            if ($outcome !== 'done') {
+                break;
+            }
+        }
+
+        return $out;
     }
 
     private function product(array $context): Product

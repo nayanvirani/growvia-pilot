@@ -4,6 +4,7 @@ import { useGet, useSend } from '../lib/api';
 import { day, money, number, when } from '../lib/format';
 import { method } from '../lib/payments';
 import { Area, Button, Card, Load, Mut, Note, Page, Pager, Pill, Row, Tabs, type Paged } from '../lib/ui';
+import { REQUEST_TABS } from './Announcements';
 
 export type Asked = {
     id: number; tenant_id: number; workspace?: string; kind: 'payment' | 'plan' | 'credits' | 'question'; status: string; plan_id: number | null; plan: { name: string } | null; months: number | null; credits: number | null;
@@ -17,7 +18,7 @@ export function Requests() {
     const q = useGet<Paged<Asked>>(`/requests?status=${status}&page=${params.get('page') ?? 1}`);
     return (
         <Page title="Requests" lead="What workspaces ask for. The oldest is first.">
-            <Tabs items={[['Open', '/requests', status === 'open'], ['Answered', '/requests?status=done', status === 'done']]} />
+            <Tabs items={REQUEST_TABS(status)} />
             <Load q={q}>
                 {(d) => (
                     <>

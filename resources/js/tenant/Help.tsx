@@ -7,6 +7,7 @@ import { method, METHODS } from '../lib/payments';
 import { Area, Button, Card, Field, Grid, Load, More, Mut, Note, Page, Pill, Rich, Row, Rows, Select, Split, Tabs } from '../lib/ui';
 import { GUIDES } from './guides';
 import { useMe } from './me';
+import { OldNews } from './News';
 
 type Kind = 'payment' | 'plan' | 'credits' | 'question';
 type Asked = { id: number; kind: Kind; status: string; message: string | null; answer: string | null; created_at: string; answered_at: string | null; amount: string | null; currency: string | null; method: string | null; reference: string | null; paid_on: string | null; months: number | null; credits: number | null; plan: { name: string } | null; user: { name: string } | null };
@@ -26,6 +27,9 @@ const TOPICS: [string, string[], [string, string]][] = [
     ['What sells best, and did a new text help?', ['Open **Analytics**. It shows your sales, the products sold most often, and how many pieces sold before and after each new listing.', 'The comparison appears 7 days after a listing changed.'], ['Open Analytics', '/analytics']],
     ['How do I find buyers?', ['Describe your ideal customer under **Lead Finder**.', 'Press **Find companies**, choose the good ones and add them.', 'Let the agent write a message. You send it yourself, because nobody is contacted by the app.'], ['Open the Lead Finder', '/leads']],
     ['How do I send e-mails to my customers?', ['Import your customers and confirm who agreed to e-mails.', 'Connect Mailchimp and add the people who agreed.', 'Write an e-mail in the **Marketing Studio** and approve it.'], ['Open Customers', '/customers']],
+    ['How do I write to one group of customers?', ['Open **Customers** and choose a country, or people who bought more than once.', 'Choose a separate Mailchimp audience and add the people shown there who agreed.', 'Write an e-mail for that audience in the **Marketing Studio** and approve it.'], ['Open Customers', '/customers']],
+    ['How do I set a target for a campaign?', ['Open the campaign, choose what you want to reach, for example 500 visits, and add the first and last day.', 'It starts and ends by itself on those days. The app never changes ad spend.', 'The progress comes from your connected accounts. **Copy** makes a new campaign with the same settings.'], ['Open Campaigns', '/campaigns']],
+    ['How do I try an automation safely?', ['Open the automation and press **Test it**.', 'You see what every step would do with your newest product, order or company. Nothing is written or sent.', 'Then press **Save and turn on**.'], ['Open Automations', '/automations']],
     ['What are AI credits?', ['Each text, picture or search uses credits of your plan. They start again every month.', 'When they are gone, the agent waits and continues with the new ones.', 'You can see what is left under **Plan and usage** and ask for more.'], ['Open Plan and usage', '/settings/plan']],
     ['How do I renew or change my plan?', ['Pay as described under **Plan and usage**.', 'Press **I have paid** and give the reference. We check it and update your plan.', 'You get a notice when it is done.'], ['Open Plan and usage', '/settings/plan']],
     ['How do I follow up with a buyer?', ['Send the approved message, then tick its task. The company is marked as contacted and a reminder is set for one week later.', 'When it is due, open the company and press **Write a short reminder**. You approve and send it yourself.', 'You can change or remove the reminder on the page of the company. When you mark it as replied, won or lost, the reminder goes away.'], ['See who is due', '/leads?follow_up=due']],
@@ -50,6 +54,7 @@ export function Help() {
                             <Card title="Your requests">
                                 {d.requests.length ? <Rows>{d.requests.map((r) => <Request key={r.id} r={r} />)}</Rows> : <Mut>{workspace.client ? 'Your agency manages this workspace. Ask them when you need help.' : 'You have not asked anything yet.'}</Mut>}
                             </Card>
+                            <OldNews />
                             {d.support_email && <Card title="By e-mail"><p>Write to <a className="link break-all" href={`mailto:${d.support_email}`}>{d.support_email}</a>.</p></Card>}
                         </>
                     )}
