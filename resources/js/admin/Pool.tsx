@@ -218,7 +218,7 @@ function Catalogue({ kind, d }: { kind: Kind; d: Data }) {
     return (
         <Card title="1. Choose a provider">
             <Mut>Free limits checked on the providers’ own pages on 31 December 2026. They change often, so check before you rely on them.</Mut>
-            <Table head={['Provider', 'Cost', 'What you get', kind !== 'mail' ? 'Get a key at' : 'Website', '']} rows={Object.entries(d.catalogue).map(([k, s]) => { const site = s.keys ?? s.site; return [s.name, <Pill tone={costTone(s.cost)}>{s.cost}</Pill>, s.offer, site ? <Out to={site}>{site.replace(/^https:\/\/(www\.)?/, '')}</Out> : '', <Button onClick={() => { setParams({ use: k }); scrollTo(0, 0); }} label={`Add ${s.name}`}>Add</Button>]; })} />
+            <Table head={['Provider', 'Cost', 'What you get', kind !== 'mail' ? 'Get a key at' : 'Website', '']} keys={Object.keys(d.catalogue)} rows={Object.entries(d.catalogue).map(([k, s]) => { const site = s.keys ?? s.site; return [s.name, <Pill tone={costTone(s.cost)}>{s.cost}</Pill>, s.offer, site ? <Out to={site}>{site.replace(/^https:\/\/(www\.)?/, '')}</Out> : '', <Button onClick={() => { setParams({ use: k }); scrollTo(0, 0); }} label={`Add ${s.name}`}>Add</Button>]; })} />
         </Card>
     );
 }

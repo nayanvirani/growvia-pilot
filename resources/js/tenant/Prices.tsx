@@ -41,7 +41,7 @@ function Costs({ list, rules, write }: { list: Priced[]; rules: Rules; write: bo
     return (
         <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); send({ method: 'PUT', path: '/prices/costs', body: { costs: changed.map((p) => ({ id: p.id, cost: costs[p.id] === '' ? null : costs[p.id] })) }, say: 'Costs saved', then: () => setCosts({}) }); }}>
             <Table head={['Product', 'Your cost', 'Price', 'Stays for you', 'Price for your goal', '']} empty="No product fits."
-                rows={list.map((p) => [
+                keys={list.map((x) => x.id)} rows={list.map((p) => [
                     <Link className="link" to={`/products/${p.id}`}>{p.title}</Link>,
                     write ? <input type="number" min={0} step="any" className="field max-w-32" aria-label={`Cost of ${p.title}`} value={costs[p.id] ?? p.unit_cost ?? ''} onChange={(e) => setCosts({ ...costs, [p.id]: e.target.value })} /> : money(p.unit_cost, p.currency),
                     money(p.price, p.currency), p.check ? `${money(p.check.left, p.currency)} (${number(p.check.margin)}%)` : <span className="text-mut">{p.currency !== rules.currency ? 'Other currency' : Number(p.price) > 0 ? 'Cost missing' : 'No price'}</span>,

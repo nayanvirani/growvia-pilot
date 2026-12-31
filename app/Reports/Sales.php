@@ -25,24 +25,23 @@ class Sales
         $length = $count * $step;
         $before = [$utc[0]->subDays($length), CarbonImmutable::now('UTC')->subDays($length)];
 
-        $columns = ['currency', 'SUM(CASE WHEN placed_at >= ? THEN 1 ELSE 0 END) as orders', 'SUM(CASE WHEN placed_at < ? THEN 1 ELSE 0 END) as earlier_orders', 'SUM(CASE WHEN placed_at < ? THEN total ELSE 0 END) as earlier'];
-        $bindings = [$utc[0], $before[1], $before[1]];
-        for ($i = 0; $i < $count; $i++) {
-            $columns[] = "SUM(CASE WHEN placed_at >= ? AND placed_at < ? THEN total ELSE 0 END) as p{$i}";
-            array_push($bindings, $utc[$i], $utc[$i + 1]);
-        }
-        $rows = Order::whereNotIn('status', Order::LOST)->where('placed_at', '>=', $before[0])->where('placed_at', '<', $utc[$count])
-            ->groupBy('currency')->selectRaw(implode(', ', $columns), $bindings)->toBase()->get();
+        // Each order goes into one bar: -1 is the time before, -2 the rest between the two.
+        $bar = 'CASE WHEN placed_at < ? THEN -1 WHEN placed_at < ? THEN -2'.str_repeat(' WHEN placed_at < ? THEN %d', $count).' END';
+        $bar = sprintf($bar, ...range(0, $count - 1));
+        $bars = Order::whereNotIn('status', Order::LOST)->where('placed_at', '>=', $before[0])->where('placed_at', '<', $utc[$count])
+            ->select(['tenant_id', 'currency', 'total'])->selectRaw("{$bar} as bar", [$before[1], $utc[0], ...array_slice($utc, 1)]);
+        $rows = Order::fromSub($bars, 'orders')->groupBy('currency', 'bar')->selectRaw('currency, bar, COUNT(*) as n, SUM(total) as total')->toBase()->get()->groupBy('currency');
 
         $first = Order::min('placed_at');
 
         return [
             // Without orders from the whole time before, a comparison would mislead.
             'comparable' => $first !== null && CarbonImmutable::parse($first, 'UTC')->lte($before[0]), 'days' => $length, 'step' => $step, 'dates' => array_map(fn ($d) => $d->toDateString(), array_slice($starts, 0, $count)),
-            'currencies' => $rows->map(function ($r) use ($count) {
-                $points = array_map(fn ($i) => round((float) $r->{"p{$i}"}, 2), range(0, $count - 1));
+            'currencies' => $rows->map(function ($group, $currency) use ($count) {
+                $group = $group->keyBy('bar');
+                $points = array_map(fn ($i) => round((float) ($group[$i]->total ?? 0), 2), range(0, $count - 1));
 
-                return ['currency' => $r->currency, 'orders' => (int) $r->orders, 'total' => round(array_sum($points), 2), 'earlier' => round((float) $r->earlier, 2), 'earlier_orders' => (int) $r->earlier_orders, 'points' => $points];
+                return ['currency' => (string) $currency, 'orders' => (int) $group->where('bar', '>=', 0)->sum('n'), 'total' => round(array_sum($points), 2), 'earlier' => round((float) ($group[-1]->total ?? 0), 2), 'earlier_orders' => (int) ($group[-1]->n ?? 0), 'points' => $points];
             })->sortByDesc('orders')->values()->all(),
             'best' => self::best($utc[0]),
         ];

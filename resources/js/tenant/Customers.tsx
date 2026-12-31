@@ -52,7 +52,7 @@ export function Customers() {
                                     <Select label="Orders" value={f.orders} onValue={(v) => set('orders', v)} options={[['', 'All'], ...ORDERS]} />
                                 </Grid>
                             </form>
-                            <Table head={['Customer', 'Country', 'Orders', 'E-mails', '']} empty={d.counts.total ? 'Nobody matches. Change the filters.' : 'No customers yet. Import a file from your store.'} rows={d.page.data.map((c) => [
+                            <Table head={['Customer', 'Country', 'Orders', 'E-mails', '']} empty={d.counts.total ? 'Nobody matches. Change the filters.' : 'No customers yet. Import a file from your store.'} keys={d.page.data.map((x) => x.id)} rows={d.page.data.map((c) => [
                                 <>{c.name ?? c.email}{c.name && <span className="text-mut block text-sm font-normal [overflow-wrap:anywhere] md:min-w-52">{c.email}</span>}</>, c.country ?? '', number(c.orders),
                                 <><Pill tone={STATE[c.status][1]}>{STATE[c.status][0]}</Pill>{c.sent_at && <span className="text-mut block text-sm">In Mailchimp since {day(c.sent_at)}</span>}</>,
                                 edit && <Button onClick={() => { setForm(c); window.scrollTo(0, 0); }} label={`Change ${c.email}`}>Change</Button>,

@@ -166,6 +166,11 @@ Announcements (super admin, Requests > Announcements) show at the top of every p
 - `App\Reports\Progress` compares the month before a customer started with the months since (`month_figures`, `tenants.progress`). Typed figures count before counted ones, and a figure that does not cover the whole month stays unknown instead of 0.
 - A research question with `repeat_at` runs again each month and saves what is different in `changes`. A workspace can repeat 5 questions.
 
+## Keywords
+
+- `App\Catalog\Keywords` keeps the words from research and from the team (`keywords`, at most 500 for each workspace). Listings get the 40 that fit the product best. A word somebody hid stays out, even when research finds it again.
+- The page counts products that contain every part of a word. It never claims how often a word is searched, because nothing here measures that.
+
 ## Prices and ratings
 
 - `App\Catalog\Prices` works out what stays of a price after cost (`products.unit_cost`), fees, shipping and tax (`tenants.pricing`). It only advises: nothing changes a price in a shop, and costs never go to an AI.

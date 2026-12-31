@@ -93,7 +93,7 @@ export function Team() {
                     {(d) => (
                         <>
                             <Card title="People">
-                                <Table head={['Name', 'Role', 'Two-step sign-in', '']} rows={d.members.map((m) => {
+                                <Table head={['Name', 'Role', 'Two-step sign-in', '']} keys={d.members.map((x) => x.id)} rows={d.members.map((m) => {
                                     const locked = m.role === 'owner' && workspace.role !== 'owner';
                                     return [
                                         <>{m.name}{m.id === user.id && ' (you)'}<span className="text-mut block text-sm font-normal">{m.email}</span></>,

@@ -94,7 +94,7 @@ export function Plans() {
                 {(list) => (
                     <>
                         {typeof open === 'number' && <PlanForm key={open} plan={list.find((p) => p.id === open)} close={() => setOpen(null)} />}
-                        <Card><Table head={['Plan', 'Per month', 'Stores', 'AI credits', 'A day', 'Leads', 'Automations', 'Team', 'Clients', 'In use', '']} rows={list.map((p) => [<>{p.name} {!p.active && <Pill>Hidden</Pill>}</>, p.price_inr === null ? 'On request' : money(p.price_inr), ...LIMITS.map(([k]) => (k === 'ai_daily' && !p.limits[k] ? 'No cap' : number(p.limits[k] ?? 0))), number(p.workspaces), <Button onClick={() => setOpen(p.id)} label={`Edit ${p.name}`}>Edit</Button>])} /></Card>
+                        <Card><Table head={['Plan', 'Per month', 'Stores', 'AI credits', 'A day', 'Leads', 'Automations', 'Team', 'Clients', 'In use', '']} keys={list.map((x) => x.id)} rows={list.map((p) => [<>{p.name} {!p.active && <Pill>Hidden</Pill>}</>, p.price_inr === null ? 'On request' : money(p.price_inr), ...LIMITS.map(([k]) => (k === 'ai_daily' && !p.limits[k] ? 'No cap' : number(p.limits[k] ?? 0))), number(p.workspaces), <Button onClick={() => setOpen(p.id)} label={`Edit ${p.name}`}>Edit</Button>])} /></Card>
                     </>
                 )}
             </Load>
@@ -240,7 +240,7 @@ export function Users() {
                 <Load q={q}>
                     {(d) => (
                         <>
-                            <Table head={['Person', 'Workspaces', 'Joined', 'Two-step sign-in']} rows={d.data.map((u) => [<>{u.name} {!u.verified && <Pill tone="wait">E-mail not confirmed</Pill>}<span className="text-mut block text-sm font-normal">{u.email}</span></>, u.workspaces.map((w, i) => <span key={w.id}>{i > 0 && ', '}<Link className="link" to={`/workspaces/${w.id}`}>{w.name}</Link> ({w.role})</span>), day(u.created_at), u.two_factor ? <Button onClick={() => void reset(u)} label={`Reset two-step sign-in for ${u.name}`}>Reset</Button> : 'Off'])} empty="Nobody found." />
+                            <Table head={['Person', 'Workspaces', 'Joined', 'Two-step sign-in']} keys={d.data.map((x) => x.id)} rows={d.data.map((u) => [<>{u.name} {!u.verified && <Pill tone="wait">E-mail not confirmed</Pill>}<span className="text-mut block text-sm font-normal">{u.email}</span></>, u.workspaces.map((w, i) => <span key={w.id}>{i > 0 && ', '}<Link className="link" to={`/workspaces/${w.id}`}>{w.name}</Link> ({w.role})</span>), day(u.created_at), u.two_factor ? <Button onClick={() => void reset(u)} label={`Reset two-step sign-in for ${u.name}`}>Reset</Button> : 'Off'])} empty="Nobody found." />
                             <Pager page={d} go={(n) => setParams({ ...f, page: String(n) })} />
                         </>
                     )}
@@ -264,7 +264,7 @@ export function Admins() {
                 {(list) => (
                     <>
                         {typeof open === 'number' && <AdminForm key={open} admin={list.find((a) => a.id === open)} close={() => setOpen(null)} />}
-                        <Card><Table head={['Name', 'Status', 'Two-step sign-in', 'Last sign-in', '']} rows={list.map((a) => [<>{a.name}{a.id === me.id && ' (you)'}<span className="text-mut block text-sm font-normal">{a.email}</span></>, <Pill tone={a.active ? 'ok' : 'off'}>{a.active ? 'Active' : 'Switched off'}</Pill>, a.two_factor ? 'On' : 'Off', when(a.last_login_at) || 'Never', <Button onClick={() => setOpen(a.id)} label={`Edit ${a.name}`}>Edit</Button>])} /></Card>
+                        <Card><Table head={['Name', 'Status', 'Two-step sign-in', 'Last sign-in', '']} keys={list.map((x) => x.id)} rows={list.map((a) => [<>{a.name}{a.id === me.id && ' (you)'}<span className="text-mut block text-sm font-normal">{a.email}</span></>, <Pill tone={a.active ? 'ok' : 'off'}>{a.active ? 'Active' : 'Switched off'}</Pill>, a.two_factor ? 'On' : 'Off', when(a.last_login_at) || 'Never', <Button onClick={() => setOpen(a.id)} label={`Edit ${a.name}`}>Edit</Button>])} /></Card>
                     </>
                 )}
             </Load>

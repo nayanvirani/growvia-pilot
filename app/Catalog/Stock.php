@@ -9,6 +9,7 @@ use App\Models\Store;
 use App\Support\Audit;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
 
 /** Which products run out soon at the speed they sell now, and which do not sell at all. Only for shops that report stock and orders. */
 class Stock
@@ -38,11 +39,12 @@ class Stock
             ->havingRaw('SUM(quantity) >= ?', [self::PIECES])->selectRaw('orders.store_id as sold_store, product_ref, SUM(quantity) as units');
         $rows = Product::joinSub($sold->toBase(), 'sold', fn ($j) => $j->on('sold.sold_store', '=', 'products.store_id')->on('sold.product_ref', '=', 'products.external_id'))
             ->where('products.status', 'active')->whereNotNull('products.stock')
-            ->get(['products.id', 'products.store_id', 'products.title', 'products.stock', 'products.stock_warned_at', 'sold.units']);
+            ->toBase()->get(['products.id', 'products.store_id', 'products.title', 'products.stock', 'products.stock_warned_at', 'sold.units']);
+        $history = $first->map(fn ($at) => min(self::DAYS, (int) CarbonImmutable::parse($at, 'UTC')->diffInDays(now())));
 
         $list = [];
         foreach ($rows as $p) {
-            $days = min(self::DAYS, (int) CarbonImmutable::parse($first[$p->store_id], 'UTC')->diffInDays(now()));
+            $days = $history[$p->store_id];
             if ($days < self::FEWEST) {
                 continue; // Too little history: a guess would mislead.
             }
@@ -61,19 +63,27 @@ class Stock
     public static function standingStill(): Builder
     {
         $since = CarbonImmutable::now()->subDays(self::STILL);
+        $bought = OrderItem::sold()->where('placed_at', '>=', $since)->whereNotNull('product_ref')->groupBy('orders.store_id', 'product_ref')->select(['orders.store_id as sold_store', 'product_ref'])->toBase();
+
         // Without orders from the whole time, or with an old copy of the shop, "not sold" would be a guess.
-        $shops = OrderItem::sold()->whereNotNull('product_ref')->groupBy('orders.store_id')->havingRaw('MIN(placed_at) <= ?', [$since])->select('orders.store_id')->toBase();
-        $last = OrderItem::sold()->whereColumn('orders.store_id', 'products.store_id')->whereColumn('product_ref', 'products.external_id');
+        $shops = Store::where('status', 'connected')->where('last_synced_at', '>=', now()->subDays(3))->pluck('id')
+            ->filter(fn ($id) => OrderItem::sold()->where('orders.store_id', $id)->whereNotNull('product_ref')->where('placed_at', '<=', $since)->exists());
 
         return Product::whereIn('products.store_id', $shops)
-            ->whereIn('products.store_id', Store::where('status', 'connected')->where('last_synced_at', '>=', now()->subDays(3))->select('id'))
-            ->where('products.status', 'active')->where('stock', '>', 0)
+            ->leftJoinSub($bought, 'bought', fn ($j) => $j->on('bought.sold_store', '=', 'products.store_id')->on('bought.product_ref', '=', 'products.external_id'))->whereNull('bought.product_ref')
+            ->where('products.status', 'active')->where('products.stock', '>', 0)
             // New products need time. Those that came with the first import can be older than they look here.
             ->where(fn ($q) => $q->where('products.created_at', '<=', $since)->orWhereExists(fn ($s) => $s->from('sync_runs')->whereColumn('sync_runs.store_id', 'products.store_id')->where('resource', 'products')->where('initial', true)->whereColumn('sync_runs.finished_at', '>=', 'products.created_at')))
-            ->whereNotExists((clone $last)->where('placed_at', '>=', $since)->toBase())
-            ->select(['products.id', 'products.title', 'products.stock', 'products.price', 'products.currency', 'products.score'])
-            ->selectSub((clone $last)->selectRaw('MAX(placed_at)')->toBase(), 'last_sold')
+            ->select(['products.id', 'products.store_id', 'products.external_id', 'products.title', 'products.stock', 'products.price', 'products.currency', 'products.score'])
             ->orderByRaw('COALESCE(products.price, 0) * products.stock DESC')->orderBy('products.id');
+    }
+
+    /** Adds the day of the last sale, for the few products on one page. */
+    public static function lastSold(Collection $products): void
+    {
+        $last = OrderItem::sold()->whereIn('orders.store_id', $products->pluck('store_id')->unique())->whereIn('product_ref', $products->pluck('external_id'))
+            ->groupBy('orders.store_id', 'product_ref')->selectRaw('orders.store_id, product_ref, MAX(placed_at) as at')->toBase()->get()->keyBy(fn ($r) => "{$r->store_id}:{$r->product_ref}");
+        $products->each(fn ($p) => $p->last_sold = $last["{$p->store_id}:{$p->external_id}"]->at ?? null);
     }
 
     /** One notice for everything new. The same product is not mentioned again for two weeks. */

@@ -73,9 +73,11 @@ export function useSend<R = any>() {
     const m = useMutation<R, ApiError, Send<R>>({
         mutationFn: ({ method = 'POST', path, body }) => api<R>(method, path, body),
         onSuccess: (result, { say, then }) => {
-            void client.invalidateQueries();
+            const fresh = client.invalidateQueries();
             if (say) toast(say);
             then?.(result);
+            // Buttons stay locked until the lists are up to date and a moment longer: a click already on its way must not hit a row that moved there.
+            return fresh.then(() => new Promise<void>((done) => setTimeout(done, 250)));
         },
         onError: (e) => {
             if (!Object.keys(e.errors).length) toast(e.message, 'bad');

@@ -36,7 +36,7 @@ export function Clients() {
                         {(d.limit > 0 || d.clients.length > 0) && (
                             <Card title="Clients">
                                 <Bar label="Client workspaces" value={d.clients.length} max={d.limit} />
-                                <Table head={['Client', 'Products', 'Waiting for approval', 'People', '']} empty="No clients yet." rows={d.clients.map((c) => [
+                                <Table head={['Client', 'Products', 'Waiting for approval', 'People', '']} empty="No clients yet." keys={d.clients.map((x) => x.id)} rows={d.clients.map((c) => [
                                     <>{c.name} {c.status !== 'active' ? <Pill tone="bad">Suspended</Pill> : !c.onboarded && <Pill>Not set up yet</Pill>}</>, number(c.products), number(c.pending), number(c.users_count),
                                     c.mine ? <Button onClick={() => open(c.id)} label={`Open ${c.name}`}>Open</Button> : owner ? <Button disabled={busy} onClick={() => send({ path: `/clients/${c.id}/join`, then: () => open(c.id) })} label={`Join ${c.name}`}>Join and open</Button> : <Mut small>Ask an owner to invite you</Mut>,
                                 ])} />

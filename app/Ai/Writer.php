@@ -3,12 +3,12 @@
 namespace App\Ai;
 
 use App\Catalog\Facts;
+use App\Catalog\Keywords;
 use App\Models\BrandProfile;
 use App\Models\Campaign;
 use App\Models\ContentItem;
 use App\Models\Lead;
 use App\Models\Product;
-use App\Models\ResearchProject;
 use App\Support\Audit;
 
 /** Turns AI answers into drafts people can review. */
@@ -18,8 +18,7 @@ class Writer
 
     public function listing(Product $product): ContentItem
     {
-        $words = collect(ResearchProject::where('status', 'complete')->latest('id')->value('findings')['keywords'] ?? [])->pluck('words')->flatten()->all();
-        $d = $this->ai->run($this->prompts->listing($product, $words))->data;
+        $d = $this->ai->run($this->prompts->listing($product, Keywords::for($product)))->data;
 
         return $this->save(['type' => 'listing', 'product_id' => $product->id, 'title' => $d['title'], 'body' => $d['description'], 'meta' => ['meta_title' => mb_substr($d['meta_title'], 0, 250), 'meta_description' => $d['meta_description'], 'keywords' => $d['keywords'], 'positioning' => $d['positioning'], 'faqs' => array_slice($d['faqs'], 0, 10)]], $d['to_confirm']);
     }

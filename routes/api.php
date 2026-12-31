@@ -11,6 +11,7 @@ use App\Http\Controllers\Tenant\ClientController;
 use App\Http\Controllers\Tenant\ConnectController;
 use App\Http\Controllers\Tenant\ContactController;
 use App\Http\Controllers\Tenant\HomeController;
+use App\Http\Controllers\Tenant\KeywordController;
 use App\Http\Controllers\Tenant\LeadController;
 use App\Http\Controllers\Tenant\PriceController;
 use App\Http\Controllers\Tenant\ProductController;
@@ -139,6 +140,11 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['run', 'appr
         });
     });
     Route::post('/connect/{provider}/start', [OAuthController::class, 'start'])->whereIn('provider', ['shopify', 'etsy', 'alibaba', 'meta', 'google', 'pinterest', 'mailchimp'])->middleware('can.do:stores.manage');
+    Route::controller(KeywordController::class)->prefix('keywords')->group(function () {
+        Route::get('/', 'index');
+        Route::post('/', 'store')->middleware('can.do:content.write');
+        Route::patch('/{keyword}', 'update')->middleware('can.do:content.write')->whereNumber('keyword');
+    });
     Route::controller(ResearchController::class)->prefix('research')->group(function () {
         Route::get('/', 'index');
         Route::get('/{project}', 'show');

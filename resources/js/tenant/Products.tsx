@@ -11,7 +11,7 @@ import { Score, Status, useGoal } from './shared';
 import { PROVIDERS, TYPES } from './types';
 
 type Product = { id: number; title: string; sku: string | null; price: string | null; currency: string | null; stock: number | null; score: number; images: string[] | null; store: { id: number; name: string; platform: string; status?: string } };
-type Full = Product & { unit_cost: string | null; prices: { ready: boolean; rules: Rules; check: PriceCheck | null }; facts: string[] | null; not_true: string[] | null; description: string | null; meta_title: string | null; meta_description: string | null; url: string | null; specs: { name?: string; value?: string }[] | null; variants: number; options: { title: string; sku: string | null; price: string | number | null; stock: number | null }[] | null; updated_at: string; checks: { label: string; passed: boolean; points: number }[]; drafts: { id: number; type: string; title: string; status: string; meta: { positioning?: string } | null; created_at: string }[]; last_change: { id: number; executed_at: string; can_undo: boolean; reviewer: { name: string } | null } | null };
+type Full = Product & { missing_words: string[]; unit_cost: string | null; prices: { ready: boolean; rules: Rules; check: PriceCheck | null }; facts: string[] | null; not_true: string[] | null; description: string | null; meta_title: string | null; meta_description: string | null; url: string | null; specs: { name?: string; value?: string }[] | null; variants: number; options: { title: string; sku: string | null; price: string | number | null; stock: number | null }[] | null; updated_at: string; checks: { label: string; passed: boolean; points: number }[]; drafts: { id: number; type: string; title: string; status: string; meta: { positioning?: string } | null; created_at: string }[]; last_change: { id: number; executed_at: string; can_undo: boolean; reviewer: { name: string } | null } | null };
 
 /** As many as one request to the agent may hold. */
 const MOST = 25;
@@ -58,7 +58,7 @@ export function Products() {
                             )}
                             {picked.length >= MOST && <Mut small>{`The agent takes up to ${MOST} products at a time.`}</Mut>}
                             <Table head={['Product', 'Store', 'Price', 'Stock', 'Score', '']} empty={Object.keys(f).length ? 'No product matches. Change the filters.' : <>No products yet. <Link className="link" to="/connect">Connect your store or upload a file</Link></>}
-                                rows={d.page.data.map((p) => [
+                                keys={d.page.data.map((x) => x.id)} rows={d.page.data.map((p) => [
                                     <label className="flex items-center gap-3">{edit && <input type="checkbox" aria-label={`Choose ${p.title}`} checked={picked.includes(p.id)} disabled={picked.length >= MOST && !picked.includes(p.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, p.id] : picked.filter((x) => x !== p.id))} className="accent-blue size-5 flex-none" />}<Photo src={p.images?.[0]} /><span className="min-w-0">{p.title}</span></label>, p.store.name, money(p.price, p.currency),
                                     p.stock === null ? '' : <span className="whitespace-nowrap">{number(p.stock)} {p.stock <= d.low_stock && <Pill tone="wait">Low</Pill>}</span>, <Score n={p.score} />, <Button to={`/products/${p.id}`} label={`Open ${p.title}`}>Open</Button>,
                                 ])} />
@@ -88,7 +88,7 @@ export function Restock() {
                 {(d) => (
                     <Card>
                         <Table head={['Product', 'In stock', 'Sold', 'Lasts about', 'Order', '']} empty="Nothing runs out soon. Products appear here when a connected shop reports stock and at least two weeks of orders."
-                            rows={d.products.map((p) => [
+                            keys={d.products.map((x) => x.id)} rows={d.products.map((p) => [
                                 <Link className="link" to={`/products/${p.id}`}>{p.title}</Link>, number(p.stock), `${number(p.units)} in ${p.days} days`, p.stock === 0 ? <Pill tone="bad">Sold out</Pill> : p.left === 0 ? 'Less than a day' : many(p.left, 'day'), many(p.order, 'piece'),
                                 can('content.write') && (made.includes(p.id) ? <Pill tone="ok">Task made</Pill> : <Button disabled={busy} label={`Make a task to order ${p.title}`} onClick={() => send({ path: '/tasks', body: { title: `Order again: ${p.title}`.slice(0, 250), details: `About ${p.order} pieces are enough for ${d.enough} days. In stock now: ${p.stock}.` }, say: 'Task created', then: () => setMade([...made, p.id]) })}>Make a task</Button>),
                             ])} />
@@ -116,7 +116,7 @@ export function Still() {
                 {(d) => (
                     <Card>
                         <Table head={['Product', 'In stock', 'Worth', 'Last sold', 'Listing score', '']} empty={`Nothing to show. Products appear here when a connected shop reports stock and more than ${d.days} days of orders.`}
-                            rows={d.page.data.map((p) => [
+                            keys={d.page.data.map((x) => x.id)} rows={d.page.data.map((p) => [
                                 <Link className="link" to={`/products/${p.id}`}>{p.title}</Link>, number(p.stock), p.price === null ? '' : money(Number(p.price) * p.stock, p.currency), p.last_sold ? day(p.last_sold.slice(0, 10)) : 'No sale known', <Score n={p.score} />,
                                 can('content.write') && <Row><Button to={`/studio/new?product=${p.id}`} label={`Write a post about ${p.title}`}>Write a post</Button>{made.includes(p.id) ? <Pill tone="ok">Task made</Pill> : <Button disabled={busy} label={`Make a task for ${p.title}`} onClick={() => send({ path: '/tasks', body: { title: `Not selling: ${p.title}`.slice(0, 250), details: `No sale in ${d.days} days. In stock: ${p.stock}. Check the text, the photos and the price.` }, say: 'Task created', then: () => setMade([...made, p.id]) })}>Make a task</Button>}</Row>,
                             ])} />
@@ -176,6 +176,7 @@ export function Product() {
                                 <Card title={<>Why the score is <Score n={p.score} /></>}>
                                     <Rows>{p.checks.map((c) => <Line key={c.label} title={c.label} text={c.passed ? undefined : `Worth ${c.points} points`}><Pill tone={c.passed ? 'ok' : 'bad'}>{c.passed ? 'Good' : 'Missing'}</Pill></Line>)}</Rows>
                                 </Card>
+                                {p.missing_words.length > 0 && <Card title="Words buyers use"><Mut>These fit the product but are not in its listing yet. “Write a better listing” uses them where they are true.</Mut><Bullets items={p.missing_words} /><Link className="link" to="/research/keywords">All keywords</Link></Card>}
                                 <PriceCard p={p} />
                                 <Card title="Texts for this product">
                                     {p.drafts.length ? <Rows>{p.drafts.map((d) => <Line key={d.id} title={<Link className="link" to={`/studio/${d.id}`}>{d.title}</Link>} text={`${TYPES[d.type]}, ${when(d.created_at)}`}><Status of={d.status} /></Line>)}</Rows> : <Mut>None yet.</Mut>}

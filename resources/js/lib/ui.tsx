@@ -84,7 +84,8 @@ export const Line = ({ title, text, children }: { title: ReactNode; text?: React
     </li>
 );
 /** A table on wide screens; on a phone every row becomes a small card, so nothing is hidden sideways. */
-export function Table({ head, rows, empty = 'Nothing here yet.' }: { head: string[]; rows: ReactNode[][]; empty?: ReactNode }) {
+/** Give "keys" when rows hold buttons or fields, so that a button never turns into the one of another row. */
+export function Table({ head, rows, keys, empty = 'Nothing here yet.' }: { head: string[]; rows: ReactNode[][]; keys?: (string | number)[]; empty?: ReactNode }) {
     if (!rows.length) return <Mut>{empty}</Mut>;
     return (
         <div className="relative overflow-x-auto">
@@ -94,7 +95,7 @@ export function Table({ head, rows, empty = 'Nothing here yet.' }: { head: strin
                 </thead>
                 <tbody className="max-md:divide-line max-md:block max-md:divide-y">
                     {rows.map((r, i) => (
-                        <tr key={i} className="max-md:block max-md:py-3 max-md:first:pt-0 max-md:last:pb-0">
+                        <tr key={keys?.[i] ?? i} className="max-md:block max-md:py-3 max-md:first:pt-0 max-md:last:pb-0">
                             {r.map((c, k) =>
                                 k ? (
                                     <td key={k} className="md:border-line align-middle max-md:flex max-md:items-center max-md:justify-between max-md:gap-4 max-md:py-1.5 max-md:text-right md:border-b md:px-3 md:py-3 md:last:pr-0">

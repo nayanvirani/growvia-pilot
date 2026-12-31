@@ -10,6 +10,7 @@ use App\Approvals\Approvals;
 use App\Billing\LimitReached;
 use App\Billing\PlanLimits;
 use App\Catalog\Catalog;
+use App\Catalog\Keywords;
 use App\Leads\DirectorySearch;
 use App\Leads\Leads;
 use App\Models\AgentRun;
@@ -393,6 +394,7 @@ class Specialists
         ] : null;
         unset($findings['changes']);
         $project->update(['status' => 'complete', 'error' => null, 'findings' => $findings, 'changes' => $changes, 'researched_at' => now(), 'sources' => array_map(fn ($s) => ['url' => $s['url'], 'title' => $s['title'], 'read_at' => now()->toIso8601String()], $sources)]);
+        Keywords::collect($project);
     }
 
     /** The cap protects the owner's credits and the platform's cost. Work already done is kept. */

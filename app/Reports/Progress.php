@@ -129,10 +129,10 @@ class Progress
         }
     }
 
-    /** The currency most orders are in. */
+    /** The currency most of the newest orders are in. */
     private function currency(): string
     {
-        return Order::groupBy('currency')->orderByRaw('COUNT(*) DESC')->value('currency')
+        return Order::fromSub(Order::latest('placed_at')->limit(200)->select(['tenant_id', 'currency']), 'orders')->groupBy('currency')->orderByRaw('COUNT(*) DESC')->value('currency')
             ?? Store::where('status', 'connected')->whereNotNull('currency')->value('currency') ?? 'INR';
     }
 
