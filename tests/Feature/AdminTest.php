@@ -240,7 +240,7 @@ class AdminTest extends TestCase
     {
         $this->browser()->actingAs($this->admin(), 'admin');
         $growth = Plan::where('slug', 'growth')->first();
-        $body = ['name' => 'Growth', 'price_inr' => 3499, 'limits' => ['stores' => 4, 'ai_credits' => 1, 'leads' => 1, 'workflows' => 1, 'members' => 1]];
+        $body = ['name' => 'Growth', 'price_inr' => 3499, 'limits' => ['stores' => 4, 'ai_credits' => 1, 'leads' => 1, 'workflows' => 1, 'members' => 1, 'workspaces' => 0, 'white_label' => 0]];
         $this->putJson("/api/admin/plans/{$growth->id}", $body)->assertOk();
         $this->assertSame(4, $growth->fresh()->limits['stores']);
         $this->putJson("/api/admin/plans/{$growth->id}", $body + ['active' => false])->assertUnprocessable();

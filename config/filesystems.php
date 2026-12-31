@@ -33,6 +33,9 @@ return [
         'local' => [
             'driver' => 'local',
             'root' => storage_path('app/private'),
+            // The web server and the workers are different users in one group, and both write pictures.
+            'visibility' => 'private',
+            'permissions' => ['file' => ['public' => 0660, 'private' => 0660], 'dir' => ['public' => 0770, 'private' => 0770]],
             'serve' => true,
             'throw' => false,
             'report' => false,

@@ -23,7 +23,7 @@ The last command installs three systemd user services. They start with the machi
 | --- | --- |
 | `growvia-pilot-queue` | Store updates, publishing, e-mail, automations |
 | `growvia-pilot-agent` | The AI agent, apart from the rest so a long setup never holds up other work |
-| `growvia-pilot-scheduler` | Planned posts, billing dates, hourly store updates, weekly reports |
+| `growvia-pilot-scheduler` | Planned posts, billing dates, hourly store updates, weekly reports, nightly clean-up |
 
 After every update run `php artisan queue:restart`, so the workers load the new code at once.
 
@@ -63,7 +63,10 @@ php artisan growvia:admin you@example.com --name="Your name"
 php artisan test       # SQLite in memory
 composer test:mysql    # needs an empty growvia_pilot_test database
 npm run types
+bash tests/load/run.sh # load test, about a minute
 ```
+
+The load test makes its own `<database>_load` database and removes it afterwards. Run it on a computer that is not serving customers.
 
 ## Configuration
 
@@ -78,14 +81,14 @@ Each page under `/admin/providers` explains the setup step by step and shows the
 | Meta | Publishing to Facebook Pages, ad results |
 | Google | Analytics and Ads results |
 | Pinterest | Publishing Pins |
-| Mailchimp | E-mail campaigns and results |
+| Mailchimp | E-mail campaigns and results, and customers who agreed to e-mails |
 | OpenStreetMap | Business directory search for leads |
 
 These integrations are tested against simulated responses. Try each one with a real account before offering it to customers.
 
 ## Automatic switching
 
-AI and e-mail providers are kept in an ordered list at `/admin/providers`. The first ready one does the work. When it reaches a limit, runs out of credit, fails or rejects its key, it rests and the next one takes over. It is used again when its limit resets.
+AI, picture and e-mail providers are kept in an ordered list at `/admin/providers`. The first ready one does the work. When it reaches a limit, runs out of credit, fails or rejects its key, it rests and the next one takes over. It is used again when its limit resets.
 
 - An e-mail moves on only when a provider clearly refused it. If it may have been accepted, it is not sent twice.
 - Free tiers that may train on content never receive customer details, unless that rule is switched off.
@@ -95,6 +98,14 @@ AI and e-mail providers are kept in an ordered list at `/admin/providers`. The f
 
 `app/Agent` runs one specialist per step: business, brand voice, market, keywords, competitors, listings, buyers, content, campaigns and automations. A step that cannot run is left out with a reason, and the others go on. Competitors need web search and buyers need a business directory; both are set at `/admin`.
 
+## Pictures
+
+Every photo or AI picture is cut to the size of each platform (square, tall post, story, Pin, link). Cutting the shop's own photo needs no provider; AI pictures need one at `/admin/providers/image`. The owner confirms that an AI picture is honest before it can be approved. Files are kept in `storage/app/private/media`, so include that folder in backups. Channels fetch pictures from `/media/...`, which needs a public address.
+
+## Checking an AI model
+
+`/admin/providers/ai` runs seven fixed tasks against a provider and lists every rule it broke, such as an invented number. Run it after changing a model. The rules are automatic checks, not a judgement of style.
+
 ## Billing
 
 There is no payment gateway. Collect the payment yourself, then record it at `/admin/workspaces`, choosing the plan and the exact cycle it covers. The workspace status follows from the recorded cycles:
@@ -102,6 +113,23 @@ There is no payment gateway. Collect the payment yourself, then record it at `/a
 - A cycle covering today makes the workspace active on that plan. A future cycle starts by itself.
 - After the last cycle or trial ends there is a grace period, then the workspace becomes read-only until the next payment.
 - A wrong entry can be corrected or voided. Voided entries stay in the history.
+- Extra AI credits are recorded on the workspace too. They are used after the monthly ones and do not run out of date.
+- `/admin/business` works out recurring revenue, lost customers and AI cost from these entries.
+
+## Agencies
+
+A plan with client workspaces lets its owner add one workspace per client under Settings, Clients. Clients follow the agency's plan and cycle and share its limits, while their data stays apart. If the plan also allows an own brand, clients see the agency's name and logo in the app and in e-mails. The sign-in page and password e-mails keep the platform's name.
+
+## Old data
+
+`growvia:clean` runs every night at 03:20 and deletes what is older than the months set at `/admin/settings/privacy`. 0 keeps it for good.
+
+| Data | Default |
+| --- | --- |
+| Leads nobody works with | 24 months |
+| Activity and notices | 24 months |
+| AI records | 13 months |
+| Customers, orders | Kept |
 
 ## Moving to PostgreSQL
 
@@ -116,6 +144,7 @@ Install `pdo_pgsql`, set `DB_CONNECTION=pgsql` with its host, port and credentia
 | `app/Stores`, `app/Channels` | Store and marketing connections |
 | `app/Catalog`, `app/Leads`, `app/Workflows`, `app/Reports` | Products, buyers, automations, weekly reports |
 | `app/Approvals` | The only way to an outside action |
+| `app/Contacts`, `app/Pictures` | Customers and their consent, pictures and sizes |
 | `app/Billing`, `app/Platform`, `app/Tenancy` | Payment cycles, settings and sign-in, workspace separation |
 | `app/Http/Controllers/Tenant` | API under `/api` |
 | `app/Http/Controllers/Admin` | API under `/api/admin` |

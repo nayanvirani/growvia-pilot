@@ -1,0 +1,70 @@
+<?php
+
+namespace App\Http\Controllers\Tenant;
+
+use App\Billing\PlanLimits;
+use App\Http\Controllers\Controller;
+use App\Models\Approval;
+use App\Models\Product;
+use App\Support\Audit;
+use App\Tenancy\TenantContext;
+use App\Tenancy\Workspaces;
+use Illuminate\Http\Request;
+
+/** Client workspaces of an agency, and the agency's own brand in them. */
+class ClientController extends Controller
+{
+    public function __construct(private TenantContext $context, private PlanLimits $limits) {}
+
+    public function index(Request $request)
+    {
+        $agency = $this->context->tenant();
+        abort_if($agency->parent_id !== null, 404);
+        $clients = $agency->clients()->withCount('users')->withExists(['users as mine' => fn ($q) => $q->whereKey($request->user()->id)])->orderBy('name')->get(['id', 'name', 'status', 'onboarded_at', 'created_at']);
+        $count = fn ($query) => $query->whereIn('tenant_id', $clients->modelKeys())->groupBy('tenant_id')->selectRaw('tenant_id, COUNT(*) as n')->toBase()->pluck('n', 'tenant_id');
+        $products = $count(Product::acrossTenants());
+        $pending = $count(Approval::acrossTenants()->where('status', 'pending'));
+
+        return [
+            'clients' => $clients->map(fn ($c) => $c->only(['id', 'name', 'status', 'users_count', 'created_at']) + ['mine' => (bool) $c->mine, 'onboarded' => $c->onboarded_at !== null, 'products' => $products[$c->id] ?? 0, 'pending' => $pending[$c->id] ?? 0]),
+            'limit' => $this->limits->limit('workspaces'), 'white_label' => $this->limits->limit('white_label') > 0,
+            'branding' => ($agency->branding ?? []) + ['name' => null, 'logo_url' => null, 'support_email' => null],
+        ];
+    }
+
+    public function store(Request $request, Workspaces $workspaces)
+    {
+        $this->ownerOnly();
+        $name = $request->validate(['name' => 'required|string|max:120'])['name'];
+
+        return response()->json(['id' => $workspaces->addClient($this->context->tenant(), $name)->id], 201);
+    }
+
+    /** For an owner of the agency who was not one when the client was added. */
+    public function join(Request $request, int $client)
+    {
+        $this->ownerOnly();
+        $tenant = $this->context->tenant()->clients()->findOrFail($client);
+        $tenant->users()->syncWithoutDetaching([$request->user()->id => ['role' => 'owner']]);
+        $this->context->run($tenant, fn () => Audit::log('member.joined', $request->user()->email, ['role' => 'owner']));
+
+        return response()->noContent();
+    }
+
+    public function brand(Request $request)
+    {
+        $this->ownerOnly();
+        abort_unless($this->limits->limit('white_label') > 0, 403, 'Your plan does not include your own brand.');
+        $data = $request->validate(['name' => 'nullable|string|max:80', 'logo_url' => 'nullable|url:https|max:500', 'support_email' => 'nullable|email|max:190']);
+        $this->context->tenant()->update(['branding' => array_filter($data) ?: null]);
+        Audit::log('workspace.brand_changed', $data['name'] ?? null);
+
+        return $this->index($request);
+    }
+
+    private function ownerOnly(): void
+    {
+        abort_if($this->context->tenant()->parent_id !== null, 404);
+        abort_unless($this->context->role() === 'owner', 403, 'Only an owner can do this.');
+    }
+}

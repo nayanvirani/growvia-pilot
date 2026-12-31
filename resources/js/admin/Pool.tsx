@@ -9,15 +9,17 @@ import { useGroup, useSettings, type Values } from './shared';
 
 type Provider = {
     id: number; driver: string; name: string; enabled: boolean; daily_limit: number | null; monthly_limit: number | null; minute_limit: number | null; monthly_budget: string | null; rest_reason: string | null; last_error: string | null; last_used_at: string | null;
-    config: Record<string, any>; resting_until: string | null; usage: { today: number; month: number; cost: number }; state: 'in_use' | 'ready' | 'resting' | 'off';
+    check: Quality | null; config: Record<string, any>; resting_until: string | null; usage: { today: number; month: number; cost: number }; state: 'in_use' | 'ready' | 'resting' | 'off';
 };
-type Service = { name: string; cost: string; offer: string; keys?: string | null; site?: string | null; url?: string | null; host?: string; username?: string; model?: string; daily?: number; monthly?: number; trains?: boolean; price_in?: number; price_out?: number; steps?: string[] };
+type Service = { name: string; cost: string; offer: string; keys?: string | null; site?: string | null; url?: string | null; host?: string; username?: string; model?: string; daily?: number; monthly?: number; trains?: boolean; price?: number; price_in?: number; price_out?: number; steps?: string[] };
 type Data = { providers: Provider[]; catalogue: Record<string, Service>; log: { message: string; created_at: string }[] };
-type Kind = 'ai' | 'mail';
+type Kind = 'ai' | 'mail' | 'image';
+type Quality = { status: 'running' | 'done' | 'failed'; model: string | null; passed: number; total: number; results: { name: string; ok: boolean; detail: string }[] | null; created_at: string };
+const KINDS: Record<Kind, string> = { ai: 'AI providers', mail: 'E-mail providers', image: 'Picture providers' };
 
 const STATE: Record<Provider['state'], [string, Tone]> = { in_use: ['In use', 'ok'], ready: ['Ready', 'info'], resting: ['Resting', 'wait'], off: ['Off', 'off'] };
 const costTone = (c: string): Tone => (/^free/i.test(c) ? 'ok' : /trial|first|check/i.test(c) ? 'wait' : 'off');
-const usePool = (kind: Kind) => useGet<Data>(`/providers/${kind}`, () => 30_000);
+const usePool = (kind: Kind) => useGet<Data>(`/providers/${kind}`, (d) => (d?.providers.some((p) => p.check?.status === 'running') ? 5000 : 30_000));
 
 /** The ordered list both kinds share. */
 function Order({ kind, d }: { kind: Kind; d: Data }) {
@@ -68,6 +70,7 @@ export function AiPool() {
                     <>
                         <Order kind="ai" d={d} />
                         <Split side={<><Load q={s}>{(x) => <AiRules values={x.values.ai} />}</Load><Log d={d} /></>}>
+                            {d.providers.length > 0 && <Checks d={d} />}
                             <Card title="When does it switch?">
                                 <Bullets items={['The daily, monthly or per-minute limit is reached', 'The credit has run out or your spending cap is reached', 'The provider is down or does not answer in time', 'The key is rejected']} />
                                 <Mut>A resting provider is used again when its limit resets. A workspace pays 1 credit per draft, however many providers were tried.</Mut>
@@ -77,6 +80,80 @@ export function AiPool() {
                 )}
             </Load>
         </Page>
+    );
+}
+
+/** Runs the platform's own tasks through a model and shows which rules it broke. */
+function Checks({ d }: { d: Data }) {
+    const { send, now } = useSend();
+    const [open, setOpen] = useState<number | null>(null);
+    return (
+        <Card title="Does the model follow the rules?">
+            <Mut>Seven tasks with a made-up shop: lengths, invented numbers and materials, words to avoid, hidden orders in product texts, sources and polite messages. Run it after you choose a model. It uses seven requests of that provider and no customer credits.</Mut>
+            <Rows>
+                {d.providers.map((p) => {
+                    const c = p.check;
+                    const path = `/providers/ai/${p.id}/check`;
+                    return (
+                        <Line key={p.id} title={p.name} text={c ? <>{c.model}, {when(c.created_at)}{open === p.id && c.results && <ul className="mt-2 flex flex-col gap-1.5">{c.results.map((r) => <li key={r.name}><Pill tone={r.ok ? 'ok' : 'bad'}>{r.ok ? 'Good' : 'Problem'}</Pill> <b>{r.name}</b>{!r.ok && `: ${r.detail}`}</li>)}</ul>}</> : 'Not checked yet'}>
+                            {c?.status === 'done' && <Pill tone={c.passed === c.total ? 'ok' : c.passed >= c.total - 2 ? 'wait' : 'bad'}>{c.passed} of {c.total} good</Pill>}
+                            {c?.status === 'running' && <Pill tone="info">Running</Pill>}
+                            {c?.status === 'failed' && <Pill tone="bad">Did not finish</Pill>}
+                            {c?.results && <Button onClick={() => setOpen(open === p.id ? null : p.id)} label={`Details of ${p.name}`}>{open === p.id ? 'Hide' : 'Details'}</Button>}
+                            <Button busy={now === path} disabled={c?.status === 'running'} onClick={() => send({ path })} label={`Check ${p.name}`}>Check now</Button>
+                        </Line>
+                    );
+                })}
+            </Rows>
+        </Card>
+    );
+}
+
+export function ImagePool() {
+    const q = usePool('image');
+    const s = useSettings();
+    return (
+        <Page title="Picture providers" lead="They make AI pictures for posts, Pins and e-mails. When a limit is reached, the next one takes over by itself." back={['Providers', '/providers']} actions={<Button to="/providers/image/add" kind="main">Add a picture provider</Button>}>
+            <How steps={['Add a provider that can make pictures. Most of them cost money for each picture.', 'Set a spending limit for the month.', 'Decide how many AI credits a customer pays for one picture.']} />
+            <Load q={q}>
+                {(d) => (
+                    <>
+                        <Order kind="image" d={d} />
+                        <Split side={<Log d={d} />}>
+                            <Load q={s}>{(x) => <PictureRules values={x.values.pictures} />}</Load>
+                            <Card title="What customers see"><Bullets items={['Every AI picture is marked, and the owner confirms that it is honest before it goes out.', 'Making every size from their own photo is free and works without a provider.', 'Facebook, Pinterest and mail programs fetch pictures from your address, so it must be public.']} /></Card>
+                        </Split>
+                    </>
+                )}
+            </Load>
+        </Page>
+    );
+}
+function PictureRules({ values }: { values: Values }) {
+    const g = useGroup('pictures', values);
+    return <Card title="Price for customers"><form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); g.save(); }}><Field label="AI credits for one picture" type="number" min={1} max={100} {...g.at('ai.picture_credits')} hint="A text costs 1 credit" required /><Button submit kind="main" busy={g.busy}>Save</Button></form></Card>;
+}
+
+export const ImageProvider = () => <Entry kind="image" title="Add a picture provider" lead="Choose from the list, paste its key and test it." Form={ImageForm} />;
+function ImageForm({ driver, s, old }: { driver: string; s: Service; old?: Provider }) {
+    const go = useNavigate();
+    const { send, now, errors } = useSend<{ message: string }>();
+    const c = old?.config ?? {};
+    const f = useForm({ name: old?.name ?? s.name, key: '', url: c.url ?? s.url ?? '', model: c.model ?? s.model ?? '', price: String(c.price ?? s.price ?? ''), daily: String(old?.daily_limit ?? ''), monthly: String(old?.monthly_limit ?? ''), budget: String(old?.monthly_budget ? Number(old.monthly_budget) : '') }, errors);
+    const [result, setResult] = useState('');
+    const v = f.values;
+    const at = (k: 'key' | 'url' | 'model' | 'price') => ({ value: v[k], onValue: (x: string) => f.set(k, x), error: errors[`config.${k}`] });
+    const body = { id: old?.id, driver, name: v.name, daily_limit: n(v.daily), monthly_limit: n(v.monthly), monthly_budget: n(v.budget), config: { key: v.key || null, url: v.url || null, model: v.model || null, price: n(v.price) } };
+    const path = old ? `/providers/image/${old.id}` : '/providers/image';
+    return (
+        <form onSubmit={(e) => { e.preventDefault(); send({ method: old ? 'PUT' : 'POST', path, body, say: old ? 'Saved' : 'Added to the list', then: () => go('/providers/image') }); }}>
+            <Steps steps={[
+                !old && { title: 'Get a key', state: 'now', body: <><Bullets items={s.steps ?? []} />{s.keys && <p><Out to={s.keys}>Open {s.keys.replace('https://', '')}</Out></p>}</> },
+                { title: old ? 'Connection' : 'Paste it here', state: 'now', body: <><Field label="API key" type="password" {...at('key')} placeholder={old ? 'Saved. Type to replace it' : ''} hint="It is encrypted and never shown again." autoComplete="off" required={!old} /><Grid min={260}><Field label="Address" type="url" {...at('url')} hint={driver === 'custom' ? 'Starts with https:// and usually ends with /v1' : 'Filled in for you'} required /><Field label="Model name" {...at('model')} hint={driver === 'custom' ? undefined : 'Filled in for you. Change it when the provider has a newer one'} required /><Field label="Name in your list" {...f.at('name')} required /></Grid></> },
+                { title: 'Set your own limits', body: <><Grid min={200}><Field label="Price for one picture, USD" type="number" min={0} step="0.001" {...at('price')} hint="From the provider’s price page" /><Field label="Spend a month, USD" type="number" min={0} step="0.01" value={v.budget} onValue={(x) => f.set('budget', x)} error={errors.monthly_budget} hint="Needs the price for one picture" /><Field label="Pictures a day" type="number" min={1} value={v.daily} onValue={(x) => f.set('daily', x)} error={errors.daily_limit} /><Field label="Pictures a month" type="number" min={1} value={v.monthly} onValue={(x) => f.set('monthly', x)} error={errors.monthly_limit} /></Grid><Mut>Empty means no limit.</Mut></> },
+                { title: old ? 'Test and save' : 'Test and add', body: <><Mut>The test makes one real picture, so the provider may charge you for it.</Mut><Row><Button busy={now === '/providers/image/test'} onClick={() => { setResult(''); send({ path: '/providers/image/test', body, then: (r) => setResult(r.message) }); }}>Make a test picture</Button><Button submit kind="main" busy={now === path}>{old ? 'Save' : 'Add to the list'}</Button><Button to="/providers/image">Cancel</Button></Row>{result && <Note tone="ok">{result}</Note>}</> },
+            ]} />
+        </form>
     );
 }
 
@@ -141,7 +218,7 @@ function Catalogue({ kind, d }: { kind: Kind; d: Data }) {
     return (
         <Card title="1. Choose a provider">
             <Mut>Free limits checked on the providers’ own pages on 31 December 2026. They change often, so check before you rely on them.</Mut>
-            <Table head={['Provider', 'Cost', 'What you get', kind === 'ai' ? 'Get a key at' : 'Website', '']} rows={Object.entries(d.catalogue).map(([k, s]) => { const site = s.keys ?? s.site; return [s.name, <Pill tone={costTone(s.cost)}>{s.cost}</Pill>, s.offer, site ? <Out to={site}>{site.replace(/^https:\/\/(www\.)?/, '')}</Out> : '', <Button onClick={() => { setParams({ use: k }); scrollTo(0, 0); }} label={`Add ${s.name}`}>Add</Button>]; })} />
+            <Table head={['Provider', 'Cost', 'What you get', kind !== 'mail' ? 'Get a key at' : 'Website', '']} rows={Object.entries(d.catalogue).map(([k, s]) => { const site = s.keys ?? s.site; return [s.name, <Pill tone={costTone(s.cost)}>{s.cost}</Pill>, s.offer, site ? <Out to={site}>{site.replace(/^https:\/\/(www\.)?/, '')}</Out> : '', <Button onClick={() => { setParams({ use: k }); scrollTo(0, 0); }} label={`Add ${s.name}`}>Add</Button>]; })} />
         </Card>
     );
 }
@@ -158,7 +235,7 @@ function Entry({ kind, Form, title, lead }: { kind: Kind; title: string; lead: s
                 const driver = old?.driver ?? params.get('use') ?? '';
                 const s = d.catalogue[driver];
                 return (
-                    <Page title={old ? `Edit ${old.name}` : s ? `Add ${s.name}` : title} lead={lead} back={[kind === 'ai' ? 'AI providers' : 'E-mail providers', `/providers/${kind}`]} actions={add && s && <Button onClick={() => setParams({})}>Choose another</Button>}>
+                    <Page title={old ? `Edit ${old.name}` : s ? `Add ${s.name}` : title} lead={lead} back={[KINDS[kind], `/providers/${kind}`]} actions={add && s && <Button onClick={() => setParams({})}>Choose another</Button>}>
                         {s ? <Form key={driver + (old?.id ?? '')} driver={driver} s={s} old={old} /> : <Catalogue kind={kind} d={d} />}
                     </Page>
                 );

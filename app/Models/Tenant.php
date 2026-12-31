@@ -5,17 +5,46 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Tenant extends Model
 {
     protected function casts(): array
     {
-        return ['profile' => 'array', 'agent' => 'array', 'weekly_report' => 'boolean', 'last_report_on' => 'date', 'agent_next_at' => 'datetime', 'onboarded_at' => 'datetime'];
+        return ['profile' => 'array', 'branding' => 'array', 'agent' => 'array', 'weekly_report' => 'boolean', 'last_report_on' => 'date', 'agent_next_at' => 'datetime', 'onboarded_at' => 'datetime'];
     }
 
     public function plan(): BelongsTo
     {
         return $this->belongsTo(Plan::class);
+    }
+
+    /** The agency this client workspace belongs to. */
+    public function parent(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'parent_id');
+    }
+
+    public function clients(): HasMany
+    {
+        return $this->hasMany(self::class, 'parent_id');
+    }
+
+    /** The workspace that pays: the agency, or this one. */
+    public function root(): self
+    {
+        return $this->parent_id ? $this->loadMissing('parent')->parent : $this;
+    }
+
+    /** The agency's own name and logo, shown in its client workspaces when the plan includes it. */
+    public function brand(): ?array
+    {
+        if (! $this->parent_id) {
+            return null;
+        }
+        $agency = $this->root()->loadMissing('plan');
+
+        return ($agency->plan->limits['white_label'] ?? 0) && ! empty($agency->branding['name']) ? $agency->branding : null;
     }
 
     public function users(): BelongsToMany

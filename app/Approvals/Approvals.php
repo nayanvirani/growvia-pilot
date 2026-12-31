@@ -10,6 +10,7 @@ use App\Models\Lead;
 use App\Models\Product;
 use App\Models\Suppression;
 use App\Models\Task;
+use App\Pictures\Pictures;
 use App\Platform\Providers;
 use App\Stores\Stores;
 use App\Support\Audit;
@@ -39,10 +40,10 @@ class Approvals
                 ['lead_id' => $item->lead_id, 'subject' => $item->title, 'body' => $item->body]],
             $item->type === 'listing' && $item->product && $item->product->store->platform !== 'csv' => ['publish_product', "Change the store listing: {$item->product->title}", 'store', [
                 'product_id' => $item->product_id, 'before' => $item->product->only(['title', 'description', 'meta_title', 'meta_description']),
-                'changes' => ['title' => $item->title, 'description' => $item->body, 'meta_title' => $item->meta['meta_title'] ?? null, 'meta_description' => $item->meta['meta_description'] ?? null],
+                'changes' => ['title' => $item->title, 'description' => self::withFaqs($item), 'meta_title' => $item->meta['meta_title'] ?? null, 'meta_description' => $item->meta['meta_description'] ?? null],
             ]],
             isset(Channels::FOR_TYPE[$item->type]) && ! $manual => $this->channelRequest($item),
-            default => ['approve_content', "Text: {$item->title}", null, ['type' => $item->type, 'title' => $item->title, 'body' => $item->body]],
+            default => ['approve_content', "Text: {$item->title}", null, ['type' => $item->type, 'title' => $item->title, 'body' => self::withFaqs($item)]],
         };
         $approval = Approval::create(['content_item_id' => $item->id, 'requested_by' => $userId, 'action_type' => $action, 'title' => mb_substr($title, 0, 250), 'needs' => $needs, 'payload' => $payload + ['publish_at' => $item->scheduled_at?->toIso8601String()]]);
         $item->update(['status' => 'review']);
@@ -51,13 +52,21 @@ class Approvals
         return $approval;
     }
 
+    /** What goes on the product page: the description and, unless switched off, the questions below it. */
+    public static function withFaqs(ContentItem $item): string
+    {
+        $faqs = $item->type === 'listing' && empty($item->meta['faqs_off']) ? ($item->meta['faqs'] ?? []) : [];
+
+        return trim($item->body.($faqs ? "\n\nCommon questions\n\n".implode("\n\n", array_map(fn ($f) => "{$f['question']}\n{$f['answer']}", $faqs)) : ''));
+    }
+
     private function channelRequest(ContentItem $item): array
     {
         $place = $item->destination ? $this->channels->destination($item, $item->destination) : $this->channels->defaultDestination($item);
         $provider = Channels::FOR_TYPE[$item->type];
         $text = ['title' => $item->title, 'body' => trim($item->body."\n\n".implode(' ', $item->meta['hashtags'] ?? []))];
 
-        return ['publish_channel', ($place ? "Publish to {$place['target_name']}" : 'Publish to '.Providers::name($provider)).": {$item->title}", $provider, ($place ?? ['provider' => $provider, 'link' => $item->meta['link'] ?? $item->product?->url, 'image_url' => $item->meta['image_url'] ?? $item->product?->images[0] ?? null]) + $text];
+        return ['publish_channel', ($place ? "Publish to {$place['target_name']}" : 'Publish to '.Providers::name($provider)).": {$item->title}", $provider, ($place ?? ['provider' => $provider, 'link' => $item->meta['link'] ?? $item->product?->url, 'image_url' => $item->meta['image_url'] ?? $item->product?->images[0] ?? null]) + $text + ['ai_picture' => Pictures::isAi($place['image_url'] ?? $item->meta['image_url'] ?? null)]];
     }
 
     public function decide(Approval $approval, bool $approve, ?string $note = null, bool $byRule = false): Approval

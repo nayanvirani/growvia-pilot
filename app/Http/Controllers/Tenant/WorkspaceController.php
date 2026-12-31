@@ -6,6 +6,7 @@ use App\Billing\Billing;
 use App\Billing\PlanLimits;
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
+use App\Models\CreditTopup;
 use App\Models\Invitation;
 use App\Models\Payment;
 use App\Models\Plan;
@@ -22,15 +23,16 @@ use Illuminate\Validation\Rule;
 
 class WorkspaceController extends Controller
 {
-    private const EXPORTED = ['Store', 'Product', 'Order', 'BrandProfile', 'ResearchProject', 'Icp', 'Lead', 'LeadSource', 'Suppression', 'Campaign', 'CampaignMetric', 'Payment', 'ContentItem', 'Task', 'Workflow', 'Approval', 'Report', 'AgentRun', 'AiUsage'];
+    private const EXPORTED = ['Store', 'Product', 'Order', 'BrandProfile', 'ResearchProject', 'Icp', 'Lead', 'LeadSource', 'Suppression', 'Campaign', 'CampaignMetric', 'Payment', 'ContentItem', 'Task', 'Workflow', 'Approval', 'Report', 'AgentRun', 'AiUsage', 'Contact', 'CreditTopup', 'Picture'];
 
     public function __construct(private TenantContext $context) {}
 
     public function store(Request $request, Workspaces $workspaces)
     {
         $data = $request->validate(['name' => 'required|string|max:120']);
-        if ($request->user()->tenants()->wherePivot('role', 'owner')->count() >= 20) {
-            throw new UserError('You already own 20 workspaces.');
+        // One free trial per owner. More workspaces are client workspaces of an agency plan.
+        if ($request->user()->tenants()->wherePivot('role', 'owner')->whereNull('parent_id')->exists()) {
+            throw new UserError('You already own a workspace. With an agency plan you can add client workspaces under Settings, Clients.');
         }
 
         return response()->json(['id' => $workspaces->create($request->user(), $data['name'])->id], 201);
@@ -38,7 +40,7 @@ class WorkspaceController extends Controller
 
     public function show()
     {
-        return $this->context->tenant()->only(['id', 'name', 'timezone', 'profile', 'shop_url', 'onboarded_at', 'weekly_report']);
+        return $this->context->tenant()->only(['id', 'name', 'timezone', 'profile', 'shop_url', 'onboarded_at', 'weekly_report']) + ['kept' => config('growvia.retention')];
     }
 
     public function update(Request $request)
@@ -83,7 +85,7 @@ class WorkspaceController extends Controller
         $token = Str::random(48);
         $limits->within('members', fn () => Invitation::create($data + ['token_hash' => hash('sha256', $token), 'invited_by' => $request->user()->id, 'expires_at' => now()->addDays(7)]));
         $url = url("/invite/{$token}");
-        Notification::route('mail', $data['email'])->notify(new WorkspaceInvitation($tenant->name, $data['role'] === 'readonly' ? 'a viewer' : $data['role'], $url));
+        Notification::route('mail', $data['email'])->notify((new WorkspaceInvitation($tenant->name, $data['role'] === 'readonly' ? 'a viewer' : $data['role'], $url))->brandedFor($tenant));
         Audit::log('member.invited', $data['email'], ['role' => $data['role']]);
 
         // Shown once, so it can also be shared by hand.
@@ -133,7 +135,13 @@ class WorkspaceController extends Controller
 
     public function billing(PlanLimits $limits)
     {
+        if ($this->context->tenant()->parent_id) {
+            // Prices and payments are between the agency and the platform.
+            return ['managed_by' => $this->context->tenant()->brand()['name'] ?? $this->context->tenant()->root()->name];
+        }
+
         return [
+            'managed_by' => null, 'topups' => CreditTopup::whereNull('voided_at')->latest('paid_on')->latest('id')->get(['id', 'credits', 'amount', 'currency', 'method', 'reference', 'paid_on']),
             'subscription' => Subscription::with('plan')->first(), 'usage' => $limits->summary(),
             'plans' => Plan::where('active', true)->orderBy('sort')->get(['id', 'name', 'price_inr', 'description', 'limits']),
             'payments' => Payment::with('plan:id,name')->whereNull('voided_at')->latest('cycle_start')->latest('id')->get(['id', 'plan_id', 'amount', 'currency', 'method', 'reference', 'paid_on', 'cycle_start', 'cycle_end']),
@@ -167,11 +175,11 @@ class WorkspaceController extends Controller
         }), 'workspace-export.json', ['Content-Type' => 'application/json']);
     }
 
-    public function destroy(Request $request)
+    public function destroy(Request $request, Workspaces $workspaces)
     {
         abort_unless($this->context->role() === 'owner', 403, 'Only an owner can delete the workspace.');
         $request->validate(['password' => 'required|current_password:web', 'name' => ['required', Rule::in([$this->context->tenant()->name])]]);
-        $this->context->tenant()->delete();
+        $workspaces->delete($this->context->tenant());
 
         return response()->noContent();
     }

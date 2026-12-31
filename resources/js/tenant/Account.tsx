@@ -79,7 +79,7 @@ function Reset() {
 
 function Invite({ signedIn, email }: { signedIn: boolean; email?: string }) {
     const { token } = useParams();
-    const q = useGet<{ email: string; role: string; workspace: string; has_account: boolean }>(`/invitations/${token}`);
+    const q = useGet<{ email: string; role: string; workspace: string; brand: { name: string } | null; has_account: boolean }>(`/invitations/${token}`);
     const { send, busy, errors } = useSend();
     const f = useForm({ name: '', password: '' }, errors);
     const go = () => { refresh(); location.assign('/'); };
@@ -87,7 +87,7 @@ function Invite({ signedIn, email }: { signedIn: boolean; email?: string }) {
     return (
         <Load q={q}>
             {(i) => (
-                <Front title={`Join ${i.workspace}`} lead={`You were invited as ${ROLES[i.role]}, for ${i.email}.`}>
+                <Front title={`Join ${i.workspace}`} lead={`${i.brand ? `${i.brand.name} invited you` : 'You were invited'} as ${ROLES[i.role]}, for ${i.email}.`}>
                     {signedIn && email === i.email ? (
                         <Button kind="main" full busy={busy} onClick={() => send({ path: `/invitations/${token}/accept`, then: go })}>Join the workspace</Button>
                     ) : signedIn ? (

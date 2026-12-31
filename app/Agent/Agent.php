@@ -318,7 +318,7 @@ class Agent
         Audit::alert($waiting ? "Your AI agent is done. {$waiting} things are ready for you to check." : 'Your AI agent is done.', 'info', $run->kind === 'setup' ? "/start/result/{$run->id}" : '/agent');
         $done = array_values(array_filter($run->steps, fn ($s) => $s['status'] === 'done'));
         $people = $tenant->managers()->get();
-        rescue(fn () => $people->each->notify(new AgentFinished($tenant->name, $run->title, array_map(fn ($s) => "{$s['title']}: {$s['note']}", $done), $waiting)));
+        rescue(fn () => $people->each->notify((new AgentFinished($tenant->name, $run->title, array_map(fn ($s) => "{$s['title']}: {$s['note']}", $done), $waiting))->brandedFor($tenant)));
         // Give the free place to the one waiting longest.
         if ($next = AgentRun::acrossTenants()->where('status', 'queued')->oldest('id')->first(['id', 'tenant_id'])) {
             RunAgent::dispatch($next->id, $next->tenant_id);

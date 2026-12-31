@@ -6,7 +6,9 @@ use App\Http\Controllers\Tenant\AccountController;
 use App\Http\Controllers\Tenant\AgentController;
 use App\Http\Controllers\Tenant\ApprovalController;
 use App\Http\Controllers\Tenant\AutomationController;
+use App\Http\Controllers\Tenant\ClientController;
 use App\Http\Controllers\Tenant\ConnectController;
+use App\Http\Controllers\Tenant\ContactController;
 use App\Http\Controllers\Tenant\HomeController;
 use App\Http\Controllers\Tenant\LeadController;
 use App\Http\Controllers\Tenant\ProductController;
@@ -47,7 +49,7 @@ Route::middleware('auth:web')->group($twoFactor);
 Route::post('/workspaces', [WorkspaceController::class, 'store'])->middleware(['auth:web', 'verified']);
 
 /* ---------- workspace ---------- */
-Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['run', 'approval', 'product', 'store', 'account', 'project', 'lead', 'icp', 'item', 'campaign', 'workflow', 'task', 'user', 'invitation', 'step'])->group(function () {
+Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['run', 'approval', 'product', 'store', 'account', 'project', 'lead', 'icp', 'item', 'campaign', 'workflow', 'task', 'user', 'invitation', 'step', 'contact', 'client'])->group(function () {
     Route::controller(HomeController::class)->group(function () {
         Route::get('/home', 'index');
         Route::get('/notices', 'notices');
@@ -107,6 +109,7 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['run', 'appr
             Route::post('/', 'store')->middleware('throttle:ai');
             Route::post('/{project}/again', 'again')->middleware('throttle:ai');
             Route::post('/{project}/task', 'task');
+            Route::post('/{project}/campaign', 'campaign');
             Route::delete('/{project}', 'destroy');
         });
     });
@@ -130,6 +133,16 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['run', 'appr
             Route::delete('/icps/{icp}', 'deleteIcp');
         });
     });
+    Route::controller(ContactController::class)->prefix('customers')->middleware('can.do:content.write')->group(function () {
+        Route::get('/', 'index');
+        Route::get('/template', 'template');
+        Route::middleware('can.do:stores.manage')->group(function () {
+            Route::post('/import', 'import');
+            Route::post('/send', 'send');
+            Route::post('/{contact}/unsubscribe', 'unsubscribe');
+            Route::delete('/{contact}', 'destroy');
+        });
+    });
     Route::controller(StudioController::class)->group(function () {
         Route::get('/content', 'index');
         Route::get('/content/calendar', 'calendar');
@@ -142,6 +155,7 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['run', 'appr
             Route::post('/content', 'store')->middleware('throttle:ai');
             Route::put('/content/{item}', 'update');
             Route::post('/content/{item}/rewrite', 'rewrite')->middleware('throttle:ai');
+            Route::post('/content/{item}/picture', 'picture')->middleware('throttle:ai');
             Route::post('/content/{item}/send', 'send');
             Route::post('/content/{item}/posted', 'posted');
             Route::delete('/content/{item}', 'destroy');
@@ -165,6 +179,12 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['run', 'appr
             Route::post('/runs/{run}/retry', 'retry');
             Route::delete('/{workflow}', 'destroy');
         });
+    });
+    Route::controller(ClientController::class)->prefix('clients')->middleware('can.do:workspace.manage')->group(function () {
+        Route::get('/', 'index');
+        Route::post('/', 'store');
+        Route::put('/brand', 'brand');
+        Route::post('/{client}/join', 'join');
     });
     Route::controller(WorkspaceController::class)->prefix('workspace')->group(function () {
         Route::get('/', 'show');
@@ -203,6 +223,7 @@ Route::prefix('admin')->group(function () use ($twoFactor) {
         });
         Route::controller(Admin\PlatformController::class)->group(function () {
             Route::get('/overview', 'overview');
+            Route::get('/business', 'business');
             Route::get('/settings', 'settings');
             Route::put('/settings/{group}', 'saveSettings');
             Route::post('/test/{what}', 'test')->whereIn('what', ['search', 'directory']);
@@ -211,13 +232,14 @@ Route::prefix('admin')->group(function () use ($twoFactor) {
             Route::put('/plans/{plan}', 'savePlan');
             Route::get('/activity', 'activity');
         });
-        Route::controller(Admin\ProviderController::class)->prefix('providers/{kind}')->whereIn('kind', ['ai', 'mail'])->group(function () {
+        Route::controller(Admin\ProviderController::class)->prefix('providers/{kind}')->whereIn('kind', ['ai', 'mail', 'image'])->group(function () {
             Route::get('/', 'index');
             Route::post('/', 'save');
             Route::post('/test', 'test');
             Route::post('/test-all', 'testAll');
             Route::put('/order', 'order');
             Route::put('/{provider}', 'save')->whereNumber('provider');
+            Route::post('/{provider}/check', 'check')->whereNumber('provider');
             Route::post('/{provider}/toggle', 'toggle')->whereNumber('provider');
             Route::delete('/{provider}', 'destroy')->whereNumber('provider');
         });
@@ -229,6 +251,9 @@ Route::prefix('admin')->group(function () use ($twoFactor) {
             Route::post('/workspaces/{tenant}/payments', 'savePayment');
             Route::put('/workspaces/{tenant}/payments/{payment}', 'savePayment');
             Route::post('/workspaces/{tenant}/payments/{payment}/void', 'voidPayment');
+            Route::post('/workspaces/{tenant}/topups', 'saveTopup');
+            Route::post('/workspaces/{tenant}/topups/{topup}/void', 'voidTopup');
+            Route::get('/topups', 'topups');
             Route::get('/payments', 'payments');
             Route::get('/payments/export', 'exportPayments');
         });

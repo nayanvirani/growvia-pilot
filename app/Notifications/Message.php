@@ -2,6 +2,7 @@
 
 namespace App\Notifications;
 
+use App\Models\Tenant;
 use DateTimeInterface;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -19,6 +20,16 @@ abstract class Message extends Notification implements ShouldQueue
 
     /** Days or hours a late e-mail is still useful. */
     protected int $usefulHours = 72;
+
+    /** The agency's name, logo and support address, for people in its client workspaces. */
+    public ?array $brand = null;
+
+    public function brandedFor(Tenant $tenant): static
+    {
+        $this->brand = $tenant->brand();
+
+        return $this;
+    }
 
     public function via(object $notifiable): array
     {
@@ -42,6 +53,14 @@ abstract class Message extends Notification implements ShouldQueue
 
     protected function mail(string $subject): MailMessage
     {
-        return (new MailMessage)->subject($subject);
+        $mail = (new MailMessage)->subject($subject);
+        if ($this->brand) {
+            $mail->from(config('mail.from.address'), $this->brand['name'])->markdown('mail.branded', ['brand' => $this->brand]);
+            if (! empty($this->brand['support_email'])) {
+                $mail->replyTo($this->brand['support_email']);
+            }
+        }
+
+        return $mail;
     }
 }

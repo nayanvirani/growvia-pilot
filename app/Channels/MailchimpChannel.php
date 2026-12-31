@@ -3,6 +3,7 @@
 namespace App\Channels;
 
 use App\Models\ChannelAccount;
+use App\Models\Contact;
 use App\Stores\ApiCalls;
 use App\Stores\ConnectorException;
 
@@ -63,6 +64,24 @@ class MailchimpChannel implements Channel
         $reports = $this->api($account, 'get', '/reports', ['count' => 200, 'since_send_time' => now()->subDays(30)->toIso8601String()])['reports'] ?? [];
 
         return array_map(fn ($r) => ['source' => 'mailchimp', 'campaign_name' => $r['campaign_title'] ?? $r['subject_line'] ?? 'Untitled', 'figures' => ['sent' => (int) $r['emails_sent'], 'opens' => (int) ($r['opens']['unique_opens'] ?? 0), 'clicks' => (int) ($r['clicks']['unique_clicks'] ?? 0), 'unsubscribed' => (int) ($r['unsubscribed'] ?? 0)]], $reports);
+    }
+
+    /**
+     * Adds up to 500 people who agreed. Existing members are left alone, so nobody who unsubscribed comes back.
+     *
+     * @param  list<Contact>  $people
+     * @return array{added: int, refused: int}
+     */
+    public function addMembers(ChannelAccount $account, string $audience, array $people): array
+    {
+        $members = array_map(function (Contact $c) {
+            [$first, $last] = array_pad(explode(' ', (string) $c->name, 2), 2, '');
+
+            return ['email_address' => $c->email, 'status' => 'subscribed'] + ($first !== '' ? ['merge_fields' => array_filter(['FNAME' => $first, 'LNAME' => $last])] : []);
+        }, $people);
+        $result = $this->api($account, 'post', '/lists/'.rawurlencode($audience), ['members' => $members, 'update_existing' => false]);
+
+        return ['added' => (int) ($result['total_created'] ?? 0), 'refused' => (int) ($result['error_count'] ?? 0)];
     }
 
     private function api(ChannelAccount $account, string $method, string $path, array $data = []): array

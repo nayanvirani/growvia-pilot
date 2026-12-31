@@ -3,10 +3,11 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Ai\WebSearch;
+use App\Billing\Business;
 use App\Http\Controllers\Controller;
 use App\Leads\DirectorySearch;
 use App\Models\AdminLog;
-use App\Models\AiUsage;
+use App\Models\CreditTopup;
 use App\Models\Payment;
 use App\Models\Plan;
 use App\Models\ServiceProvider;
@@ -29,16 +30,18 @@ class PlatformController extends Controller
     public function overview(Request $request)
     {
         $month = now()->startOfMonth();
-        $active = fn () => Tenant::where('status', 'active')->select('id');
+        $active = fn () => Tenant::where('status', 'active')->whereNull('parent_id')->select('id');
         $ending = Subscription::acrossTenants()->with('plan:id,name', 'tenant:id,name')->whereIn('tenant_id', $active())
             ->where(fn ($q) => $q->whereIn('status', ['past_due', 'expired'])->orWhere(fn ($w) => $w->whereIn('status', ['active', 'trialing'])->where('period_end', '<=', now()->addDays(14))))->orderBy('period_end')->limit(10)->get();
         $alive = fn (string $queue) => config('queue.default') === 'sync' || (int) Cache::get("worker:{$queue}", 0) > now()->subMinutes(5)->getTimestamp();
         $providers = ServiceProvider::where('enabled', true)->orderBy('position')->get()->groupBy('kind');
-        $ai = AiUsage::acrossTenants()->where('created_at', '>=', $month)->selectRaw('COUNT(*) as requests, COALESCE(SUM(cost), 0) as cost')->toBase()->first();
+        $ai = Business::aiUsage($month)->selectRaw('COALESCE(SUM(requests), 0) as requests, COALESCE(SUM(cost), 0) as cost')->first();
+
+        $paid = fn ($query) => $query->whereNull('voided_at')->where('amount', '>', 0)->where('paid_on', '>=', $month->toDateString())->groupBy('currency')->selectRaw('currency, SUM(amount) as total, COUNT(*) as payments')->toBase()->get();
 
         return [
             'workspaces' => Subscription::acrossTenants()->whereIn('tenant_id', $active())->groupBy('status')->selectRaw('status, COUNT(*) as n')->toBase()->pluck('n', 'status'),
-            'collected' => Payment::acrossTenants()->whereNull('voided_at')->where('amount', '>', 0)->where('paid_on', '>=', $month->toDateString())->groupBy('currency')->selectRaw('currency, SUM(amount) as total, COUNT(*) as payments')->toBase()->get(),
+            'collected' => $paid(Payment::acrossTenants())->concat($paid(CreditTopup::acrossTenants()))->groupBy('currency')->map(fn ($r, $c) => ['currency' => $c, 'total' => $r->sum('total'), 'payments' => $r->sum('payments')])->values(),
             'ai' => ['requests' => (int) $ai->requests, 'cost' => (float) $ai->cost],
             'ending' => $ending->map(fn ($s) => ['id' => $s->tenant_id, 'name' => $s->tenant->name, 'plan' => $s->plan->name, 'status' => $s->status, 'period_end' => $s->period_end]),
             'resting' => $providers->flatten()->filter->resting()->values()->map->only(['kind', 'name', 'rest_reason', 'resting_until']),
@@ -49,6 +52,11 @@ class PlatformController extends Controller
                 'store' => array_any(['shopify', 'etsy', 'alibaba'], Providers::ready(...)), 'channel' => array_any(Providers::CHANNELS, Providers::ready(...)), 'workspace' => Tenant::whereNotNull('onboarded_at')->exists(),
             ],
         ];
+    }
+
+    public function business(Business $business)
+    {
+        return $business->figures();
     }
 
     public function settings()
@@ -104,14 +112,14 @@ class PlatformController extends Controller
 
     public function plans()
     {
-        $used = Tenant::groupBy('plan_id')->selectRaw('plan_id, COUNT(*) as n')->toBase()->pluck('n', 'plan_id');
+        $used = Tenant::whereNull('parent_id')->groupBy('plan_id')->selectRaw('plan_id, COUNT(*) as n')->toBase()->pluck('n', 'plan_id');
 
         return Plan::orderBy('sort')->get()->map(fn ($p) => $p->toArray() + ['workspaces' => $used[$p->id] ?? 0]);
     }
 
     public function savePlan(Request $request, ?Plan $plan = null)
     {
-        $keys = ['stores', 'ai_credits', 'leads', 'workflows', 'members'];
+        $keys = ['stores', 'ai_credits', 'leads', 'workflows', 'members', 'workspaces', 'white_label'];
         $data = $request->validate([
             'name' => 'required|string|max:60', 'description' => 'nullable|string|max:250', 'price_inr' => 'nullable|integer|min:0|max:100000000', 'active' => 'boolean', 'sort' => 'integer|min:0|max:1000',
             'limits' => 'required|array:'.implode(',', $keys), ...array_fill_keys(array_map(fn ($k) => "limits.{$k}", $keys), 'required|integer|min:0|max:100000000'),

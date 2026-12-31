@@ -14,7 +14,8 @@ use Illuminate\Support\Facades\Notification;
 
 /**
  * Payments are collected by hand. Each recorded payment covers one cycle, and the subscription is always
- * derived from them, so correcting or voiding a payment corrects the subscription too.
+ * derived from them, so correcting or voiding a payment corrects the subscription too. Client workspaces never
+ * pay: their subscription is a copy of the agency's.
  */
 class Billing
 {
@@ -32,6 +33,13 @@ class Billing
 
     public function refresh(Tenant $tenant): Subscription
     {
+        if ($tenant->parent_id) {
+            $this->refresh($tenant->root());
+            $tenant->refresh();
+
+            return $this->context->run($tenant, fn () => Subscription::with('plan')->firstOrFail());
+        }
+
         return $this->context->run($tenant, function () use ($tenant) {
             $now = CarbonImmutable::now();
             $today = $now->setTimezone($tenant->timezone)->toDateString();
@@ -76,10 +84,21 @@ class Billing
                 $tenant->update(['plan_id' => $state['plan_id']]);
                 $tenant->unsetRelation('plan');
             }
+            $clients = $tenant->clients()->pluck('id');
+            if ($clients->isNotEmpty()) {
+                Tenant::whereIn('id', $clients)->update(['plan_id' => $state['plan_id']]);
+                Subscription::acrossTenants()->whereIn('tenant_id', $clients)->update(self::copy($sub));
+            }
             $this->announce($tenant, $sub, $before, $remind);
 
             return $sub->load('plan');
         });
+    }
+
+    /** What a client workspace takes over from its agency's subscription. */
+    public static function copy(Subscription $sub): array
+    {
+        return $sub->only(['plan_id', 'status', 'period_start', 'period_end', 'next_change_at']);
     }
 
     /** Recalculates only when a cycle, grace period or reminder is due. */

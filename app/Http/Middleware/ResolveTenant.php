@@ -14,12 +14,12 @@ class ResolveTenant
     public function handle(Request $request, Closure $next)
     {
         // Membership is read on every request, so removing someone takes effect at once.
-        $tenant = $request->user()->tenants()->with('plan')->find((int) $request->header('X-Tenant-Id', $request->query('workspace')));
+        $tenant = $request->user()->tenants()->with('plan', 'parent.plan')->find((int) $request->header('X-Tenant-Id', $request->query('workspace')));
         abort_unless($tenant, 403, 'You do not have access to this workspace.');
         abort_unless($tenant->status === 'active', 403, 'This workspace is suspended. Contact support.');
         $this->context->set($tenant, $tenant->pivot->role);
         $readOnly = ! $request->isMethodSafe() && ! $this->billing->current($tenant)->usable();
-        abort_if($readOnly && ! $request->is('api/alerts/read', 'api/workspace'), 402, 'Your plan has ended and the workspace is read-only. See Settings, Plan and usage, to renew it.');
+        abort_if($readOnly && ! $request->is('api/alerts/read', 'api/workspace'), 402, $tenant->parent_id ? 'This workspace is read-only right now. Contact the agency that manages it.' : 'Your plan has ended and the workspace is read-only. See Settings, Plan and usage, to renew it.');
 
         return $next($request);
     }

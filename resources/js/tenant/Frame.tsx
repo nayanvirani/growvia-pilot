@@ -1,4 +1,4 @@
-import { Bell, Box, ChartNoAxesColumn, CircleHelp, FlaskConical, House, ListChecks, Megaphone, Menu, PenLine, Plug, Settings, Sparkles, SquareCheck, Target, Workflow, X, type LucideIcon } from 'lucide-react';
+import { Bell, Box, ChartNoAxesColumn, CircleHelp, FlaskConical, House, ListChecks, Megaphone, Menu, PenLine, Plug, Settings, Sparkles, SquareCheck, Target, Users, Workflow, X, type LucideIcon } from 'lucide-react';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { appName, chooseWorkspace, queries, useGet, useSend } from '../lib/api';
@@ -10,7 +10,7 @@ import type { Notices } from './types';
 
 const NAV: [string, [string, LucideIcon, string][]][] = [
     ['', [['AI Agent', Sparkles, '/agent'], ['Command Center', House, '/'], ['Approvals', SquareCheck, '/approvals'], ['Tasks', ListChecks, '/tasks']]],
-    ['Grow', [['Products', Box, '/products'], ['Research Lab', FlaskConical, '/research'], ['Lead Finder', Target, '/leads'], ['Marketing Studio', PenLine, '/studio'], ['Campaigns', Megaphone, '/campaigns']]],
+    ['Grow', [['Products', Box, '/products'], ['Research Lab', FlaskConical, '/research'], ['Lead Finder', Target, '/leads'], ['Customers', Users, '/customers'], ['Marketing Studio', PenLine, '/studio'], ['Campaigns', Megaphone, '/campaigns']]],
     ['Run', [['Automations', Workflow, '/automations'], ['Analytics', ChartNoAxesColumn, '/analytics']]],
     ['Set up', [['Integrations', Plug, '/connect'], ['Settings', Settings, '/settings']]],
 ];
@@ -28,12 +28,12 @@ export function Frame() {
     if (workspace.suspended) return <div className="p-8"><Note tone="bad">This workspace is suspended. Contact support.</Note></div>;
     const side = (
         <>
-            <div className="text-navy px-2.5 text-[19px] font-bold">{appName}</div>
+            <div className="text-navy px-2.5 text-[19px] font-bold break-words">{workspace.brand?.logo_url ? <img src={workspace.brand.logo_url} alt={workspace.brand.name} referrerPolicy="no-referrer" className="max-h-10 max-w-full object-contain" /> : (workspace.brand?.name ?? appName)}</div>
             <nav aria-label="Main" className="flex flex-col gap-2.5">
                 {NAV.map(([group, items]) => (
                     <div key={group} className="flex flex-col gap-0.5">
                         {group && <div className="text-mut px-3 pb-1 text-[13px]">{group}</div>}
-                        {items.map(([label, Icon, to]) => (
+                        {items.filter(([, , to]) => to !== '/customers' || can('content.write')).map(([label, Icon, to]) => (
                             <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => `flex min-h-11 items-center md:min-h-9 gap-2.5 rounded-lg px-3 ${isActive ? 'bg-sky text-blue font-bold' : 'hover:bg-ground font-medium'}`}>
                                 <Icon size={18} aria-hidden />
                                 <span className="flex-1">{label}</span>
@@ -112,7 +112,7 @@ function Header({ notices, openMenu }: { notices?: Notices; openMenu: () => void
         <header className="border-line sticky top-0 z-20 flex items-center justify-between gap-2.5 border-b bg-white px-4 py-2 md:static md:px-8 md:py-3">
             <div className="flex min-w-0 items-center gap-2">
                 <button aria-label="Open menu" className="flex size-11 flex-none items-center justify-center md:hidden" onClick={openMenu}><Menu size={22} /></button>
-                <div className="min-w-0 truncate"><b>{workspace.name}</b> <span className="text-mut hidden sm:inline">{workspace.plan} plan</span></div>
+                <div className="min-w-0 truncate"><b>{workspace.name}</b> <span className="text-mut hidden sm:inline">{workspace.client ? '' : `${workspace.plan} plan`}</span></div>
             </div>
             <div ref={box} className="relative flex items-center gap-1 md:gap-3">
                 <Link to="/help" aria-label="Help" className="hidden min-h-11 items-center gap-1.5 font-semibold sm:flex" onClick={(e) => { e.preventDefault(); void help(); }}><CircleHelp size={18} aria-hidden />Help</Link>
@@ -153,6 +153,12 @@ function PlanNotice({ notices, zone }: { notices?: Notices; zone: string }) {
     if (!notices) return null;
     const { status, period_end, grace_days } = notices.plan;
     const left = Math.ceil((new Date(period_end).getTime() - Date.now()) / 864e5);
+    if (notices.plan.managed) return (
+        <>
+            {status === 'expired' && <Note tone="bad"><b>This workspace is read-only right now.</b> You can look at everything, but not change it. Contact the agency that manages it.</Note>}
+            {!notices.working && <Note tone="wait">Background work is paused right now. Nothing is lost.</Note>}
+        </>
+    );
     const how = <Link to="/settings/plan" className="font-bold underline">How to renew</Link>;
     return (
         <>

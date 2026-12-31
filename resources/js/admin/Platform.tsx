@@ -19,7 +19,7 @@ const Figure = ({ label, n, text, to }: { label: string; n: string; text: string
 export function Overview() {
     const q = useGet<Data>('/overview', () => 60_000);
     return (
-        <Page title="Overview" lead="What needs you today, and what is still missing before launch." actions={<Button to="/workspaces" kind="main">Record a payment</Button>}>
+        <Page title="Overview" lead="What needs you today, and what is still missing before launch." actions={<><Button to="/business">Business figures</Button><Button to="/workspaces" kind="main">Record a payment</Button></>}>
             <Load q={q}>
                 {(d) => {
                     const c = d.checklist;
@@ -76,7 +76,7 @@ export function Overview() {
 
 /* ---------- plans ---------- */
 type PlanRow = { id: number; name: string; slug: string; description: string | null; price_inr: number | null; active: boolean; sort: number; limits: Record<string, number>; workspaces: number };
-const LIMITS: [string, string][] = [['stores', 'Stores'], ['ai_credits', 'AI credits a month'], ['leads', 'New leads a month'], ['workflows', 'Automations'], ['members', 'Team members']];
+const LIMITS: [string, string][] = [['stores', 'Stores'], ['ai_credits', 'AI credits a month'], ['leads', 'New leads a month'], ['workflows', 'Automations'], ['members', 'Team members'], ['workspaces', 'Client workspaces']];
 
 export function Plans() {
     const q = useGet<PlanRow[]>('/plans');
@@ -88,7 +88,7 @@ export function Plans() {
                 {(list) => (
                     <>
                         {typeof open === 'number' && <PlanForm key={open} plan={list.find((p) => p.id === open)} close={() => setOpen(null)} />}
-                        <Card><Table head={['Plan', 'Per month', 'Stores', 'AI credits', 'Leads', 'Automations', 'Team', 'In use', '']} rows={list.map((p) => [<>{p.name} {!p.active && <Pill>Hidden</Pill>}</>, p.price_inr === null ? 'On request' : money(p.price_inr), ...LIMITS.map(([k]) => number(p.limits[k])), number(p.workspaces), <Button onClick={() => setOpen(p.id)} label={`Edit ${p.name}`}>Edit</Button>])} /></Card>
+                        <Card><Table head={['Plan', 'Per month', 'Stores', 'AI credits', 'Leads', 'Automations', 'Team', 'Clients', 'In use', '']} rows={list.map((p) => [<>{p.name} {!p.active && <Pill>Hidden</Pill>}</>, p.price_inr === null ? 'On request' : money(p.price_inr), ...LIMITS.map(([k]) => number(p.limits[k])), number(p.workspaces), <Button onClick={() => setOpen(p.id)} label={`Edit ${p.name}`}>Edit</Button>])} /></Card>
                     </>
                 )}
             </Load>
@@ -98,10 +98,10 @@ export function Plans() {
 
 function PlanForm({ plan, close }: { plan?: PlanRow; close: () => void }) {
     const { send, busy, errors } = useSend();
-    const f = useForm({ name: plan?.name ?? '', description: plan?.description ?? '', price_inr: String(plan?.price_inr ?? ''), active: plan?.active ?? true, sort: String(plan?.sort ?? 10), ...Object.fromEntries(LIMITS.map(([k]) => [k, String(plan?.limits[k] ?? '')])) } as Values, errors);
+    const f = useForm({ name: plan?.name ?? '', description: plan?.description ?? '', price_inr: String(plan?.price_inr ?? ''), active: plan?.active ?? true, white_label: !!plan?.limits.white_label, sort: String(plan?.sort ?? 10), ...Object.fromEntries(LIMITS.map(([k]) => [k, String(plan?.limits[k] ?? '')])) } as Values, errors);
     return (
         <Card title={plan ? `Edit ${plan.name}` : 'New plan'}>
-            <form className="flex flex-col gap-4" onSubmit={f.submit((v) => send({ method: plan ? 'PUT' : 'POST', path: plan ? `/plans/${plan.id}` : '/plans', body: { name: v.name, description: v.description || null, price_inr: v.price_inr === '' ? null : Number(v.price_inr), active: v.active, sort: Number(v.sort), limits: Object.fromEntries(LIMITS.map(([k]) => [k, Number(v[k])])) }, say: 'Saved', then: close }))}>
+            <form className="flex flex-col gap-4" onSubmit={f.submit((v) => send({ method: plan ? 'PUT' : 'POST', path: plan ? `/plans/${plan.id}` : '/plans', body: { name: v.name, description: v.description || null, price_inr: v.price_inr === '' ? null : Number(v.price_inr), active: v.active, sort: Number(v.sort), limits: { ...Object.fromEntries(LIMITS.map(([k]) => [k, Number(v[k])])), white_label: v.white_label ? 1 : 0 } }, say: 'Saved', then: close }))}>
                 <Grid min={210}>
                     <Field label="Name" {...f.at('name')} required />
                     <Field label="Price a month, ₹" type="number" min={0} {...f.at('price_inr')} hint="Empty shows “On request”" />
@@ -109,6 +109,7 @@ function PlanForm({ plan, close }: { plan?: PlanRow; close: () => void }) {
                     {LIMITS.map(([k, label]) => <Field key={k} label={label} type="number" min={0} {...f.at(k)} error={errors[`limits.${k}`]} required />)}
                 </Grid>
                 <Field label="Short description" {...f.at('description')} />
+                <Check label="Own brand for agencies" hint="Their name and logo in client workspaces" value={f.values.white_label} onValue={(v) => f.set('white_label', v)} />
                 <Check label="Shown to customers" value={f.values.active} onValue={(v) => f.set('active', v)} />
                 <Row><Button submit kind="main" busy={busy}>Save</Button><Button onClick={close}>Cancel</Button></Row>
             </form>
@@ -117,7 +118,7 @@ function PlanForm({ plan, close }: { plan?: PlanRow; close: () => void }) {
 }
 
 /* ---------- settings ---------- */
-const TABS: [string, string][] = [['General', '/settings'], ['Trial and billing', '/settings/billing']];
+const TABS: [string, string][] = [['General', '/settings'], ['Trial and billing', '/settings/billing'], ['Data and privacy', '/settings/privacy']];
 const WithSettings = ({ children }: { children: (d: SettingsData) => React.ReactNode }) => <Load q={useSettings()}>{children}</Load>;
 
 export const General = () => <WithSettings>{(d) => <GeneralForm values={d.values.general} />}</WithSettings>;
@@ -162,6 +163,30 @@ function BillingForm({ values, plans }: { values: Values; plans: PlanRow[] }) {
                 </Grid>
                 <Card title="How to pay"><Area label="Shown to every workspace on its plan page" rows={5} {...g.at('billing.instructions')} placeholder={'UPI: your UPI ID\nBank: account number, IFSC\nSend the reference to your support e-mail'} hint="You collect the money yourself and then record it under Workspaces." /></Card>
                 <Button submit kind="main" busy={g.busy}>Save</Button>
+            </form>
+        </Page>
+    );
+}
+
+export const Privacy = () => <WithSettings>{(d) => <PrivacyForm values={d.values.privacy} />}</WithSettings>;
+function PrivacyForm({ values }: { values: Values }) {
+    const g = useGroup('privacy', values);
+    const months = (key: string, label: string, hint: string) => <Field label={label} type="number" min={0} max={120} {...g.at(`retention.${key}`)} hint={hint} required />;
+    return (
+        <Page title="Settings" lead="How long customer data is kept. Every workspace sees these rules.">
+            <Tabs items={TABS} />
+            <form className="flex flex-col gap-5" onSubmit={(e) => { e.preventDefault(); g.save(); }}>
+                <Card title="Delete old data after this many months">
+                    <Note tone="wait">0 keeps it for good. Deleted data cannot be brought back. It runs every night at 03:20.</Note>
+                    <Grid min={260}>
+                        {months('leads', 'Companies nobody works with', 'Only new and lost ones without a change since then')}
+                        {months('contacts', 'Customers', 'Of people who said no, only the address stays')}
+                        {months('orders', 'Orders', 'Used for revenue figures')}
+                        {months('activity', 'Activity and notices', 'Who did what in a workspace')}
+                        {months('ai', 'AI records', 'Use for each request, and finished agent runs')}
+                    </Grid>
+                    <Button submit kind="main" busy={g.busy}>Save</Button>
+                </Card>
             </form>
         </Page>
     );

@@ -24,7 +24,11 @@ return [
         // When every provider is resting: "wait" or "template".
         'when_resting' => 'wait',
         'protect_personal' => true,
+        'picture_credits' => 5,
     ],
+
+    // Months old data is kept before the nightly clean-up deletes it. 0 keeps it for good.
+    'retention' => ['leads' => 24, 'contacts' => 0, 'orders' => 0, 'activity' => 24, 'ai' => 13],
 
     'agent' => [
         'enabled' => true,

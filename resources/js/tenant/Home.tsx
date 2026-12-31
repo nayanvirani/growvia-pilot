@@ -145,6 +145,7 @@ function What({ a }: { a: Approval }) {
                     {p.target_name ? `Goes to ${p.target_name}. ` : `Goes out after you connect ${PROVIDERS[p.provider] ?? p.provider}. `}
                     {p.publish_at ? `Planned for ${when(p.publish_at)}. ` : 'As soon as you approve it. '}
                     {p.link && <Out to={p.link}>Link</Out>}{p.link && p.image_url && ', '}{p.image_url && <Out to={p.image_url}>photo</Out>}
+                    {p.ai_picture && ' (made by AI)'}
                 </Mut>
             )}
         </>

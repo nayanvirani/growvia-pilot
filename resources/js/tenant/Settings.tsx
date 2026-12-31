@@ -4,24 +4,32 @@ import { ask } from '../lib/feedback';
 import { lines, useForm } from '../lib/form';
 import { ChangePassword, TwoStep } from '../lib/front';
 import { day, money, number, sentence, when } from '../lib/format';
+import { method } from '../lib/payments';
 import { Bar, Button, Card, Check, Field, Grid, Line, Load, Mut, Note, Page, Pager, Pill, Row, Rows, Select, Split, Steps, Table, Tabs, type Paged } from '../lib/ui';
 import { useMe } from './me';
 import { Status } from './shared';
 import { InviteForm } from './Start';
 import { ROLES, type Usage } from './types';
 
-function Frame({ lead, actions, children }: { lead: string; actions?: React.ReactNode; children: React.ReactNode }) {
-    const { can } = useMe();
-    const tabs: [string, string][] = [['Workspace', '/settings'], ['Team', '/settings/team'], ['Plan and usage', '/settings/plan'], ['Your sign-in', '/settings/sign-in']];
+export function SettingsFrame({ lead, actions, children }: { lead: string; actions?: React.ReactNode; children: React.ReactNode }) {
+    const { can, workspace } = useMe();
+    const tabs: [string, string][] = [['Workspace', '/settings'], ['Team', '/settings/team'], ['Plan and usage', '/settings/plan'], ...(!workspace.client && can('workspace.manage') ? [['Clients', '/settings/clients'] as [string, string]] : []), ['Your sign-in', '/settings/sign-in']];
     if (can('audit.view')) tabs.push(['Activity', '/settings/activity']);
     return <Page title="Settings" lead={lead} actions={actions}><Tabs items={tabs} />{children}</Page>;
 }
 
-type WorkspaceData = { id: number; name: string; timezone: string; profile: { products?: string; countries?: string[] } | null; weekly_report: boolean };
+type WorkspaceData = { id: number; name: string; timezone: string; profile: { products?: string; countries?: string[] } | null; weekly_report: boolean; kept: Record<string, number> };
 export function Workspace() {
     const q = useGet<WorkspaceData>('/workspace');
-    return <Frame lead="Business details used in every draft and report."><Load q={q}>{(w) => <WorkspaceForm key={w.id} w={w} />}</Load></Frame>;
+    return <SettingsFrame lead="Business details used in every draft and report."><Load q={q}>{(w) => <WorkspaceForm key={w.id} w={w} />}</Load></SettingsFrame>;
 }
+
+/** What the platform deletes by itself, in one sentence for each kind. */
+const kept = (k: Record<string, number>) => {
+    const names: [string, string][] = [['leads', 'companies nobody works with'], ['contacts', 'customers'], ['orders', 'orders'], ['activity', 'activity and notices'], ['ai', 'AI records']];
+    const list = names.filter(([key]) => k[key] > 0).map(([key, name]) => `${name} after ${k[key]} months`);
+    return `${list.length ? `Deleted by itself: ${list.join(', ')}.` : 'Nothing is deleted by itself.'} Your do-not-contact list always stays.`;
+};
 
 const ZONES = Intl.supportedValuesOf('timeZone');
 
@@ -54,6 +62,7 @@ function WorkspaceForm({ w }: { w: WorkspaceData }) {
             </form>
             {(edit || workspace.role === 'owner') && (
                 <Card title="Your data">
+                    <Mut>{kept(w.kept)}</Mut>
                     <p>Download everything in this workspace{workspace.role === 'owner' ? ', or delete it for good' : ''}.</p>
                     {(errors.password || (errors.name && f.values.name === w.name)) && <Note tone="bad">{errors.password ?? 'The name did not match. Nothing was deleted.'}</Note>}
                     <Row>{edit && <Button href={download('/workspace/export')}>Download all data</Button>}{workspace.role === 'owner' && <Button kind="danger" onClick={() => void remove()}>Delete workspace</Button>}</Row>
@@ -75,7 +84,7 @@ export function Team() {
     const roles = Object.entries(ROLES).filter(([k]) => k !== 'owner' || workspace.role === 'owner');
     const remove = async (id: number, name: string) => { if ((await ask({ title: `Remove ${name}?`, text: 'They can no longer open this workspace. Their work stays.', action: 'Remove', danger: true })) !== null) send({ method: 'DELETE', path: `/workspace/members/${id}`, say: 'Removed' }); };
     return (
-        <Frame lead="Who can work here and what each person may do." actions={edit && <Button kind="main" onClick={() => setInviting(!inviting)}>Invite someone</Button>}>
+        <SettingsFrame lead="Who can work here and what each person may do." actions={edit && <Button kind="main" onClick={() => setInviting(!inviting)}>Invite someone</Button>}>
             {inviting && <Card title="Invite someone"><InviteForm done={() => setInviting(false)} /></Card>}
             {edit ? (
                 <Load q={q}>
@@ -97,12 +106,13 @@ export function Team() {
                 </Load>
             ) : <Note>Owners and admins manage the team. Your role is {ROLES[workspace.role]}.</Note>}
             <Card title="What each role can do"><Table head={['Role', ...CAN.map(([, t]) => t)]} rows={Object.entries(ABILITIES).map(([r, a]) => [ROLES[r], ...CAN.map(([k]) => (a.includes(k) ? 'Yes' : <span className="text-mut">No</span>))])} /></Card>
-        </Frame>
+        </SettingsFrame>
     );
 }
 
 type Limits = Record<string, number>;
 type Billing = {
+    managed_by: string | null; topups: { id: number; credits: number; amount: string; currency: string; method: string; reference: string | null; paid_on: string }[];
     subscription: { status: string; period_end: string; plan: { id: number; name: string } }; usage: Usage; plans: { id: number; name: string; price_inr: number | null; description: string | null; limits: Limits }[];
     payments: { id: number; amount: string; currency: string; method: string; reference: string | null; paid_on: string; cycle_start: string; cycle_end: string; plan: { name: string } }[]; instructions: string | null; support_email: string | null; grace_days: number;
 };
@@ -110,10 +120,12 @@ export function Plan() {
     const { workspace } = useMe();
     const q = useGet<Billing>('/workspace/billing');
     return (
-        <Frame lead="Your plan, what you have used and how to renew.">
+        <SettingsFrame lead="Your plan, what you have used and how to renew.">
             <Load q={q}>
                 {(d) => {
+                    if (d.managed_by) return <Card title="Managed for you"><p>{d.managed_by} takes care of the plan of this workspace. Ask them when you need more.</p></Card>;
                     const s = d.subscription;
+                    const extra = d.usage.find((u) => u.key === 'ai_credits')?.extra ?? 0;
                     return (
                         <>
                             <Split side={
@@ -123,6 +135,7 @@ export function Plan() {
                                         { title: 'Pay', state: 'now', body: d.instructions ? <p className="break-words whitespace-pre-wrap">{d.instructions}</p> : <p>Ask your provider for the payment details{d.support_email && <>: <a className="link" href={`mailto:${d.support_email}`}>{d.support_email}</a></>}.</p> },
                                         { title: 'Send the reference', body: <p>{d.support_email ? <>Write to <a className="link" href={`mailto:${d.support_email}?subject=${encodeURIComponent(`Payment for ${workspace.name}`)}`}>{d.support_email}</a></> : 'Write to your provider'} with your workspace name, <b>{workspace.name}</b>.</p> },
                                         { title: 'We update your plan', body: <p>You get a notice when it is done.</p> },
+                                        { title: 'Only need more AI credits?', body: <p>Ask for a top-up in the same way. Your plan and its dates stay as they are.</p> },
                                     ]} />
                                 </div>
                             }>
@@ -130,25 +143,27 @@ export function Plan() {
                                     <p className="text-[17px]">{s.status === 'trialing' ? 'Trial until' : s.status === 'active' ? 'Paid until' : 'Ended on'} <b>{day(s.period_end, workspace.timezone)}</b></p>
                                     <Mut>{s.status === 'expired' ? 'You can look at everything, but not change it, until your provider records a payment.' : `After that date everything keeps working for ${d.grace_days} days. Then the workspace is read-only until you renew. Nothing is deleted.`}</Mut>
                                     {d.usage.map((u) => <Bar key={u.key} label={u.label} value={u.used} max={u.limit} />)}
+                                    {extra > 0 && <Note tone="ok"><b>{number(extra)} extra AI credits</b> are used when the monthly ones are gone. They do not run out of date.</Note>}
                                 </Card>
                             </Split>
-                            <Card title="Plans"><Table head={['Plan', 'Per month', 'Stores', 'AI credits', 'Leads', 'Automations', 'Team']} rows={d.plans.map((p) => [<>{p.name} {p.id === s.plan.id && <Pill tone="ok">Yours</Pill>}</>, p.price_inr === null ? 'On request' : money(p.price_inr), ...['stores', 'ai_credits', 'leads', 'workflows', 'members'].map((k) => number(p.limits[k]))])} /></Card>
-                            <Card title="Payments"><Table head={['Paid on', 'Plan and cycle', 'Method', 'Amount']} empty="No payments recorded yet." rows={d.payments.map((p) => [day(p.paid_on.slice(0, 10)), `${p.plan.name}, ${day(p.cycle_start.slice(0, 10))} to ${day(p.cycle_end.slice(0, 10))}`, [sentence(p.method), p.reference].filter(Boolean).join(', '), Number(p.amount) ? money(p.amount, p.currency) : 'Free'])} /></Card>
+                            <Card title="Plans"><Table head={['Plan', 'Per month', 'Stores', 'AI credits', 'Leads', 'Automations', 'Team', 'Clients']} rows={d.plans.map((p) => [<>{p.name} {p.id === s.plan.id && <Pill tone="ok">Yours</Pill>}</>, p.price_inr === null ? 'On request' : money(p.price_inr), ...['stores', 'ai_credits', 'leads', 'workflows', 'members', 'workspaces'].map((k) => number(p.limits[k]))])} /></Card>
+                            {d.topups.length > 0 && <Card title="Extra AI credits"><Table head={['Added on', 'Credits', 'Method', 'Amount']} rows={d.topups.map((t) => [day(t.paid_on.slice(0, 10)), number(t.credits), [method(t.method), t.reference].filter(Boolean).join(', '), Number(t.amount) ? money(t.amount, t.currency) : 'Free'])} /></Card>}
+                            <Card title="Payments"><Table head={['Paid on', 'Plan and cycle', 'Method', 'Amount']} empty="No payments recorded yet." rows={d.payments.map((p) => [day(p.paid_on.slice(0, 10)), `${p.plan.name}, ${day(p.cycle_start.slice(0, 10))} to ${day(p.cycle_end.slice(0, 10))}`, [method(p.method), p.reference].filter(Boolean).join(', '), Number(p.amount) ? money(p.amount, p.currency) : 'Free'])} /></Card>
                         </>
                     );
                 }}
             </Load>
-        </Frame>
+        </SettingsFrame>
     );
 }
 
 export function SignInSettings() {
     const { user } = useMe();
-    return <Frame lead={`Protect your own account, ${user.email}.`}><TwoStep on={user.two_factor} /><ChangePassword hint="At least 8 characters with letters and numbers" /></Frame>;
+    return <SettingsFrame lead={`Protect your own account, ${user.email}.`}><TwoStep on={user.two_factor} /><ChangePassword hint="At least 8 characters with letters and numbers" /></SettingsFrame>;
 }
 
 export function Activity() {
     const [page, setPage] = useState(1);
     const q = useGet<Paged<{ id: number; action: string; target: string | null; created_at: string; actor: { name: string } | null; actor_name: string | null }>>(`/workspace/activity?page=${page}`);
-    return <Frame lead="Who did what. Owners and admins can see this."><Card><Load q={q}>{(d) => <><Table head={['Time', 'Person', 'What happened']} rows={d.data.map((a) => [when(a.created_at), a.actor?.name ?? a.actor_name ?? 'The app', [sentence(a.action), a.target].filter(Boolean).join(': ')])} /><Pager page={d} go={setPage} /></>}</Load></Card></Frame>;
+    return <SettingsFrame lead="Who did what. Owners and admins can see this."><Card><Load q={q}>{(d) => <><Table head={['Time', 'Person', 'What happened']} rows={d.data.map((a) => [when(a.created_at), a.actor?.name ?? a.actor_name ?? 'The app', [sentence(a.action), a.target].filter(Boolean).join(': ')])} /><Pager page={d} go={setPage} /></>}</Load></Card></SettingsFrame>;
 }

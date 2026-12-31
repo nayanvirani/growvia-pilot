@@ -20,6 +20,8 @@ const studio = () => import('./Studio');
 const automations = () => import('./Automations');
 const connect = () => import('./Connect');
 const settings = () => import('./Settings');
+const clients = () => import('./Clients');
+const customers = () => import('./Customers');
 
 const FULL = [
     ['/start', page(start, 'Shop')], ['/start/building/:id', page(start, 'Building')], ['/start/result/:id', page(start, 'Result')], ['/start/accounts', page(start, 'Accounts')], ['/start/team', page(start, 'Team')],
@@ -31,6 +33,7 @@ const FRAMED = [
     ['/research', page(research, 'Research')], ['/research/new', page(research, 'Ask')], ['/research/:id', page(research, 'Findings')],
     ['/leads', page(leads, 'Leads')], ['/leads/ideal', page(leads, 'Ideal')], ['/leads/find', page(leads, 'Find')], ['/leads/:id', page(leads, 'Lead')],
     ['/studio', page(studio, 'Studio')], ['/studio/calendar', page(studio, 'Calendar')], ['/studio/brand', page(studio, 'Brand')], ['/studio/new', page(studio, 'Create')], ['/studio/:id', page(studio, 'Editor')],
+    ['/customers', page(customers, 'Customers')], ['/settings/clients', page(clients, 'Clients')],
     ['/campaigns', page(studio, 'Campaigns')], ['/campaigns/:id', page(studio, 'Campaign')],
     ['/automations', page(automations, 'Automations')], ['/automations/runs', page(automations, 'Runs')], ['/automations/:id', page(automations, 'Builder')],
     ['/connect', page(connect, 'Integrations')], ['/connect/:provider', page(connect, 'Connect')],

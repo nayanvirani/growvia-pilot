@@ -5,11 +5,12 @@ import { ask } from '../lib/feedback';
 import { useForm } from '../lib/form';
 import { day, money, number } from '../lib/format';
 import { Bar, Button, Card, Field, Grid, Load, Mut, Note, Page, Pager, Pill, Row, Select, Split, Steps, Table, type Paged } from '../lib/ui';
-import { method, METHODS, STATUS } from './shared';
+import { method, METHODS } from '../lib/payments';
+import { STATUS } from './shared';
 
 const Status = ({ of }: { of: string }) => <Pill tone={STATUS[of]?.[1]}>{STATUS[of]?.[0] ?? of}</Pill>;
 
-type WorkspaceRow = { id: number; name: string; timezone: string; users_count: number; plan: string; status: string; period_end: string };
+type WorkspaceRow = { id: number; name: string; timezone: string; users_count: number; plan: string; agency: string | null; status: string; period_end: string };
 export function Workspaces() {
     const [params, setParams] = useSearchParams();
     const f = Object.fromEntries(params) as Record<string, string>;
@@ -28,7 +29,7 @@ export function Workspaces() {
                 <Load q={q}>
                     {(d) => (
                         <>
-                            <Table head={['Workspace', 'Plan', 'Status', 'Cycle ends', 'People', '']} empty="No workspace found." rows={d.data.map((w) => [w.name, w.plan, <Status of={w.status} />, day(w.period_end, w.timezone), number(w.users_count), <Button to={`/workspaces/${w.id}`} label={`Open ${w.name}`}>Open</Button>])} />
+                            <Table head={['Workspace', 'Plan', 'Status', 'Cycle ends', 'People', '']} empty="No workspace found." rows={d.data.map((w) => [<>{w.name}{w.agency && <span className="text-mut block text-sm font-normal">Client of {w.agency}</span>}</>, w.plan, <Status of={w.status} />, day(w.period_end, w.timezone), number(w.users_count), <Button to={`/workspaces/${w.id}`} label={`Open ${w.name}`}>Open</Button>])} />
                             <Pager page={d} go={(n) => setParams({ ...f, page: String(n) })} />
                         </>
                     )}
@@ -39,9 +40,11 @@ export function Workspaces() {
 }
 
 type Payment = { id: number; tenant_id: number; workspace?: string; plan_id: number; plan: { name: string }; amount: string; currency: string; method: string; reference: string | null; paid_on: string; cycle_start: string; cycle_end: string; note: string | null; voided_at: string | null; void_reason: string | null; recorder: { name: string } | null };
+type Topup = { id: number; tenant_id: number; workspace?: string; credits: number; amount: string; currency: string; method: string; reference: string | null; paid_on: string; voided_at: string | null; void_reason: string | null };
 type Full = {
+    agency: { id: number; name: string } | null; clients: { id: number; name: string; status: string }[]; topups: Topup[];
     workspace: { id: number; name: string; status: string; timezone: string; shop_url: string | null; created_at: string }; owners: { name: string; email: string }[]; subscription: { status: string; period_end: string; trial_ends_at: string | null; trial_plan_id: number | null; plan: { id: number; name: string } };
-    usage: { key: string; label: string; used: number; limit: number }[]; payments: Payment[]; plans: { id: number; name: string; price_inr: number | null; active: boolean }[]; today: string;
+    usage: { key: string; label: string; used: number; limit: number; extra?: number }[]; payments: Payment[]; plans: { id: number; name: string; price_inr: number | null; active: boolean }[]; today: string;
 };
 
 const d10 = (v: string) => v.slice(0, 10);
@@ -53,24 +56,29 @@ export function Workspace() {
     const [trial, setTrial] = useState(false);
     const path = `/workspaces/${id}`;
     const remove = async (p: Payment) => { const reason = await ask({ title: 'Void this payment?', text: 'The entry stays visible as voided, and its cycle no longer counts.', input: 'Reason', action: 'Void payment', danger: true }); if (reason) send({ path: `${path}/payments/${p.id}/void`, body: { reason }, say: 'Payment voided' }); };
+    const removeTopup = async (t: Topup) => { const reason = await ask({ title: `Void ${number(t.credits)} credits?`, text: 'Credits that are already used stay used.', input: 'Reason', action: 'Void', danger: true }); if (reason) send({ path: `${path}/topups/${t.id}/void`, body: { reason }, say: 'Voided' }); };
     return (
         <Load q={q}>
             {(d) => {
+                const extra = d.usage.find((u) => u.key === 'ai_credits')?.extra ?? 0;
                 const w = d.workspace;
                 const s = d.subscription;
                 const off = w.status === 'suspended';
                 const suspend = async () => { if (off || (await ask({ title: `Suspend ${w.name}?`, text: 'Nobody can open it, and its background work stops. Nothing is deleted.', action: 'Suspend', danger: true })) !== null) send({ path: `${path}/status`, body: { status: off ? 'active' : 'suspended' }, say: off ? 'Active again' : 'Suspended' }); };
                 return (
-                    <Page title={w.name} back={['Workspaces', '/workspaces']} lead={<>Owner: {d.owners.map((o) => `${o.name}, ${o.email}`).join('; ')}{w.shop_url && <>. Shop: {w.shop_url}</>}</>} actions={<><Button kind={off ? 'plain' : 'danger'} disabled={busy} onClick={() => void suspend()}>{off ? 'Make active again' : 'Suspend'}</Button><Button kind="main" to={`${path}/payment`}>Record a payment</Button></>}>
+                    <Page title={w.name} back={['Workspaces', '/workspaces']} lead={<>Owner: {d.owners.map((o) => `${o.name}, ${o.email}`).join('; ')}{w.shop_url && <>. Shop: {w.shop_url}</>}</>} actions={<><Button kind={off ? 'plain' : 'danger'} disabled={busy} onClick={() => void suspend()}>{off ? 'Make active again' : 'Suspend'}</Button>{!d.agency && <><Button to={`${path}/credits`}>Add AI credits</Button><Button kind="main" to={`${path}/payment`}>Record a payment</Button></>}</>}>
+                        {d.agency && <Note>This is a client of <Link className="font-bold underline" to={`/workspaces/${d.agency.id}`}>{d.agency.name}</Link>. It uses that plan, so payments are recorded there.</Note>}
                         {off && <Note tone="bad">This workspace is suspended. Nobody can open it.</Note>}
                         <Split side={
                             <>
                                 <Card title={`${s.plan.name} plan`} action={<Status of={s.status} />}>
                                     <p className="text-[17px]">{s.status === 'trialing' ? 'Trial until' : s.status === 'active' ? 'Active until' : 'Ended on'} <b>{day(s.period_end, w.timezone)}</b></p>
                                     {d.usage.map((u) => <Bar key={u.key} label={u.label} value={u.used} max={u.limit} />)}
-                                    <Button onClick={() => setTrial(!trial)}>Change trial</Button>
+                                    {extra > 0 && <Note tone="ok"><b>{number(extra)} extra AI credits</b> left</Note>}
+                                    {!d.agency && <Button onClick={() => setTrial(!trial)}>Change trial</Button>}
                                     {trial && <Trial d={d} close={() => setTrial(false)} />}
                                 </Card>
+                                {d.clients.length > 0 && <Card title={`Clients (${d.clients.length})`}><ul className="flex flex-col gap-2">{d.clients.map((c) => <li key={c.id} className="flex flex-wrap items-center gap-2"><Link className="link" to={`/workspaces/${c.id}`}>{c.name}</Link>{c.status !== 'active' && <Pill tone="bad">Suspended</Pill>}</li>)}</ul></Card>}
                                 <Card title="What happens next"><p>The owner gets a reminder before the end. If no payment is recorded, everything keeps working for the days you set under Settings. After that the workspace is read-only until you record one.</p></Card>
                             </>
                         }>
@@ -80,6 +88,7 @@ export function Workspace() {
                                     p.voided_at ? <span className="text-mut text-sm">Voided: {p.void_reason}</span> : <Row><Button to={`${path}/payment?edit=${p.id}`} label="Edit payment">Edit</Button><Button kind="danger" onClick={() => void remove(p)}>Void</Button></Row>,
                                 ])} />
                             </Card>
+                            {d.topups.length > 0 && <Card title="Extra AI credits"><Table head={['Paid on', 'Credits', 'Amount', '']} rows={d.topups.map((t) => [<span className={t.voided_at ? 'line-through opacity-70' : ''}>{day(d10(t.paid_on))}</span>, number(t.credits), <>{Number(t.amount) ? money(t.amount, t.currency) : 'Free'}, {method(t.method)}{t.reference && <span className="text-mut block text-sm">{t.reference}</span>}</>, t.voided_at ? <span className="text-mut text-sm">Voided: {t.void_reason}</span> : <Button kind="danger" onClick={() => void removeTopup(t)} label={`Void ${t.credits} credits`}>Void</Button>])} /></Card>}
                         </Split>
                     </Page>
                 );
@@ -158,10 +167,43 @@ function PayForm({ d, old }: { d: Full; old?: Payment }) {
     );
 }
 
+/** Extra AI credits the customer paid for by hand. */
+export function Credits() {
+    const { id } = useParams();
+    const q = useGet<Full>(`/workspaces/${id}`);
+    return <Load q={q}>{(d) => <CreditForm d={d} />}</Load>;
+}
+function CreditForm({ d }: { d: Full }) {
+    const go = useNavigate();
+    const { send, busy, errors } = useSend();
+    const back = `/workspaces/${d.workspace.id}`;
+    const f = useForm({ credits: '', method: 'upi', amount: '', currency: 'INR', paid_on: d.today, reference: '', note: '' }, errors);
+    const free = f.values.method === 'complimentary';
+    return (
+        <Page title="Add AI credits" lead={`For ${d.workspace.name}. Collect the money first, then enter it here.`} back={[d.workspace.name, back]}>
+            <Card>
+                <form className="flex flex-col gap-4" onSubmit={f.submit((v) => send({ path: `${back}/topups`, body: { ...v, credits: Number(v.credits), amount: free ? 0 : Number(v.amount), currency: v.currency.toUpperCase(), reference: v.reference || null, note: v.note || null }, say: 'Credits added', then: () => go(back) }))}>
+                    <Note>These are used when the credits of the month are gone. They do not run out of date, and the plan and its cycle stay as they are.</Note>
+                    <Grid min={200}>
+                        <Field label="Credits" type="number" min={1} {...f.at('credits')} required autoFocus />
+                        <Select label="Method" {...f.at('method')} options={METHODS} />
+                        {!free && <><Field label="Amount" type="number" min={0} step="0.01" {...f.at('amount')} required /><Field label="Currency" {...f.at('currency')} required /></>}
+                        <Field label={free ? 'Given on' : 'Paid on'} type="date" {...f.at('paid_on')} required />
+                        {!free && <Field label="Reference" {...f.at('reference')} hint="Transaction or cheque number" />}
+                    </Grid>
+                    <Field label="Private note (optional)" {...f.at('note')} />
+                    <Row><Button to={back}>Cancel</Button><Button submit kind="main" busy={busy}>Add credits</Button></Row>
+                </form>
+            </Card>
+        </Page>
+    );
+}
+
 export function Payments() {
     const [params, setParams] = useSearchParams();
     const f = Object.fromEntries(params) as Record<string, string>;
     const q = useGet<Paged<Payment>>(`/payments${search(f)}`);
+    const extra = useGet<Paged<Topup>>(`/topups${search({ from: f.from, to: f.to })}`).data;
     const set = (key: string, v: string) => setParams(Object.fromEntries(Object.entries({ ...f, page: '', [key]: v }).filter(([, x]) => x)), { replace: true });
     return (
         <Page title="Payments" lead="All payments you recorded. Wrong entries are voided, never erased." actions={<Button href={download(`/payments/export${search({ from: f.from, to: f.to })}`)}>Export CSV</Button>}>
@@ -176,6 +218,7 @@ export function Payments() {
                     )}
                 </Load>
             </Card>
+            {!!extra?.data.length && <Card title="AI credit top-ups"><Table head={['Paid on', 'Workspace', 'Credits', 'Method', 'Amount']} rows={extra.data.map((t) => [day(d10(t.paid_on)), <Link className="link" to={`/workspaces/${t.tenant_id}`}>{t.workspace}</Link>, number(t.credits), [method(t.method), t.reference].filter(Boolean).join(', '), <>{Number(t.amount) ? money(t.amount, t.currency) : 'Free'} {t.voided_at && <Pill>Voided</Pill>}</>])} />{extra.next_page_url && <Mut small>The latest 30 are shown. The export has all of them.</Mut>}</Card>}
         </Page>
     );
 }

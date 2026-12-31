@@ -3,6 +3,7 @@
 namespace App\Billing;
 
 use App\Models\AiUsage;
+use App\Models\CreditTopup;
 use App\Models\Invitation;
 use App\Models\Lead;
 use App\Models\Store;
@@ -11,53 +12,111 @@ use App\Models\Workflow;
 use App\Tenancy\TenantContext;
 use Illuminate\Support\Facades\DB;
 
+/** Counts use against the plan. An agency and its client workspaces share one plan, so they are counted together. */
 class PlanLimits
 {
-    private const LABELS = ['stores' => 'connected stores', 'ai_credits' => 'AI credits this month', 'leads' => 'new leads this month', 'workflows' => 'automations', 'members' => 'team members'];
+    private const LABELS = ['stores' => 'connected stores', 'ai_credits' => 'AI credits this month', 'leads' => 'new leads this month', 'workflows' => 'automations', 'members' => 'team members', 'workspaces' => 'client workspaces'];
 
     public function __construct(private TenantContext $context) {}
 
     public function used(string $key): int
     {
         $month = now()->startOfMonth();
+        $root = $this->root();
+        $family = Tenant::where('id', $root->id)->orWhere('parent_id', $root->id)->select('id');
+        $in = fn (string $model) => $model::acrossTenants()->whereIn('tenant_id', $family);
 
         return match ($key) {
             // Products read from a public website are a preview, not a connected store.
-            'stores' => Store::where('status', '!=', 'disconnected')->where('platform', '!=', 'web')->count(),
-            'ai_credits' => (int) AiUsage::where('created_at', '>=', $month)->where('status', '!=', 'failed')->sum('credits'),
-            'leads' => Lead::where('created_at', '>=', $month)->count(),
-            'workflows' => Workflow::count(),
-            'members' => $this->context->tenant()->users()->count() + Invitation::whereNull('accepted_at')->where('expires_at', '>', now())->count(),
+            'stores' => $in(Store::class)->where('status', '!=', 'disconnected')->where('platform', '!=', 'web')->count(),
+            'ai_credits' => (int) $in(AiUsage::class)->where('created_at', '>=', $month)->where('status', '!=', 'failed')->selectRaw('COALESCE(SUM(credits), 0) - COALESCE(SUM(topup), 0) as n')->toBase()->value('n'),
+            'leads' => $in(Lead::class)->where('created_at', '>=', $month)->count(),
+            'workflows' => $in(Workflow::class)->count(),
+            // Someone who works in several client workspaces is one person.
+            'members' => DB::table('tenant_user')->whereIn('tenant_id', $family)->distinct()->count('user_id') + $in(Invitation::class)->whereNull('accepted_at')->where('expires_at', '>', now())->distinct()->count('email'),
+            'workspaces' => Tenant::where('parent_id', $root->id)->count(),
         };
     }
 
     public function limit(string $key): int
     {
-        return (int) ($this->context->tenant()->plan->limits[$key] ?? 0);
+        return (int) ($this->root()->loadMissing('plan')->plan->limits[$key] ?? 0);
     }
 
     public function left(string $key): int
     {
-        return max(0, $this->limit($key) - $this->used($key));
+        return max(0, $this->limit($key) - $this->used($key)) + ($key === 'ai_credits' ? $this->extra() : 0);
+    }
+
+    /** Top-up credits that are still there. */
+    public function extra(): int
+    {
+        $root = $this->root();
+        $bought = (int) CreditTopup::acrossTenants()->where('tenant_id', $root->id)->whereNull('voided_at')->sum('credits');
+
+        return max(0, $bought - (int) Tenant::whereKey($root->id)->value('extra_used'));
     }
 
     /** Checks the limit and creates in one locked step, so parallel requests cannot overshoot it. */
     public function within(string $key, callable $create, int $amount = 1): mixed
     {
-        return DB::transaction(function () use ($key, $create, $amount) {
-            Tenant::whereKey($this->context->id())->lockForUpdate()->first(['id']);
+        return $this->locked(function () use ($key, $create, $amount) {
             $limit = $this->limit($key);
             if ($this->used($key) + $amount > $limit) {
-                throw new LimitReached("Your plan includes {$limit} ".self::LABELS[$key].' and they are used up. A bigger plan gives you more.');
+                throw new LimitReached($limit ? "Your plan includes {$limit} ".self::LABELS[$key].' and they are used up. A bigger plan gives you more.' : 'Your plan does not include '.self::LABELS[$key].'.');
             }
 
             return $create();
         });
     }
 
-    /** @return list<array{key: string, label: string, used: int, limit: int}> */
+    /** Takes AI credits: the monthly ones first, then the top-up. */
+    public function spend(int $credits, array $usage): AiUsage
+    {
+        return $this->locked(function () use ($credits, $usage) {
+            $monthly = max(0, $this->limit('ai_credits') - $this->used('ai_credits'));
+            $topup = max(0, $credits - $monthly);
+            if ($topup > $this->extra()) {
+                throw new LimitReached($credits === 1 || $monthly + $this->extra() === 0 ? 'Your AI credits for this month are used up. A top-up or a bigger plan gives you more.' : "This needs {$credits} AI credits and you have ".($monthly + $this->extra()).' left.');
+            }
+            if ($topup) {
+                Tenant::whereKey($this->root()->id)->increment('extra_used', $topup);
+            }
+
+            return AiUsage::create($usage + ['credits' => $credits, 'topup' => $topup]);
+        });
+    }
+
+    /** Nothing was delivered, so nothing is charged. */
+    public function refund(AiUsage $usage): void
+    {
+        $this->locked(function () use ($usage) {
+            if ($usage->topup) {
+                Tenant::whereKey($this->root()->id)->decrement('extra_used', $usage->topup);
+            }
+            $usage->update(['status' => 'failed', 'credits' => 0, 'topup' => 0]);
+        });
+    }
+
+    /** @return list<array{key: string, label: string, used: int, limit: int, extra?: int}> */
     public function summary(): array
     {
-        return array_map(fn ($key) => ['key' => $key, 'label' => ucfirst(self::LABELS[$key]), 'used' => $this->used($key), 'limit' => $this->limit($key)], array_keys(self::LABELS));
+        $keys = array_filter(array_keys(self::LABELS), fn ($key) => $key !== 'workspaces' || $this->limit($key) > 0);
+
+        return array_values(array_map(fn ($key) => ['key' => $key, 'label' => ucfirst(self::LABELS[$key]), 'used' => $this->used($key), 'limit' => $this->limit($key)] + ($key === 'ai_credits' ? ['extra' => $this->extra()] : []), $keys));
+    }
+
+    private function root(): Tenant
+    {
+        return $this->context->tenant()->root();
+    }
+
+    private function locked(callable $work): mixed
+    {
+        return DB::transaction(function () use ($work) {
+            Tenant::whereKey($this->root()->id)->lockForUpdate()->first(['id']);
+
+            return $work();
+        });
     }
 }

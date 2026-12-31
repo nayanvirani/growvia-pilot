@@ -7,8 +7,6 @@ export const MeContext = createContext<Me | null>(null);
 export const useMe = () => use(MeContext)!;
 
 export const STATUS: Record<string, [string, Tone]> = { trialing: ['Trial', 'info'], active: ['Active', 'ok'], past_due: ['Payment overdue', 'wait'], expired: ['Read-only', 'bad'], suspended: ['Suspended', 'bad'] };
-export const METHODS: [string, string][] = [['upi', 'UPI'], ['bank_transfer', 'Bank transfer'], ['cash', 'Cash'], ['cheque', 'Cheque'], ['card', 'Card'], ['other', 'Other'], ['complimentary', 'Complimentary (free)']];
-export const method = (key: string) => METHODS.find(([k]) => k === key)?.[1] ?? key;
 
 type Secret = { set: boolean };
 export type Values = Record<string, any>;

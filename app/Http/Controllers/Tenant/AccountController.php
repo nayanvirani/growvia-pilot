@@ -133,10 +133,10 @@ class AccountController extends Controller
 
     public function invitation(string $token)
     {
-        $i = Invitation::open()->with('tenant:id,name')->where('token_hash', hash('sha256', $token))->first();
+        $i = Invitation::open()->with('tenant.parent.plan')->where('token_hash', hash('sha256', $token))->first();
         abort_unless($i, 404, 'This invitation is no longer valid. Ask for a new one.');
 
-        return ['email' => $i->email, 'role' => $i->role, 'workspace' => $i->tenant->name, 'has_account' => User::where('email', $i->email)->exists()];
+        return ['email' => $i->email, 'role' => $i->role, 'workspace' => $i->tenant->name, 'brand' => $i->tenant->brand(), 'has_account' => User::where('email', $i->email)->exists()];
     }
 
     public function accept(Request $request, string $token, Workspaces $workspaces)
@@ -150,7 +150,7 @@ class AccountController extends Controller
     {
         return [
             'user' => $user->only(['id', 'name', 'email']) + ['verified' => $user->hasVerifiedEmail(), 'two_factor' => $user->hasTwoFactor()],
-            'tenants' => $user->tenants()->with('plan:id,name')->get()->map(fn ($t) => ['id' => $t->id, 'name' => $t->name, 'timezone' => $t->timezone, 'plan' => $t->plan->name, 'suspended' => $t->status !== 'active', 'role' => $t->pivot->role, 'onboarded' => $t->onboarded_at !== null, 'abilities' => config('growvia.roles')[$t->pivot->role] ?? []])->all(),
+            'tenants' => $user->tenants()->with('plan', 'parent.plan')->orderBy('name')->get()->map(fn ($t) => ['id' => $t->id, 'name' => $t->name, 'brand' => $t->brand(), 'client' => $t->parent_id !== null, 'timezone' => $t->timezone, 'plan' => $t->plan->name, 'suspended' => $t->status !== 'active', 'role' => $t->pivot->role, 'onboarded' => $t->onboarded_at !== null, 'abilities' => config('growvia.roles')[$t->pivot->role] ?? []])->all(),
         ];
     }
 }

@@ -38,7 +38,7 @@ class Tick extends Command
     public function handle(TenantContext $context, WorkflowEngine $engine, Billing $billing, Stores $stores, Agent $agent): int
     {
         foreach (Subscription::acrossTenants()->where('next_change_at', '<=', now())->pluck('tenant_id') as $id) {
-            rescue(fn () => $billing->refresh(Tenant::findOrFail($id)));
+            rescue(fn () => $billing->current(Tenant::findOrFail($id)));
         }
         $usable = Tenant::where('status', 'active')->whereIn('id', Subscription::acrossTenants()->where('status', '!=', 'expired')->select('tenant_id'))->select('id');
         $in = fn (string $model) => $model::acrossTenants()->whereIn('tenant_id', clone $usable);
@@ -115,7 +115,7 @@ class Tick extends Command
                 continue;
             }
             $tenant->update(['last_report_on' => $monday->toDateString()]); // First, so a failure is not repeated every minute.
-            rescue(fn () => $context->run($tenant, fn () => Notification::send($tenant->managers()->get(), new WeeklyReport($tenant->name, app(Metrics::class)->weekly()->summary))));
+            rescue(fn () => $context->run($tenant, fn () => Notification::send($tenant->managers()->get(), (new WeeklyReport($tenant->name, app(Metrics::class)->weekly()->summary))->brandedFor($tenant))));
         }
     }
 }

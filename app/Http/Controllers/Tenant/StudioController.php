@@ -14,6 +14,7 @@ use App\Models\ChannelAccount;
 use App\Models\ContentItem;
 use App\Models\Product;
 use App\Models\ResearchProject;
+use App\Pictures\Pictures;
 use App\Support\UserError;
 use App\Tenancy\TenantContext;
 use App\Workflows\WorkflowEngine;
@@ -27,7 +28,7 @@ class StudioController extends Controller
 {
     private const CARD = ['id', 'type', 'channel', 'title', 'status', 'scheduled_at', 'published_at', 'campaign_id', 'product_id'];
 
-    public function __construct(private Approvals $approvals, private Writer $writer) {}
+    public function __construct(private Approvals $approvals, private Writer $writer, private Pictures $pictures) {}
 
     public function index()
     {
@@ -79,7 +80,7 @@ class StudioController extends Controller
 
         return $item->load('product:id,title,url,images', 'campaign:id,name')->toArray() + [
             'open_approval' => Approval::where('content_item_id', $item->id)->whereIn('status', ['pending', 'waiting', 'approved', 'failed'])->latest('id')->first(['id', 'status', 'needs', 'error', 'note']),
-            'provider' => $wanted,
+            'provider' => $wanted, 'pictures' => $this->pictures->of($item), 'can_make_pictures' => Pictures::ready(), 'picture_credits' => (int) config('growvia.ai.picture_credits'), 'ai_picture' => Pictures::isAi($item->meta['image_url'] ?? null),
             'places' => $wanted ? ChannelAccount::where('status', 'connected')->whereIn('provider', $item->type === 'email' ? ['mailchimp'] : ['meta', 'pinterest'])->get()->flatMap(fn ($a) => array_map(fn ($t) => ['account_id' => $a->id, 'provider' => $a->provider, 'target' => $t['id'], 'name' => $t['name'], 'default' => ($a->selected['publish'] ?? null) === $t['id']], $a->options['publish'] ?? []))->values() : [],
         ];
     }
@@ -89,6 +90,7 @@ class StudioController extends Controller
         $data = $request->validate([
             'title' => 'required|string|max:250', 'body' => 'nullable|string|max:20000', 'scheduled_at' => 'nullable|date', 'link' => 'nullable|url:http,https|max:500', 'image_url' => 'nullable|url:http,https|max:1000', 'campaign_id' => 'nullable|integer',
             'meta_title' => 'nullable|string|max:250', 'meta_description' => 'nullable|string|max:500', 'hashtags' => 'nullable|array|max:20', 'hashtags.*' => 'string|max:80',
+            'faqs' => 'sometimes|array|max:10', 'faqs.*.question' => 'required|string|max:300', 'faqs.*.answer' => 'required|string|max:1500', 'faqs_off' => 'sometimes|boolean',
             'destination' => 'nullable|array:manual,account_id,target', 'destination.manual' => 'boolean', 'destination.account_id' => 'integer', 'destination.target' => 'string|max:190',
             'answers' => 'nullable|array', 'answers.*' => 'in:yes,no',
         ]);
@@ -100,6 +102,7 @@ class StudioController extends Controller
         }
         $this->approvals->withdraw($item);
         $meta = array_filter(array_intersect_key($data, array_flip(['link', 'image_url', 'meta_title', 'meta_description', 'hashtags']))) + array_diff_key($item->meta ?? [], array_filter(array_intersect_key($data, array_flip(['link', 'image_url'])), 'is_null'));
+        $meta = array_filter(array_intersect_key($data, ['faqs' => 1, 'faqs_off' => 1])) + array_diff_key($meta, array_intersect_key($data, ['faqs' => 1, 'faqs_off' => 1]));
         $place = $data['destination'] ?? null;
         $item->fill(['title' => $data['title'], 'body' => $data['body'] ?? '', 'scheduled_at' => $data['scheduled_at'] ?? null, 'campaign_id' => $data['campaign_id'] ?? null, 'meta' => $meta, 'status' => 'draft', 'due_notified_at' => null]);
         if ($item->questions) {
@@ -111,6 +114,7 @@ class StudioController extends Controller
         };
         $item->warnings = Prompts::warnings("{$item->title} {$item->body} ".json_encode($meta, JSON_UNESCAPED_UNICODE), BrandProfile::first());
         $item->save();
+        $this->pictures->mark($item);
 
         return $this->show($item);
     }
@@ -126,6 +130,7 @@ class StudioController extends Controller
         $this->approvals->withdraw($item);
         $item->update(['title' => $new->title, 'body' => $new->body, 'warnings' => $new->warnings, 'questions' => $new->questions, 'status' => 'draft', 'meta' => $new->meta + ($item->meta ?? [])]);
         $new->delete();
+        $this->pictures->mark($item);
 
         return $this->show($item);
     }
@@ -138,6 +143,20 @@ class StudioController extends Controller
         $this->approvals->request($item, $request->user()->id);
 
         return $this->show($item->refresh());
+    }
+
+    /** A new AI picture, or every channel size from a photo. The text needs approval again afterwards. */
+    public function picture(Request $request, ContentItem $item)
+    {
+        $data = $request->validate(['idea' => 'required_without:photo|nullable|string|max:500', 'photo' => 'nullable|url:http,https|max:1000']);
+        if (in_array($item->status, ['published', 'scheduled'], true) || in_array($item->type, ['listing', 'outreach'], true)) {
+            throw new UserError('Pictures can be added to drafts of posts, Pins, e-mails and ads.');
+        }
+        empty($data['photo']) ? $this->pictures->generate($item->loadMissing('product'), $data['idea']) : $this->pictures->fromPhoto($item, $data['photo']);
+        $this->approvals->withdraw($item);
+        $item->update(['status' => 'draft']);
+
+        return $this->show($item);
     }
 
     /** For texts the owner posted by hand. */
@@ -155,6 +174,7 @@ class StudioController extends Controller
     public function destroy(ContentItem $item)
     {
         $this->approvals->withdraw($item);
+        $this->pictures->forget($item);
         $item->delete();
 
         return response()->noContent();

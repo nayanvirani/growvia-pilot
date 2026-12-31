@@ -20,7 +20,7 @@ class Writer
         $words = collect(ResearchProject::where('status', 'complete')->latest('id')->value('findings')['keywords'] ?? [])->pluck('words')->flatten()->all();
         $d = $this->ai->run($this->prompts->listing($product, $words))->data;
 
-        return $this->save(['type' => 'listing', 'product_id' => $product->id, 'title' => $d['title'], 'body' => $d['description'], 'meta' => ['meta_title' => mb_substr($d['meta_title'], 0, 250), 'meta_description' => $d['meta_description'], 'keywords' => $d['keywords'], 'positioning' => $d['positioning']]], $d['to_confirm']);
+        return $this->save(['type' => 'listing', 'product_id' => $product->id, 'title' => $d['title'], 'body' => $d['description'], 'meta' => ['meta_title' => mb_substr($d['meta_title'], 0, 250), 'meta_description' => $d['meta_description'], 'keywords' => $d['keywords'], 'positioning' => $d['positioning'], 'faqs' => array_slice($d['faqs'], 0, 10)]], $d['to_confirm']);
     }
 
     public function content(string $type, ?string $channel, string $brief, ?Product $product = null, ?Campaign $campaign = null, ?ContentItem $parent = null): ContentItem

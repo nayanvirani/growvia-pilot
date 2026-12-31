@@ -9,10 +9,14 @@ use App\Ai\Clients\OpenAiCompatible;
 use App\Ai\Clients\Schema;
 use App\Ai\ProviderFailure;
 use App\Http\Controllers\Controller;
+use App\Jobs\CheckAiQuality;
 use App\Mail\Catalogue as MailCatalogue;
 use App\Mail\FailoverTransport;
 use App\Models\AdminLog;
+use App\Models\ProviderCheck;
 use App\Models\ServiceProvider;
+use App\Pictures\Catalogue as PictureCatalogue;
+use App\Pictures\PictureClient;
 use App\Platform\ProviderPool;
 use App\Support\UserError;
 use Illuminate\Http\Request;
@@ -22,22 +26,25 @@ use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 use Symfony\Component\Mime\Address;
 use Symfony\Component\Mime\Email;
 
-/** The ordered AI and e-mail providers. $kind is "ai" or "mail". */
+/** The ordered AI, picture and e-mail providers. $kind is "ai", "image" or "mail". */
 class ProviderController extends Controller
 {
+    private const SERVICES = ['ai' => AiCatalogue::SERVICES, 'mail' => MailCatalogue::SERVICES, 'image' => PictureCatalogue::SERVICES];
+
     public function index(string $kind)
     {
         $list = ServiceProvider::where('kind', $kind)->orderBy('position')->orderBy('id')->get();
         $pool = new ProviderPool($kind);
         $usage = $pool->usage($list->modelKeys());
+        $checks = $kind === 'ai' ? ProviderCheck::whereIn('id', ProviderCheck::groupBy('service_provider_id')->selectRaw('MAX(id)'))->get()->keyBy('service_provider_id') : [];
         $first = $list->first(fn ($p) => $p->enabled && ! $p->resting());
 
         return [
             'providers' => $list->map(fn ($p) => $p->only(['id', 'driver', 'name', 'enabled', 'daily_limit', 'monthly_limit', 'minute_limit', 'monthly_budget', 'rest_reason', 'last_error', 'last_used_at']) + [
-                'config' => array_diff_key($p->config, ['key' => 1, 'password' => 1]), 'resting_until' => $p->resting() ? $p->resting_until : null, 'usage' => $usage[$p->id],
+                'config' => array_diff_key($p->config, ['key' => 1, 'password' => 1]), 'resting_until' => $p->resting() ? $p->resting_until : null, 'usage' => $usage[$p->id], 'check' => $checks[$p->id] ?? null,
                 'state' => ! $p->enabled ? 'off' : ($p->resting() ? 'resting' : ($p->is($first) ? 'in_use' : 'ready')),
             ]),
-            'catalogue' => $kind === 'ai' ? AiCatalogue::SERVICES : MailCatalogue::SERVICES,
+            'catalogue' => self::SERVICES[$kind],
             'log' => DB::table('provider_events')->where('kind', $kind)->latest('id')->limit(15)->get(['message', 'created_at']),
         ];
     }
@@ -47,20 +54,36 @@ class ProviderController extends Controller
     {
         $p = $this->fill($request, $kind);
 
-        return $kind === 'ai' ? $this->testAi($p, $router) : $this->testMail($p, $request->user('admin')->email);
+        return match ($kind) {
+            'ai' => $this->testAi($p, $router), 'image' => $this->testPicture($p), 'mail' => $this->testMail($p, $request->user('admin')->email),
+        };
     }
 
     public function save(Request $request, string $kind, ?ServiceProvider $provider = null)
     {
         $this->own($kind, $provider);
         $p = $this->fill($request, $kind, $provider);
-        if ($kind === 'ai' && empty($p->config['model'])) {
+        if ($kind !== 'mail' && empty($p->config['model'])) {
             throw new UserError('Choose a model. Press Test the key to see the list.');
         }
         $p->position ??= (int) ServiceProvider::where('kind', $kind)->max('position') + 1;
         // New details deserve a fresh start.
         $p->fill(['resting_until' => null, 'rest_reason' => null, 'last_error' => null])->save();
         AdminLog::record('provider.saved', $p->name, ['kind' => $kind]);
+
+        return $this->index($kind);
+    }
+
+    /** Runs the platform's own tasks through this model and checks the answers by fixed rules. */
+    public function check(string $kind, ServiceProvider $provider)
+    {
+        abort_unless($kind === 'ai' && $provider->kind === 'ai', 404);
+        if (ProviderCheck::where('service_provider_id', $provider->id)->where('status', 'running')->where('created_at', '>', now()->subMinutes(15))->exists()) {
+            throw new UserError('A check is already running.');
+        }
+        $check = ProviderCheck::create(['service_provider_id' => $provider->id, 'model' => $provider->config['model'] ?? null]);
+        CheckAiQuality::dispatch($check->id);
+        AdminLog::record('provider.checked', $provider->name);
 
         return $this->index($kind);
     }
@@ -91,6 +114,7 @@ class ProviderController extends Controller
     public function destroy(string $kind, ServiceProvider $provider)
     {
         $this->own($kind, $provider);
+        $provider->update(['config' => [], 'enabled' => false]);
         $provider->delete();
         AdminLog::record('provider.removed', $provider->name, ['kind' => $kind]);
 
@@ -121,7 +145,7 @@ class ProviderController extends Controller
 
     private function fill(Request $request, string $kind, ?ServiceProvider $provider = null): ServiceProvider
     {
-        $services = $kind === 'ai' ? AiCatalogue::SERVICES : MailCatalogue::SERVICES;
+        $services = self::SERVICES[$kind];
         $provider = $provider?->exists ? $provider : (($id = $request->integer('id')) ? ServiceProvider::where('kind', $kind)->findOrFail($id) : new ServiceProvider(['kind' => $kind]));
         $known = $provider->config ?? [];
         $limit = 'nullable|integer|min:1|max:100000000';
@@ -130,9 +154,11 @@ class ProviderController extends Controller
             ...($kind === 'ai' ? [
                 'config.key' => [empty($known['key']) ? 'required' : 'nullable', 'string', 'max:500'], 'config.url' => [Rule::requiredIf($request->input('driver') !== 'anthropic'), 'nullable', 'url:https', 'max:255'], 'config.model' => 'nullable|string|max:150',
                 'config.price_in' => 'nullable|numeric|min:0|max:10000', 'config.price_out' => 'nullable|numeric|min:0|max:10000', 'config.trains' => 'boolean',
+            ] : ($kind === 'image' ? [
+                'config.key' => [empty($known['key']) ? 'required' : 'nullable', 'string', 'max:500'], 'config.url' => 'required|url:https|max:255', 'config.model' => 'nullable|string|max:150', 'config.price' => 'nullable|numeric|min:0|max:1000',
             ] : [
                 'config.host' => 'required|string|max:190|regex:/^[a-z0-9.-]+$/i', 'config.port' => 'required|integer|in:25,465,587,2525', 'config.username' => 'nullable|string|max:190', 'config.password' => 'nullable|string|max:500',
-            ]),
+            ])),
         ]);
         $config = array_filter($data['config'], fn ($v) => $v !== null && $v !== '') + array_intersect_key($known, ['key' => 1, 'password' => 1]);
         // A saved secret is only ever sent to the address it was entered for.
@@ -164,6 +190,21 @@ class ProviderController extends Controller
         }
 
         return ['ok' => true, 'models' => $models, 'message' => "Working. {$answer->model} answered."];
+    }
+
+    /** Makes one real picture, because a list of models does not show whether the account may make pictures. */
+    private function testPicture(ServiceProvider $p): array
+    {
+        if (empty($p->config['model'])) {
+            throw new UserError('Enter the name of the model.');
+        }
+        try {
+            app(PictureClient::class)->make($p, 'A plain white ceramic cup on a wooden table in daylight.', 'square');
+        } catch (ProviderFailure $e) {
+            throw $this->explain($e);
+        }
+
+        return ['ok' => true, 'message' => 'Working. It made a test picture.'];
     }
 
     private function explain(ProviderFailure $e): UserError

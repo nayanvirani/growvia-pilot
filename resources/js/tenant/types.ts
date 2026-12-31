@@ -1,16 +1,19 @@
 import type { Tone } from '../lib/ui';
 
-export type Workspace = { id: number; name: string; timezone: string; plan: string; suspended: boolean; role: string; onboarded: boolean; abilities: string[] };
+export type Brand = { name: string; logo_url?: string; support_email?: string };
+export type Workspace = { id: number; name: string; timezone: string; plan: string; suspended: boolean; client: boolean; brand: Brand | null; role: string; onboarded: boolean; abilities: string[] };
 export type Me = { user: { id: number; name: string; email: string; verified: boolean; two_factor: boolean }; tenants: Workspace[] };
-export type Notices = { plan: { status: string; period_end: string; grace_days: number }; pending: number; unread: number; items: { id: number; level: string; message: string; link: string | null; read_at: string | null; created_at: string }[]; working: boolean; to_connect: number };
-export type Usage = { key: string; label: string; used: number; limit: number }[];
+export type Notices = { plan: { managed: boolean; status: string; period_end: string; grace_days: number }; pending: number; unread: number; items: { id: number; level: string; message: string; link: string | null; read_at: string | null; created_at: string }[]; working: boolean; to_connect: number };
+export type Usage = { key: string; label: string; used: number; limit: number; extra?: number }[];
 export type AgentStep = { key: string; title: string; about: string; status: 'todo' | 'now' | 'done' | 'skipped' | 'failed'; note: string | null; link: string | null; started?: string };
 export type Run = { id: number; kind: string; title: string; goal?: string; status: string; steps: AgentStep[]; question?: string | null; resume_at?: string | null; spent?: number; pending?: number; created_at?: string; finished_at?: string | null; doubts?: { approval_id: number; id: number; title: string; questions: Question[] }[] };
-export type Question = { text: string; answer: string | null };
+export type Question = { text: string; answer: string | null; kind?: string };
+export type Picture = { id: number; source: 'ai' | 'photo'; prompt: string | null; created_at: string; sizes: Record<string, string> };
 export type Item = {
     id: number; type: string; channel: string | null; title: string; body: string | null; status: string; scheduled_at: string | null; published_at: string | null; external_url: string | null; campaign_id: number | null; product_id: number | null;
     meta: Record<string, any> | null; warnings: string[] | null; questions: Question[] | null; destination: { manual?: boolean; account_id?: number; target?: string; target_name?: string } | null;
     product?: { id: number; title: string; url: string | null; images: string[] | null } | null; campaign?: { id: number; name: string } | null;
+    pictures: Picture[]; can_make_pictures: boolean; picture_credits: number; ai_picture: boolean;
     provider: string | null; places: { account_id: number; provider: string; target: string; name: string; default: boolean }[]; open_approval: { id: number; status: string; needs: string | null; error: string | null } | null;
 };
 

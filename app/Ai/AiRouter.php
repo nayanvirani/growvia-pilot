@@ -6,7 +6,6 @@ use App\Ai\Clients\Anthropic;
 use App\Ai\Clients\Client;
 use App\Ai\Clients\OpenAiCompatible;
 use App\Billing\PlanLimits;
-use App\Models\AiUsage;
 use App\Models\ServiceProvider;
 use App\Platform\ProviderPool;
 use App\Support\Audit;
@@ -30,11 +29,11 @@ class AiRouter
 
     public function run(AiRequest $request): AiResult
     {
-        $usage = $this->limits->within('ai_credits', fn () => AiUsage::create(['user_id' => Audit::userId(), 'agent_run_id' => $this->agentRunId, 'task' => $request->task]));
+        $usage = $this->limits->spend(1, ['user_id' => Audit::userId(), 'agent_run_id' => $this->agentRunId, 'task' => $request->task]);
         try {
             $result = $this->answer($request);
         } catch (\Throwable $e) {
-            $usage->update(['status' => 'failed', 'credits' => 0]);
+            $this->limits->refund($usage);
             throw $e;
         }
         $usage->update(['status' => 'succeeded', 'provider' => $result->provider, 'model' => $result->model, 'input_tokens' => $result->inputTokens, 'output_tokens' => $result->outputTokens, 'cost' => $result->cost]);
@@ -78,29 +77,44 @@ class AiRouter
         return $found['results'] ?? null;
     }
 
+    /**
+     * One picture from the first picture provider that can make it.
+     *
+     * @param  Closure(ServiceProvider): string  $make
+     * @return array{0: string, 1: ServiceProvider}
+     */
+    public function picture(Closure $make): array
+    {
+        $pool = new ProviderPool('image');
+
+        return $this->first($pool->available()->all(), fn ($p) => [$make($p), $p], fn ($r) => (float) ($r[1]->config['price'] ?? 0), $pool)
+            ?? throw new AiException('Every picture service is taking a short break because its limit is reached. Try again later.', $pool->nextFree());
+    }
+
     public function client(ServiceProvider $provider): Client
     {
         return $provider->driver === 'anthropic' ? app(Anthropic::class) : app(OpenAiCompatible::class);
     }
 
     /** @param list<ServiceProvider> $providers */
-    private function first(array $providers, Closure $call, Closure $cost): mixed
+    private function first(array $providers, Closure $call, Closure $cost, ?ProviderPool $pool = null): mixed
     {
+        $pool ??= $this->pool;
         $bad = 0;
         foreach ($providers as $p) {
-            $this->pool->count($p);
+            $pool->count($p);
             try {
                 $answer = $call($p);
-                $this->pool->succeeded($p, $cost($answer));
+                $pool->succeeded($p, $cost($answer));
 
                 return $answer;
             } catch (ProviderFailure $e) {
                 match ($e->type) {
-                    'minute' => $this->pool->rest($p, 'too many requests this minute', now()->addSeconds(max(5, min(3600, $e->retryAfter ?? 60))), $e->getMessage()),
-                    'limit' => $this->pool->rest($p, 'limit reached', $e->retryAfter ? now()->addSeconds($e->retryAfter) : $this->pool->tomorrow(), $e->getMessage()),
-                    'credit' => $this->pool->rest($p, 'credit used up', now()->addHours(6), $e->getMessage()),
-                    'auth' => $this->pool->rejected($p, $e->getMessage()),
-                    'outage' => $this->pool->rest($p, 'no answer', now()->addMinutes(5), $e->getMessage()),
+                    'minute' => $pool->rest($p, 'too many requests this minute', now()->addSeconds(max(5, min(3600, $e->retryAfter ?? 60))), $e->getMessage()),
+                    'limit' => $pool->rest($p, 'limit reached', $e->retryAfter ? now()->addSeconds($e->retryAfter) : $pool->tomorrow(), $e->getMessage()),
+                    'credit' => $pool->rest($p, 'credit used up', now()->addHours(6), $e->getMessage()),
+                    'auth' => $pool->rejected($p, $e->getMessage()),
+                    'outage' => $pool->rest($p, 'no answer', now()->addMinutes(5), $e->getMessage()),
                     // The provider works, it only could not handle this request. Try the next, keep this one in use.
                     'answer' => $p->update(['last_error' => mb_substr($e->getMessage(), 0, 1000)]),
                 };

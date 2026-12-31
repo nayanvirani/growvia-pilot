@@ -28,6 +28,8 @@ class Settings
             "growvia.{$name}.client_secret" => ['type' => 'secret', 'label' => 'Secret'],
         ];
 
+        $months = fn (string $label) => ['type' => 'int', 'label' => $label, 'max' => 120];
+
         return self::$groups ??= [
             'general' => [
                 'app.name' => ['type' => 'text', 'label' => 'Product name', 'required' => true],
@@ -50,6 +52,14 @@ class Settings
             'ai' => [
                 'growvia.ai.when_resting' => ['type' => 'choice', 'label' => 'When every provider rests', 'options' => ['wait', 'template']],
                 'growvia.ai.protect_personal' => ['type' => 'bool', 'label' => 'Keep customer details away from free tiers that may train on them'],
+            ],
+            'pictures' => ['growvia.ai.picture_credits' => ['type' => 'int', 'label' => 'AI credits for one picture', 'min' => 1, 'max' => 100]],
+            'privacy' => [
+                'growvia.retention.leads' => $months('Months to keep companies nobody works with'),
+                'growvia.retention.contacts' => $months('Months to keep customers'),
+                'growvia.retention.orders' => $months('Months to keep orders'),
+                'growvia.retention.activity' => $months('Months to keep activity and notices'),
+                'growvia.retention.ai' => $months('Months to keep AI records'),
             ],
             'agent' => [
                 'growvia.agent.enabled' => ['type' => 'bool', 'label' => 'AI agent'],

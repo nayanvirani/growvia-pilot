@@ -82,8 +82,8 @@ class ProviderPool
     public function rejected(ServiceProvider $p, string $error): void
     {
         $this->rest($p, 'key or login rejected', now()->addDay(), $error);
-        if ($this->kind === 'ai') {
-            rescue(fn () => Notification::send(Admin::where('active', true)->get(), new PlatformNotice("{$p->name} rejected its key", "{$p->name} no longer accepts the saved key, so the next provider in your list has taken over. Enter a new key to use it again.", '/admin/providers/ai')));
+        if ($this->kind !== 'mail') {
+            rescue(fn () => Notification::send(Admin::where('active', true)->get(), new PlatformNotice("{$p->name} rejected its key", "{$p->name} no longer accepts the saved key, so the next provider in your list has taken over. Enter a new key to use it again.", "/admin/providers/{$this->kind}")));
         }
     }
 

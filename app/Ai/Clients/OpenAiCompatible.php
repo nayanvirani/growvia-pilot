@@ -44,7 +44,7 @@ class OpenAiCompatible implements Client
     public function models(array $config): array
     {
         try {
-            $response = $this->http($config, 20)->get(rtrim($config['url'], '/').'/models');
+            $response = self::http($config, 20)->get(rtrim($config['url'], '/').'/models');
         } catch (ConnectionException) {
             throw new ProviderFailure('The address did not answer.', 'outage');
         }
@@ -58,18 +58,18 @@ class OpenAiCompatible implements Client
     private function post(array $config, array $body): Response
     {
         try {
-            return $this->http($config, 120)->post(rtrim($config['url'], '/').'/chat/completions', $body);
+            return self::http($config, 120)->post(rtrim($config['url'], '/').'/chat/completions', $body);
         } catch (ConnectionException) {
             throw new ProviderFailure('The service did not answer in time.', 'outage');
         }
     }
 
-    private function http(array $config, int $timeout): PendingRequest
+    public static function http(array $config, int $timeout): PendingRequest
     {
         return Http::withToken($config['key'])->timeout($timeout)->connectTimeout(8)->acceptJson()->withoutRedirecting();
     }
 
-    private static function failure(Response $response): ProviderFailure
+    public static function failure(Response $response): ProviderFailure
     {
         $error = $response->json('error') ?? $response->json('0.error') ?? $response->json('errors.0') ?? $response->json('message');
         $detail = is_array($error) ? implode(' ', array_filter([$error['code'] ?? null, $error['type'] ?? null, $error['message'] ?? null], 'is_scalar')) : (string) $error;

@@ -383,7 +383,7 @@ class Specialists
         if ($done > 0) {
             return false;
         }
-        throw new Skip($this->limits->left('ai_credits') > 0 ? 'I reached the limit for one run. Start me again for more.' : 'Your AI credits for this month are used up.');
+        throw new Skip($this->limits->left('ai_credits') > 0 ? 'I reached the limit for one run. Start me again for more.' : 'Your AI credits are used up.');
     }
 
     private function known(): array

@@ -73,6 +73,7 @@ export function Findings() {
     const { send, now, busy } = useSend();
     const [made, setMade] = useState<string[]>([]);
     const task = (idea: string) => send({ path: `/research/${id}/task`, body: { idea }, say: 'Task created', then: () => setMade((m) => [...m, idea]) });
+    const campaign = (idea: string) => send({ path: `/research/${id}/campaign`, body: { idea }, say: 'Campaign created', then: (r) => go(`/campaigns/${r.id}`) });
     const remove = async () => { if ((await ask({ title: 'Delete this research?', text: 'The findings are removed. Tasks and texts made from them stay.', action: 'Delete', danger: true })) !== null) send({ method: 'DELETE', path: `/research/${id}`, then: () => go('/research') }); };
     return (
         <Load q={q}>
@@ -96,7 +97,7 @@ export function Findings() {
                                 }>
                                     {d.ideas.length > 0 && (
                                         <Card title="Ideas to use">
-                                            <Rows>{d.ideas.map((i) => <Line key={i.idea} title={i.idea} text={i.why}>{sure(i.confidence)}{can('content.write') && <Row>{made.includes(i.idea) ? <Pill tone="ok">Task made</Pill> : <Button disabled={busy} onClick={() => task(i.idea)}>Make a task</Button>}<Button to={`/studio/new?brief=${encodeURIComponent(i.idea)}`}>Write a post</Button></Row>}</Line>)}</Rows>
+                                            <Rows>{d.ideas.map((i) => <Line key={i.idea} title={i.idea} text={i.why}>{sure(i.confidence)}{can('content.write') && <Row>{made.includes(i.idea) ? <Pill tone="ok">Task made</Pill> : <Button disabled={busy} onClick={() => task(i.idea)}>Make a task</Button>}<Button to={`/studio/new?brief=${encodeURIComponent(i.idea)}`}>Write a post</Button><Button disabled={busy} onClick={() => campaign(i.idea)}>Make a campaign</Button></Row>}</Line>)}</Rows>
                                         </Card>
                                     )}
                                     <Card title="Words buyers use" action={words.length > 0 && <CopyButton value={words.join('\n')}>Copy all</CopyButton>}>

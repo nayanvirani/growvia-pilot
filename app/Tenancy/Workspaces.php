@@ -2,6 +2,9 @@
 
 namespace App\Tenancy;
 
+use App\Billing\Billing;
+use App\Billing\PlanLimits;
+use App\Models\AiUsage;
 use App\Models\BrandProfile;
 use App\Models\Invitation;
 use App\Models\Plan;
@@ -9,13 +12,15 @@ use App\Models\Subscription;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Support\Audit;
+use App\Support\UserError;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class Workspaces
 {
-    public function __construct(private TenantContext $context) {}
+    public function __construct(private TenantContext $context, private PlanLimits $limits) {}
 
     public function create(User $user, string $name): Tenant
     {
@@ -32,6 +37,40 @@ class Workspaces
 
             return $tenant;
         });
+    }
+
+    /** A client workspace of an agency. It uses the agency's plan, and every owner of the agency owns it too. */
+    public function addClient(Tenant $agency, string $name): Tenant
+    {
+        return $this->context->run($agency, fn () => $this->limits->within('workspaces', function () use ($agency, $name) {
+            $tenant = Tenant::create(['name' => $name, 'slug' => Str::slug($name).'-'.Str::lower(Str::random(6)), 'plan_id' => $agency->plan_id, 'parent_id' => $agency->id, 'timezone' => $agency->timezone])->refresh();
+            $tenant->users()->attach($agency->users()->wherePivot('role', 'owner')->pluck('users.id'), ['role' => 'owner']);
+            $subscription = Subscription::firstOrFail();
+            Audit::log('client.added', $name);
+            $this->context->run($tenant, function () use ($subscription, $name) {
+                Subscription::create(Billing::copy($subscription));
+                BrandProfile::create();
+                Audit::log('workspace.created', $name);
+            });
+
+            return $tenant;
+        }));
+    }
+
+    /** Deletes a workspace with everything in it. */
+    public function delete(Tenant $tenant): void
+    {
+        if ($tenant->clients()->exists()) {
+            throw new UserError('Delete the client workspaces first. They use the plan of this workspace.');
+        }
+        DB::transaction(function () use ($tenant) {
+            if ($tenant->parent_id) {
+                // Credits the client used this month stay counted on the agency's plan.
+                AiUsage::acrossTenants()->where('tenant_id', $tenant->id)->update(['tenant_id' => $tenant->parent_id, 'agent_run_id' => null]);
+            }
+            $tenant->delete();
+        });
+        Storage::deleteDirectory("media/{$tenant->id}");
     }
 
     public function accept(User $user, string $token): Tenant

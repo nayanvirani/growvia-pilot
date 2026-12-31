@@ -70,6 +70,7 @@ export function Providers() {
     const q = useSettings();
     const ai = useGet<{ providers: { id: number; name: string; state: string }[] }>('/providers/ai');
     const mail = useGet<{ providers: { id: number; name: string; state: string }[] }>('/providers/mail');
+    const image = useGet<{ providers: { id: number; name: string; state: string }[] }>('/providers/image');
     const words: Record<string, [string, 'ok' | 'info' | 'wait' | 'off']> = { in_use: ['In use', 'ok'], ready: ['Ready', 'info'], resting: ['Resting', 'wait'], off: ['Off', 'off'] };
     return (
         <Page title="Providers" lead="Set each one up once. Then every workspace can connect with a click.">
@@ -87,6 +88,7 @@ export function Providers() {
                     return (
                         <Grid min={420}>
                             <Card title="AI, with automatic switching">{pool(ai.data?.providers)}<Button to="/providers/ai" kind="main">Manage AI providers</Button></Card>
+                            <Card title="Pictures, with automatic switching">{pool(image.data?.providers)}<Button to="/providers/image" kind="main">Manage picture providers</Button></Card>
                             <Card title="E-mail, with automatic switching">{pool(mail.data?.providers)}<Button to="/providers/mail" kind="main">Manage e-mail providers</Button></Card>
                             <Card title="AI agent and leads"><Rows><Line title="AI agent" text="Sets up each workspace">{d.values.agent['growvia.agent.enabled'] ? d.search_ready ? <Pill tone="ok">On</Pill> : <Pill tone="wait">No web search</Pill> : <Pill>Off</Pill>}<Button to="/providers/agent">Manage</Button></Line>{line('directory')}</Rows></Card>
                             <Card title="Stores"><Rows>{['shopify', 'woocommerce', 'etsy', 'alibaba', 'webhooks'].map(line)}</Rows></Card>

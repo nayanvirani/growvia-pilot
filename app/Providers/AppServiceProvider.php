@@ -37,7 +37,10 @@ class AppServiceProvider extends ServiceProvider
         // Long-running workers pick up changed settings with the next job.
         Event::listen(JobProcessing::class, fn (JobProcessing $e) => $e->connectionName === 'sync' ?: Settings::apply());
         // Lets the overview say when background work is not running.
-        Event::listen(Looping::class, fn (Looping $e) => Cache::put('worker:'.(str_contains($e->queue, 'agent') ? 'agent' : 'main'), now()->getTimestamp(), 600));
+        // Returns nothing on purpose: a listener that returns false makes the worker pause, and saving the same value twice does.
+        Event::listen(Looping::class, function (Looping $e): void {
+            Cache::put('worker:'.(str_contains($e->queue, 'agent') ? 'agent' : 'main'), now()->getTimestamp(), 600);
+        });
         Mail::extend('growvia', fn () => new FailoverTransport(new ProviderPool('mail')));
 
         RateLimiter::for('api', fn (Request $r) => Limit::perMinute(300)->by($r->user()?->id ?: $r->ip()));

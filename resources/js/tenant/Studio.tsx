@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useGet, useSend } from '../lib/api';
-import { ask } from '../lib/feedback';
+import { ask, toast } from '../lib/feedback';
 import { lines, useForm } from '../lib/form';
 import { forInput, fromInput, when } from '../lib/format';
 import { Area, Bullets, Button, Card, Check, CopyButton, CopyLine, Field, Grid, How, Line, Load, Mut, Note, Out, Page, Pill, Row, Rows, Select, Split, Table, Tabs, type Tone } from '../lib/ui';
@@ -155,7 +155,7 @@ export function Create() {
 export function Editor() {
     const { id } = useParams();
     const q = useGet<Item>(`/content/${id}`, (i) => (i?.open_approval?.status === 'approved' ? 4000 : false));
-    return <Load q={q}>{(i) => <EditorForm key={`${i.id}-${i.title}-${i.status}`} i={i} />}</Load>;
+    return <Load q={q}>{(i) => <EditorForm key={`${i.id}-${i.title}-${i.status}-${i.meta?.image_url ?? ''}`} i={i} />}</Load>;
 }
 
 function EditorForm({ i }: { i: Item }) {
@@ -169,15 +169,18 @@ function EditorForm({ i }: { i: Item }) {
     const locked = i.status === 'published' || !can('content.write');
     const start = i.destination?.manual ? 'manual' : i.destination?.account_id ? `${i.destination.account_id}|${i.destination.target}` : '';
     const f = useForm({ title: i.title, body: i.body ?? '', link: m.link ?? '', image_url: m.image_url ?? '', scheduled_at: forInput(i.scheduled_at), meta_title: m.meta_title ?? '', meta_description: m.meta_description ?? '', hashtags: (m.hashtags ?? []).join(' '), place: start }, errors);
+    const startFaqs: Faq[] = m.faqs ?? [];
+    const [faqs, setFaqs] = useState(startFaqs);
+    const [faqsOn, setFaqsOn] = useState(!m.faqs_off);
     const [answers, setAnswers] = useState<Record<number, 'yes' | 'no'>>({});
     const [wish, setWish] = useState('');
     const v = f.values;
-    const changed = v.title !== i.title || v.body !== (i.body ?? '') || v.place !== start || v.link !== (m.link ?? '') || v.image_url !== (m.image_url ?? '') || v.scheduled_at !== forInput(i.scheduled_at) || v.meta_title !== (m.meta_title ?? '') || v.meta_description !== (m.meta_description ?? '') || v.hashtags !== (m.hashtags ?? []).join(' ') || Object.keys(answers).length > 0;
+    const changed = v.title !== i.title || v.body !== (i.body ?? '') || v.place !== start || v.link !== (m.link ?? '') || v.image_url !== (m.image_url ?? '') || v.scheduled_at !== forInput(i.scheduled_at) || v.meta_title !== (m.meta_title ?? '') || v.meta_description !== (m.meta_description ?? '') || v.hashtags !== (m.hashtags ?? []).join(' ') || Object.keys(answers).length > 0 || JSON.stringify(faqs) !== JSON.stringify(startFaqs) || faqsOn === !!m.faqs_off;
     const body = () => {
         const [account, target] = v.place.split('|');
         return {
             title: v.title, body: v.body, link: v.link || null, image_url: v.image_url || null, scheduled_at: fromInput(v.scheduled_at), campaign_id: i.campaign_id, meta_title: v.meta_title || null, meta_description: v.meta_description || null, hashtags: v.hashtags.split(/\s+/).filter(Boolean),
-            destination: v.place === 'manual' ? { manual: true } : target ? { account_id: Number(account), target } : null, ...(Object.keys(answers).length ? { answers } : {}),
+            destination: v.place === 'manual' ? { manual: true } : target ? { account_id: Number(account), target } : null, ...(Object.keys(answers).length ? { answers } : {}), ...(listing ? { faqs: faqs.filter((x) => x.question || x.answer), faqs_off: !faqsOn } : {}),
         };
     };
     const save = (then?: () => void) => send({ method: 'PUT', path, body: body(), say: then ? undefined : 'Saved', then });
@@ -203,9 +206,11 @@ function EditorForm({ i }: { i: Item }) {
                                 <Field label="Date and time" type="datetime-local" {...f.at('scheduled_at')} hint={i.provider ? 'Leave empty to publish on approval' : 'Shows it in your calendar'} />
                             </fieldset>
                             {/^https?:/.test(v.image_url) && <img src={v.image_url} alt="The photo for this text" referrerPolicy="no-referrer" className="bg-ground max-h-60 w-full rounded-lg object-contain" />}
+                            {i.ai_picture && v.image_url === m.image_url && <span><Pill tone="info">Made by AI</Pill></span>}
                             {m.image_idea && <Mut small>Photo idea: {m.image_idea}</Mut>}
                         </Card>
                     )}
+                    {!outreach && !listing && <Pictures i={i} locked={locked || i.status === 'scheduled'} changed={changed} />}
                     <Card title="Check before it goes out">
                         {(i.warnings ?? []).map((w) => <Note key={w} tone="wait">{w}</Note>)}
                         {(i.questions ?? []).map((x, k) => { const a = answers[k] ?? x.answer; return (
@@ -235,6 +240,7 @@ function EditorForm({ i }: { i: Item }) {
                         {!locked && <Row><Button submit busy={busy && now === path} disabled={!changed}>Save</Button><Button kind="danger" onClick={() => void remove()}>Delete</Button></Row>}
                     </form>
                 </Card>
+                {listing && <Faqs list={faqs} set={setFaqs} on={faqsOn} setOn={setFaqsOn} locked={locked} errors={errors} />}
                 {!locked && !outreach && i.status !== 'scheduled' && (
                     <Card title="Not what you wanted?">
                         <form className="flex flex-col gap-3.5" onSubmit={(e) => { e.preventDefault(); send({ path: `${path}/rewrite`, body: { wish: wish || null }, say: 'Written again', then: () => setWish('') }); }}>
@@ -246,6 +252,62 @@ function EditorForm({ i }: { i: Item }) {
                 )}
             </Split>
         </Page>
+    );
+}
+
+type Faq = { question: string; answer: string };
+function Faqs({ list, set, on, setOn, locked, errors }: { list: Faq[]; set: (l: Faq[]) => void; on: boolean; setOn: (v: boolean) => void; locked: boolean; errors: Record<string, string> }) {
+    const change = (k: number, patch: Partial<Faq>) => set(list.map((x, i) => (i === k ? { ...x, ...patch } : x)));
+    return (
+        <Card title="Common questions">
+            <Mut>Buyers read these below the description. Every answer must be true.</Mut>
+            <fieldset disabled={locked} className="flex flex-col gap-4">
+                {list.map((x, k) => (
+                    <div key={k} className="border-line flex flex-col gap-2.5 rounded-lg border p-3.5">
+                        <Field label={`Question ${k + 1}`} value={x.question} onValue={(question) => change(k, { question })} error={errors[`faqs.${k}.question`]} />
+                        <Area label="Answer" rows={2} value={x.answer} onValue={(answer) => change(k, { answer })} error={errors[`faqs.${k}.answer`]} />
+                        {!locked && <Button onClick={() => set(list.filter((_, i) => i !== k))} label={`Remove question ${k + 1}`}>Remove</Button>}
+                    </div>
+                ))}
+                {!locked && list.length < 10 && <Button onClick={() => set([...list, { question: '', answer: '' }])}>Add a question</Button>}
+                {list.length > 0 && <Check label="Put them on the product page" hint="Added below the description when the listing is approved" value={on} onValue={setOn} />}
+            </fieldset>
+            {!locked && <Mut small>Press Save above to keep your changes.</Mut>}
+        </Card>
+    );
+}
+
+const SIZES: Record<string, string> = { '1080x1080': 'Square post', '1080x1350': 'Tall post', '1080x1920': 'Story', '1000x1500': 'Pin', '1200x630': 'Link and e-mail' };
+function Pictures({ i, locked, changed }: { i: Item; locked: boolean; changed: boolean }) {
+    const { send, now } = useSend();
+    const [idea, setIdea] = useState<string>(i.meta?.image_idea ?? '');
+    const path = `/content/${i.id}/picture`;
+    const photo = i.meta?.image_url && !/\/media\//.test(i.meta.image_url) ? i.meta.image_url : i.product?.images?.[0];
+    const last = i.pictures[0];
+    const make = (body: object, say: string) => { if (changed) return toast('Save your changes first.', 'bad'); send({ path, body, say }); };
+    if (locked && !last) return null;
+    return (
+        <Card title="Pictures">
+            {last && (
+                <>
+                    <span><Pill tone={last.source === 'ai' ? 'info' : 'ok'}>{last.source === 'ai' ? 'Made by AI' : 'From your photo'}</Pill></span>
+                    <ul className="flex flex-col gap-1.5">{Object.entries(last.sizes).map(([size, url]) => <li key={size} className="flex flex-wrap justify-between gap-2"><Out to={url}>{SIZES[size] ?? size}</Out><span className="text-mut text-sm">{size.replace('x', ' × ')}</span></li>)}</ul>
+                    <Mut small>The size that fits this text is already chosen.</Mut>
+                </>
+            )}
+            {!locked && (
+                <>
+                    {photo && <><Button busy={now === path} onClick={() => make({ photo }, 'Every size is ready')}>Make every size from my photo</Button><Mut small>Free. Nothing in the photo is changed.</Mut></>}
+                    {i.can_make_pictures ? (
+                        <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); make({ idea }, 'The picture is ready'); }}>
+                            <Area label="Or describe a new picture" rows={2} value={idea} onValue={setIdea} placeholder="A blue scarf on a wooden chair by a window" />
+                            <Button submit busy={now === path} disabled={!idea.trim()}>Make it with AI</Button>
+                            <Mut small>Uses {i.picture_credits} AI credits and can take a minute. An AI picture is not a photo of your product, so you confirm that it is honest before it goes out.</Mut>
+                        </form>
+                    ) : <Mut small>AI pictures are not switched on by your provider yet.</Mut>}
+                </>
+            )}
+        </Card>
     );
 }
 

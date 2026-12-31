@@ -5,8 +5,11 @@ namespace App\Http\Controllers\Tenant;
 use App\Agent\Specialists;
 use App\Ai\WebSearch;
 use App\Http\Controllers\Controller;
+use App\Models\Campaign;
 use App\Models\ResearchProject;
 use App\Models\Task;
+use App\Support\Audit;
+use App\Support\UserError;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -52,6 +55,30 @@ class ResearchController extends Controller
         $data = $request->validate(['idea' => 'required|string|max:500']);
 
         return response()->json(Task::create(['title' => Str::limit($data['idea'], 240), 'type' => 'research', 'link' => "/research/{$project->id}"]), 201);
+    }
+
+    /** Turns a finding into a campaign plan. It only uses what the research says, so it costs no AI credit. */
+    public function campaign(Request $request, ResearchProject $project)
+    {
+        $idea = $request->validate(['idea' => 'required|string|max:500'])['idea'];
+        $f = $project->findings ?? [];
+        $found = collect($f['ideas'] ?? [])->firstWhere('idea', $idea) ?? throw new UserError('This idea is no longer part of the research.');
+        $words = collect($f['keywords'] ?? [])->pluck('words')->flatten()->unique()->take(6)->implode(', ');
+        $season = $f['seasons'][0]['idea'] ?? null;
+        $gaps = collect($f['competitors'] ?? [])->pluck('leaves_out')->filter()->first();
+        $name = Str::limit($idea, 80, '');
+
+        $campaign = Campaign::create([
+            'name' => $name, 'channel' => 'Facebook', 'objective' => Str::limit(trim("{$idea}. {$found['why']}"), 900), 'status' => 'planning',
+            'utm' => ['source' => 'facebook', 'medium' => 'social', 'campaign' => Str::limit(Str::slug($name), 60, '')],
+            'plan' => array_values(array_filter([
+                'Choose the page people should land on and check its text', $words ? "Use words buyers use: {$words}" : null, $gaps ? "Say what others leave out: {$gaps}" : null, $season ? "Fit it to the season: {$season}" : null,
+                'Write two posts and one e-mail for it', 'Compare the results after two weeks',
+            ])),
+        ]);
+        Audit::log('campaign.from_research', $campaign->name);
+
+        return response()->json($campaign->only(['id']), 201);
     }
 
     public function destroy(ResearchProject $project)
