@@ -143,9 +143,12 @@ class ConnectController extends Controller
         return ['released' => empty($data['selected']['publish']) ? 0 : $approvals->release($account->provider)];
     }
 
-    public function refreshChannel(ChannelAccount $account, Channels $channels)
+    public function refreshChannel(ChannelAccount $account, Channels $channels, Approvals $approvals)
     {
-        $channels->refresh($account);
+        $broken = $account->status !== 'connected';
+        if ($channels->refresh($account) && $broken) {
+            $approvals->release($account->provider);
+        }
         SyncChannel::dispatch($account->id, $account->tenant_id);
 
         return $account->refresh()->only(['id', 'status', 'options', 'selected', 'last_error']);

@@ -80,9 +80,8 @@ class OAuthController extends Controller
             $this->stores->start($this->stores->connect($provider, $d['name'], $d['domain'], $d['integration'], $d['currency']));
         } else {
             $account = $this->channels->connect($provider, $code, $this->back($provider));
-            if ($account->selected['publish'] ?? null) {
-                $approvals->release($provider); // There was only one place to choose, so waiting posts can go out.
-            }
+            // Posts that waited for this account go out when their place is known.
+            $approvals->release($provider);
             SyncChannel::dispatch($account->id, $account->tenant_id);
         }
     }

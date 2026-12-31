@@ -5,9 +5,9 @@ namespace App\Jobs;
 use App\Approvals\Approvals;
 use App\Catalog\Catalog;
 use App\Models\SyncRun;
+use App\Platform\Trouble;
 use App\Stores\ConnectorException;
 use App\Stores\Stores;
-use App\Support\Audit;
 
 /** Pages through one resource, saving the cursor after every page so a retry resumes where it stopped. */
 class SyncStore extends TenantJob
@@ -41,16 +41,23 @@ class SyncStore extends TenantJob
             $stores->failed($store, $e);
             $retry = $e->shouldRetry() && $this->attempts() < $this->tries;
             $run->update(['status' => $retry ? 'retrying' : 'failed', 'error_type' => $e->type, 'error' => $e->getMessage(), 'finished_at' => $retry ? null : now()]);
-            $retry ? $this->release(max($e->retryAfter, 15 * 2 ** $this->attempts())) : Audit::alert("{$store->name} could not be updated: {$e->getMessage()}", 'error', "/connect/{$store->platform}");
+            $retry ? $this->release(max($e->retryAfter, 15 * 2 ** $this->attempts())) : Trouble::tell($store->integration, "{$store->name} could not be updated: {$e->getMessage()}", "/connect/{$store->platform}");
 
             return;
         }
         $run->update(['status' => 'succeeded', 'error' => null, 'error_type' => null, 'finished_at' => now()]);
         $store->update(['last_synced_at' => now()]);
-        $store->integration->update(['health' => 'healthy', 'last_error' => null, 'checked_at' => now()]);
-        if ($run->initial && $run->resource === 'products') {
+        // Products can work while orders are refused. The shop is fine only when both are.
+        $other = SyncRun::where('store_id', $store->id)->where('resource', '!=', $run->resource)->whereIn('status', ['succeeded', 'failed', 'retrying'])->latest('id')->value('status');
+        if (in_array($other, [null, 'succeeded'], true)) {
+            $store->integration->update(['health' => 'healthy', 'last_error' => null, 'checked_at' => now()]);
+            Trouble::over($store->integration, $store->name, "/connect/{$store->platform}");
+        }
+        if ($run->resource === 'products') {
             // The public copy of the shop is replaced, then approved changes that waited for it can go out.
-            $catalog->adopt($store);
+            if ($run->initial) {
+                $catalog->adopt($store);
+            }
             app(Approvals::class)->release('store');
         }
     }

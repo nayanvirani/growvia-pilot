@@ -221,6 +221,10 @@ php artisan growvia:backup --check  # test the newest one
 
 `App\Platform\Quiet` finds customers who stopped using the app (Overview and the **Last used** filter under Workspaces). It counts entries in the activity log that a person made, and work for a client counts for its agency.
 
+## Broken connections
+
+When a shop or channel refuses the saved connection, approved work waits and goes out after the same account is connected again (`Approvals::release`). It never goes to another place than the approved one. `App\Platform\Trouble` tells the customer once in the app and once by e-mail: at the next hourly run when the connection must be made again, and after a day when a shop only does not answer.
+
 ## Data from outside
 
 - Every address a person, a shop or a search result supplies is opened with `App\Support\SafeHttp`. It refuses private networks, checks each redirect, and limits the size after unpacking.

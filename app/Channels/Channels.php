@@ -6,6 +6,7 @@ use App\Models\CampaignMetric;
 use App\Models\ChannelAccount;
 use App\Models\ContentItem;
 use App\Platform\Providers;
+use App\Platform\Trouble;
 use App\Stores\ConnectorException;
 use App\Support\Audit;
 use App\Support\UserError;
@@ -27,7 +28,7 @@ class Channels
     public function connect(string $provider, string $code, string $redirect): ChannelAccount
     {
         $data = $this->channel($provider)->connect($code, $redirect);
-        $account = ChannelAccount::updateOrCreate(['provider' => $provider, 'external_id' => $data['external_id']], $data + ['status' => 'connected', 'last_error' => null]);
+        $account = ChannelAccount::updateOrCreate(['provider' => $provider, 'external_id' => $data['external_id']], $data + ['status' => 'connected', 'last_error' => null] + Trouble::FINE);
         Audit::log('channel.connected', $account->name, ['provider' => $provider]);
         $this->refresh($account);
 
@@ -77,6 +78,18 @@ class Channels
         return null;
     }
 
+    /** The approved place, once its account works again. Never another place, because nobody approved that. */
+    public function again(array $payload): ?array
+    {
+        $accounts = ChannelAccount::where('provider', $payload['provider'])->where('status', 'connected')->get();
+        $account = $accounts->first(fn ($a) => in_array($payload['target'], array_column($a->options['publish'] ?? [], 'id'), true));
+        if (! $account && $accounts->isNotEmpty()) {
+            throw new UserError("{$payload['target_name']} is not part of the account you connected. Open the text, choose where to publish and send it again.");
+        }
+
+        return $account ? ['account_id' => $account->id, 'account' => $account->name] : null;
+    }
+
     /** Checks a destination and returns it with readable names, so reviewers see where content will go. */
     public function destination(ContentItem $item, array $input): array
     {
@@ -124,10 +137,12 @@ class Channels
             Providers::assertReady($account->provider);
             $work();
             $account->update(['status' => 'connected', 'last_error' => null]);
+            Trouble::over($account, Providers::name($account->provider), "/connect/{$account->provider}");
 
             return true;
         } catch (ConnectorException $e) {
             $this->failed($account, $e);
+            Trouble::began($account);
         } catch (UserError $e) {
             $account->update(['last_error' => $e->getMessage()]);
         }
@@ -137,10 +152,9 @@ class Channels
 
     private function failed(ChannelAccount $account, ConnectorException $e): void
     {
-        $wasConnected = $account->status === 'connected';
         $account->update(['last_error' => $e->getMessage()] + ($e->type === 'revoked' ? ['status' => 'needs_reconnect'] : []));
-        if ($e->type === 'revoked' && $wasConnected) {
-            Audit::alert(Providers::name($account->provider)." needs to be connected again: {$account->name}", 'error', "/connect/{$account->provider}");
+        if ($e->type === 'revoked') {
+            Trouble::tell($account, Providers::name($account->provider)." needs to be connected again: {$account->name}", "/connect/{$account->provider}");
         }
     }
 }

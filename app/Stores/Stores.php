@@ -10,6 +10,7 @@ use App\Models\Product;
 use App\Models\Store;
 use App\Models\SyncRun;
 use App\Platform\Providers;
+use App\Platform\Trouble;
 use App\Support\Audit;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -39,7 +40,7 @@ class Stores
             $store->fill(['name' => $name, 'currency' => $currency, 'status' => 'connected'])->save();
             $row = Integration::firstOrNew(['store_id' => $store->id]);
             $row->uuid ??= (string) Str::uuid();
-            $row->fill($integration + ['health' => 'unknown', 'last_error' => null])->save();
+            $row->fill($integration + ['health' => 'unknown', 'last_error' => null] + Trouble::FINE)->save();
 
             return $store->setRelation('integration', $row->setRelation('store', $store));
         });
@@ -116,6 +117,9 @@ class Stores
         $store->integration->update(['health' => $revoked ? 'revoked' : 'error', 'last_error' => $e->getMessage(), 'checked_at' => now()]);
         if ($revoked) {
             $store->update(['status' => 'needs_reconnect']);
+            Trouble::tell($store->integration, "{$store->name} needs to be connected again.", "/connect/{$store->platform}");
+        } else {
+            Trouble::began($store->integration);
         }
     }
 

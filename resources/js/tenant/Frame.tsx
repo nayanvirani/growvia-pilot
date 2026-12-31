@@ -65,6 +65,7 @@ export function Frame() {
                 <Header notices={notices} openMenu={() => setMenu(true)} />
                 <main id="main" className="mx-auto flex max-w-[1240px] flex-col gap-5 px-4 py-6 md:px-8 md:py-7">
                     <PlanNotice notices={notices} zone={workspace.timezone} />
+                    <BrokenNotice broken={notices?.broken} />
                     <News items={notices?.news ?? []} />
                     <Suspense fallback={null}><Outlet key={workspace.id} /></Suspense>
                 </main>
@@ -149,6 +150,16 @@ function Header({ notices, openMenu }: { notices?: Notices; openMenu: () => void
                 )}
             </div>
         </header>
+    );
+}
+
+function BrokenNotice({ broken }: { broken?: Notices['broken'] }) {
+    if (!broken?.length) return null;
+    return (
+        <Note tone="bad">
+            <b>{broken.map((b) => b.name).join(' and ')} {broken.length === 1 ? 'needs' : 'need'} to be connected again.</b> Approved texts wait until then.{' '}
+            <Link to={broken.length === 1 ? `/connect/${broken[0].provider}` : '/connect'} className="font-bold underline">Connect again</Link>
+        </Note>
     );
 }
 

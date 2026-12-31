@@ -5,6 +5,7 @@ namespace App\Approvals;
 use App\Channels\Channels;
 use App\Jobs\ExecuteApproval;
 use App\Models\Approval;
+use App\Models\ChannelAccount;
 use App\Models\ContentItem;
 use App\Models\Lead;
 use App\Models\Product;
@@ -12,6 +13,7 @@ use App\Models\Suppression;
 use App\Models\Task;
 use App\Pictures\Pictures;
 use App\Platform\Providers;
+use App\Stores\ConnectorException;
 use App\Stores\Stores;
 use App\Support\Audit;
 use App\Support\UserError;
@@ -208,7 +210,11 @@ class Approvals
                 }
             } else {
                 try {
-                    $place = $approval->contentItem ? $this->channels->defaultDestination($approval->contentItem) : null;
+                    $place = match (true) {
+                        ! empty($payload['account_id']) => $this->channels->again($payload),
+                        $approval->contentItem !== null => $this->channels->defaultDestination($approval->contentItem),
+                        default => null,
+                    };
                 } catch (UserError $e) {
                     $approval->update(['status' => 'failed', 'error' => $e->getMessage()]);
 
@@ -271,6 +277,13 @@ class Approvals
             Approval::whereKey($approval->id)->update(['status' => 'executed', 'executed_at' => now()]);
             Audit::log('approval.executed', $approval->title);
         } catch (\Throwable $e) {
+            // The connection was refused before anything went out, so it can wait until the owner connects again.
+            if ($e instanceof ConnectorException && $e->type === 'revoked' && in_array($approval->action_type, ['publish_product', 'publish_channel'], true)) {
+                Approval::whereKey($approval->id)->update(['status' => 'waiting']);
+                $approval->contentItem?->update(['status' => 'approved']);
+
+                return;
+            }
             $known = $e instanceof UserError;
             if ($approval->action_type === 'restore_product') {
                 Approval::whereKey($approval->payload['undoes'])->update(['undone_at' => null]);
@@ -286,8 +299,8 @@ class Approvals
     private function missing(Approval $approval): bool
     {
         return match ($approval->action_type) {
-            'publish_product' => Product::with('store')->find($approval->payload['product_id'])?->store->platform === 'web',
-            'publish_channel' => empty($approval->payload['account_id']),
+            'publish_product' => ($store = Product::with('store')->find($approval->payload['product_id'])?->store) && ($store->platform === 'web' || $store->status === 'needs_reconnect'),
+            'publish_channel' => empty($approval->payload['account_id']) || ChannelAccount::find($approval->payload['account_id'])?->status !== 'connected',
             default => false,
         };
     }

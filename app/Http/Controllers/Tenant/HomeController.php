@@ -21,6 +21,7 @@ use App\Models\Task;
 use App\Models\WorkflowRun;
 use App\Notifications\TaskAssigned;
 use App\Platform\Opinions;
+use App\Platform\Trouble;
 use App\Reports\Buyers;
 use App\Reports\Metrics;
 use App\Reports\Sales;
@@ -68,6 +69,7 @@ class HomeController extends Controller
 
         return [
             'plan' => $sub->notice() + ['managed' => $context->tenant()->parent_id !== null],
+            'broken' => Trouble::broken(),
             'pending' => Approval::where('status', 'pending')->count(), 'unread' => Alert::whereNull('read_at')->count(),
             'items' => Alert::latest('id')->limit(15)->get(['id', 'level', 'message', 'link', 'read_at', 'created_at']),
             'news' => Announcement::visibleTo($context->tenant())->whereDoesntHave('readers', fn ($q) => $q->whereKey(auth()->id()))->latest('id')->limit(3)->get(self::NEWS),
