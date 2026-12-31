@@ -10,7 +10,7 @@ import { STATUS, useGroup, useMe, useSettings, type SettingsData, type Values } 
 
 /* ---------- overview ---------- */
 type Data = {
-    workspaces: Record<string, number>; collected: { currency: string; total: string; payments: number }[]; ai: { requests: number; cost: number }; requests: number; ending: { id: number; name: string; plan: string; status: string; period_end: string }[]; resting: { kind: string; name: string; rest_reason: string | null; resting_until: string | null }[];
+    workspaces: Record<string, number>; collected: { currency: string; total: string; payments: number }[]; ai: { requests: number; cost: number }; requests: number; ending: { id: number; name: string; plan: string; status: string; period_end: string }[]; reminders: { id: number; workspace_id: number; name: string; text: string; remind_on: string }[]; resting: { kind: string; name: string; rest_reason: string | null; resting_until: string | null }[];
     system: { main: boolean; agent: boolean; failed_jobs: number; last_sync: string | null; backup: { on: boolean; at?: string; failed_at?: string | null; error?: string | null; checked_at?: string; check_error?: string | null } }; checklist: { server: boolean; two_factor: boolean; billing: boolean; mail: number; ai: number; agent: boolean; store: boolean; channel: boolean; workspace: boolean };
 };
 
@@ -32,7 +32,7 @@ export function Overview() {
                     const done = list.filter((x) => x[2]).length;
                     const next = list.findIndex((x) => !x[2]);
                     const w = d.workspaces;
-                    const needs = d.ending.length + d.resting.length + d.requests;
+                    const needs = d.ending.length + d.resting.length + d.requests + d.reminders.length;
                     return (
                         <>
                             <Split side={
@@ -41,6 +41,7 @@ export function Overview() {
                                         {needs ? (
                                             <Rows>
                                                 {d.requests > 0 && <Line title={`${many(d.requests, 'request')} from workspaces`} text="Payments to record and questions to answer"><Button kind="main" to="/requests">Open requests</Button></Line>}
+                                                {d.reminders.map((n) => <Line key={`note${n.id}`} title={n.name} text={`Your note for ${day(n.remind_on)}: ${n.text}`}><Button to={`/workspaces/${n.workspace_id}`} label={`Open ${n.name}`}>Open</Button></Line>)}
                                                 {d.resting.map((r) => <Line key={r.kind + r.name} title={`${r.name} is resting`} text={`${r.rest_reason ?? 'Limit reached'}${r.resting_until ? `, until ${when(r.resting_until)}` : ''}`}><Button to={`/providers/${r.kind}`} label={`View ${r.name}`}>View</Button></Line>)}
                                                 {d.ending.map((e) => <Line key={e.id} title={e.name} text={`${e.plan}, ${e.status === 'expired' ? 'ended' : e.status === 'past_due' ? 'ended, still working,' : 'ends'} ${day(e.period_end)}`}><Pill tone={STATUS[e.status][1]}>{STATUS[e.status][0]}</Pill><Button to={`/workspaces/${e.id}`} label={`Open ${e.name}`}>Open</Button></Line>)}
                                             </Rows>

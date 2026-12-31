@@ -61,6 +61,8 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['run', 'appr
         Route::get('/tasks', 'tasks');
         Route::post('/tasks', 'saveTask')->middleware('can.do:content.write');
         Route::patch('/tasks/{task}', 'saveTask')->middleware('can.do:content.write');
+        Route::delete('/tasks/{task}', 'deleteTask')->middleware('can.do:content.write');
+        Route::get('/people', 'people');
         Route::get('/analytics', 'analytics');
         Route::post('/analytics/report', 'report')->middleware(['can.do:content.write', 'throttle:ai']);
         Route::get('/analytics/export', 'exportReports')->middleware('can.do:data.export');
@@ -90,6 +92,7 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['run', 'appr
         Route::get('/', 'index');
         Route::get('/export', 'export')->middleware('can.do:data.export');
         Route::get('/{product}', 'show');
+        Route::put('/{product}/facts', 'facts')->middleware('can.do:content.write');
         Route::post('/improve', 'improveMany')->middleware(['can.do:content.write', 'throttle:ai']);
         Route::post('/{product}/improve', 'improve')->middleware(['can.do:content.write', 'throttle:ai']);
     });
@@ -277,6 +280,10 @@ Route::prefix('admin')->group(function () use ($twoFactor) {
         });
         Route::controller(Admin\WorkspaceController::class)->group(function () {
             Route::get('/workspaces', 'index');
+            Route::get('/workspaces/export', 'export');
+            Route::post('/workspaces/{tenant}/notes', 'saveNote');
+            Route::put('/workspaces/{tenant}/notes/{note}', 'saveNote');
+            Route::delete('/workspaces/{tenant}/notes/{note}', 'deleteNote');
             Route::get('/workspaces/{tenant}', 'show');
             Route::post('/workspaces/{tenant}/status', 'status');
             Route::put('/workspaces/{tenant}/trial', 'trial');

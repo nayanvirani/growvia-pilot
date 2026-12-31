@@ -6,6 +6,7 @@ use App\Ai\Prompts;
 use App\Ai\Writer;
 use App\Approvals\Approvals;
 use App\Campaigns\Campaigns;
+use App\Catalog\Facts;
 use App\Channels\Channels;
 use App\Http\Controllers\Controller;
 use App\Models\Approval;
@@ -120,6 +121,7 @@ class StudioController extends Controller
         $item->warnings = Prompts::warnings("{$item->title} {$item->body} ".json_encode($meta, JSON_UNESCAPED_UNICODE), BrandProfile::first());
         $item->save();
         $this->pictures->mark($item);
+        Facts::learn($item);
 
         return $this->show($item);
     }

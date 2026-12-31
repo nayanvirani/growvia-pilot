@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Tenant;
 
 use App\Approvals\Approvals;
+use App\Catalog\Facts;
 use App\Http\Controllers\Controller;
 use App\Models\Approval;
 use Illuminate\Http\Request;
@@ -29,6 +30,7 @@ class ApprovalController extends Controller
         $data = $request->validate(['approve' => 'required|boolean', 'note' => 'nullable|string|max:1000', 'confirmed' => 'boolean']);
         if ($data['approve'] && ($data['confirmed'] ?? false) && $item = $approval->contentItem) {
             $item->update(['questions' => array_map(fn ($q) => ['answer' => $q['answer'] ?? 'yes'] + $q, $item->questions ?? [])]);
+            Facts::learn($item);
         }
 
         return $this->approvals->decide($approval, $data['approve'], $data['note'] ?? null);

@@ -15,6 +15,7 @@ use App\Models\Subscription;
 use App\Models\SupportRequest;
 use App\Models\SyncRun;
 use App\Models\Tenant;
+use App\Models\WorkspaceNote;
 use App\Platform\Backup;
 use App\Platform\LiveCheck;
 use App\Platform\Providers;
@@ -47,6 +48,7 @@ class PlatformController extends Controller
             'ai' => ['requests' => (int) $ai->requests, 'cost' => (float) $ai->cost],
             'ending' => $ending->map(fn ($s) => ['id' => $s->tenant_id, 'name' => $s->tenant->name, 'plan' => $s->plan->name, 'status' => $s->status, 'period_end' => $s->period_end]),
             'requests' => SupportRequest::acrossTenants()->where('status', 'open')->toBase()->count(),
+            'reminders' => WorkspaceNote::with('tenant:id,name')->where('remind_on', '<=', now()->toDateString())->orderBy('remind_on')->limit(10)->get()->map(fn ($n) => ['id' => $n->id, 'workspace_id' => $n->tenant_id, 'name' => $n->tenant->name, 'text' => Str::limit($n->text, 160), 'remind_on' => $n->remind_on->toDateString()]),
             'resting' => $providers->flatten()->filter->resting()->values()->map->only(['kind', 'name', 'rest_reason', 'resting_until']),
             'system' => ['main' => LiveCheck::alive('main'), 'agent' => LiveCheck::alive('agent'), 'failed_jobs' => DB::table('failed_jobs')->count(), 'backup' => Backup::status() + ['on' => (bool) config('growvia.backup.enabled')], 'last_sync' => SyncRun::acrossTenants()->where('status', 'succeeded')->max('finished_at')],
             'checklist' => [

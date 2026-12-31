@@ -3,8 +3,8 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { download, search, useGet, useSend } from '../lib/api';
 import { ask } from '../lib/feedback';
 import { useForm } from '../lib/form';
-import { day, money, number } from '../lib/format';
-import { Bar, Button, Card, Field, Grid, Load, Mut, Note, Page, Pager, Pill, Row, Select, Split, Steps, Table, type Paged } from '../lib/ui';
+import { day, money, number, when } from '../lib/format';
+import { Area, Bar, Button, Card, Field, Grid, Load, Mut, Note, Page, Pager, Pill, Row, Select, Split, Steps, Table, type Paged } from '../lib/ui';
 import { method, METHODS } from '../lib/payments';
 import { ReceiptPage } from '../lib/Receipt';
 import { RequestCard, type Asked } from './Requests';
@@ -17,20 +17,24 @@ export function Receipt() {
     return <ReceiptPage path={`/workspaces/${id}/receipts/${kind}/${entry}`} back={`/workspaces/${id}`} />;
 }
 
+type Note_ = { id: number; text: string; remind_on: string | null; created_at: string; admin: { name: string } | null };
 type WorkspaceRow = { id: number; name: string; timezone: string; users_count: number; plan: string; agency: string | null; status: string; period_end: string };
 export function Workspaces() {
     const [params, setParams] = useSearchParams();
     const f = Object.fromEntries(params) as Record<string, string>;
     const [words, setWords] = useState(f.search ?? '');
     const q = useGet<Paged<WorkspaceRow>>(`/workspaces${search(f)}`);
+    const plans = useGet<{ id: number; name: string }[]>('/plans').data;
     const set = (key: string, v: string) => setParams(Object.fromEntries(Object.entries({ ...f, page: '', [key]: v }).filter(([, x]) => x)), { replace: true });
     return (
-        <Page title="Workspaces" lead="Every customer. Open one to record a payment or change its cycle.">
+        <Page title="Workspaces" lead="Every customer. Open one to record a payment or change its cycle." actions={<Button href={download(`/workspaces/export${search({ ...f, page: '' })}`)}>Export CSV</Button>}>
             <Card>
                 <form onSubmit={(e) => { e.preventDefault(); set('search', words); }}>
                     <Grid min={240}>
                         <Field label="Search" value={words} onValue={setWords} placeholder="Workspace or member e-mail, then Enter" />
                         <Select label="Status" value={f.status} onValue={(v) => set('status', v)} options={[['', 'All'], ...Object.entries(STATUS).map(([k, [t]]): [string, string] => [k, t])]} />
+                        <Select label="Plan" value={f.plan} onValue={(v) => set('plan', v)} options={[['', 'All'], ...(Array.isArray(plans) ? plans : []).map((p): [number, string] => [p.id, p.name])]} />
+                        <Select label="Cycle ends" value={f.ending} onValue={(v) => set('ending', v)} options={[['', 'Any time'], ['7', 'Within 7 days'], ['14', 'Within 14 days'], ['30', 'Within 30 days']]} />
                     </Grid>
                 </form>
                 <Load q={q}>
@@ -49,7 +53,7 @@ export function Workspaces() {
 type Payment = { id: number; tenant_id: number; workspace?: string; plan_id: number; plan: { name: string }; amount: string; currency: string; method: string; reference: string | null; paid_on: string; cycle_start: string; cycle_end: string; note: string | null; voided_at: string | null; void_reason: string | null; recorder: { name: string } | null };
 type Topup = { id: number; tenant_id: number; workspace?: string; credits: number; amount: string; currency: string; method: string; reference: string | null; paid_on: string; voided_at: string | null; void_reason: string | null };
 type Full = {
-    requests: Asked[];
+    requests: Asked[]; notes: Note_[];
     agency: { id: number; name: string } | null; clients: { id: number; name: string; status: string }[]; topups: Topup[];
     workspace: { id: number; name: string; status: string; timezone: string; shop_url: string | null; created_at: string }; owners: { name: string; email: string }[]; subscription: { status: string; period_end: string; trial_ends_at: string | null; trial_plan_id: number | null; plan: { id: number; name: string } };
     usage: { key: string; label: string; used: number; limit: number; extra?: number }[]; payments: Payment[]; plans: { id: number; name: string; price_inr: number | null; active: boolean }[]; today: string;
@@ -91,6 +95,7 @@ export function Workspace() {
                             </>
                         }>
                             {d.requests.map((r) => <RequestCard key={r.id} r={r} />)}
+                            <Notes path={path} notes={d.notes} today={d.today} />
                             <Card title="Payments and cycles">
                                 <Table head={['Cycle', 'Plan', 'Amount', 'Paid', '']} empty="No payments yet. Collect the money, then press “Record a payment”." rows={d.payments.map((p) => [
                                     <span className={p.voided_at ? 'line-through opacity-70' : ''}>{day(d10(p.cycle_start))} to {day(d10(p.cycle_end))}</span>, p.plan.name, Number(p.amount) ? money(p.amount, p.currency) : 'Free', <>{day(d10(p.paid_on))}, {method(p.method)}{p.reference && <span className="text-mut block text-sm">{p.reference}</span>}{Number(p.amount) > 0 && <Link className="link block text-sm" to={`${path}/receipt/payment/${p.id}`} aria-label={`Receipt for ${day(d10(p.paid_on))}`}>Receipt</Link>}</>,
@@ -103,6 +108,32 @@ export function Workspace() {
                 );
             }}
         </Load>
+    );
+}
+
+/** Only super admins see these. */
+function Notes({ path, notes, today }: { path: string; notes: Note_[]; today: string }) {
+    const { send, busy, errors } = useSend();
+    const f = useForm({ text: '', remind_on: '' }, errors);
+    const remove = async (n: Note_) => { if ((await ask({ title: 'Delete this note?', text: n.text.slice(0, 200), action: 'Delete', danger: true })) !== null) send({ method: 'DELETE', path: `${path}/notes/${n.id}`, say: 'Deleted' }); };
+    return (
+        <Card title="Private notes">
+            <Mut small>Only super admins see these. The customer never does.</Mut>
+            {notes.length > 0 && <ul className="divide-line flex flex-col divide-y">{notes.map((n) => (
+                <li key={n.id} className="flex flex-col gap-1.5 py-3 first:pt-0">
+                    <p className="break-words whitespace-pre-wrap">{n.text}</p>
+                    <Row between>
+                        <span className="text-mut flex flex-wrap items-center gap-2 text-sm">{[n.admin?.name, when(n.created_at)].filter(Boolean).join(', ')}{n.remind_on && <Pill tone={n.remind_on <= today ? 'wait' : 'info'}>{`Reminder ${day(n.remind_on)}`}</Pill>}</span>
+                        <Row>{n.remind_on && <Button disabled={busy} onClick={() => send({ method: 'PUT', path: `${path}/notes/${n.id}`, body: { remind_on: null }, say: 'Reminder done' })}>Reminder done</Button>}<Button kind="danger" disabled={busy} onClick={() => void remove(n)} label={`Delete note: ${n.text.slice(0, 40)}`}>Delete</Button></Row>
+                    </Row>
+                </li>
+            ))}</ul>}
+            <form className="flex flex-col gap-3.5" onSubmit={f.submit((v) => send({ path: `${path}/notes`, body: { text: v.text, remind_on: v.remind_on || null }, say: 'Note saved', then: () => f.setValues({ text: '', remind_on: '' }) }))}>
+                <Area label="New note" {...f.at('text')} required placeholder="Pays by bank transfer at the start of each month" />
+                <Field label="Remind me on (optional)" type="date" {...f.at('remind_on')} hint="It then appears on the Overview" />
+                <Button submit busy={busy}>Save note</Button>
+            </form>
+        </Card>
     );
 }
 

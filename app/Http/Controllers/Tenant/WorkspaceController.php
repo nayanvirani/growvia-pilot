@@ -12,6 +12,7 @@ use App\Models\Invitation;
 use App\Models\Payment;
 use App\Models\Plan;
 use App\Models\Subscription;
+use App\Models\Task;
 use App\Notifications\WorkspaceInvitation;
 use App\Support\Audit;
 use App\Support\UserError;
@@ -115,6 +116,7 @@ class WorkspaceController extends Controller
     {
         $member = $this->member($user, null);
         $this->context->tenant()->users()->detach($user);
+        Task::where('user_id', $user)->update(['user_id' => null]); // Somebody else can take them over.
         Audit::log('member.removed', $member->email);
 
         return response()->noContent();

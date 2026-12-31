@@ -2,6 +2,7 @@
 
 namespace App\Ai;
 
+use App\Catalog\Facts;
 use App\Models\BrandProfile;
 use App\Models\Campaign;
 use App\Models\ContentItem;
@@ -55,6 +56,9 @@ class Writer
 
     private function save(array $data, array $confirm): ContentItem
     {
+        if ($confirm && ! empty($data['product_id'])) {
+            $confirm = Facts::without($confirm, Product::find($data['product_id'])?->facts); // Asked and answered before.
+        }
         $data['title'] = mb_substr($data['title'], 0, 250) ?: 'Untitled';
 
         return ContentItem::create($data + [

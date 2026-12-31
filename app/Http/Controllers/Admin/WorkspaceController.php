@@ -13,6 +13,7 @@ use App\Models\Plan;
 use App\Models\Subscription;
 use App\Models\SupportRequest;
 use App\Models\Tenant;
+use App\Models\WorkspaceNote;
 use App\Notifications\PaymentReceived;
 use App\Platform\Support;
 use App\Support\Audit;
@@ -32,18 +33,54 @@ class WorkspaceController extends Controller
 
     public function index(Request $request)
     {
-        $f = $request->validate(['search' => 'nullable|string|max:100', 'status' => 'nullable|in:trialing,active,past_due,expired,suspended']);
-        $status = $f['status'] ?? null;
-        $page = Tenant::with('plan:id,name', 'parent:id,name')->withCount('users')
-            ->when($f['search'] ?? null, fn ($q, $v) => $q->where(fn ($w) => $w->whereLike('name', "%{$v}%")->orWhereHas('users', fn ($u) => $u->whereLike('email', "%{$v}%"))))
-            ->when($status === 'suspended', fn ($q) => $q->where('status', 'suspended'))
-            ->when($status && $status !== 'suspended', fn ($q) => $q->where('status', 'active')->whereIn('id', Subscription::acrossTenants()->where('status', $status)->select('tenant_id')))
-            ->latest('id')->paginate(25);
+        $page = $this->filtered($request)->with('plan:id,name', 'parent:id,name')->withCount('users')->paginate(25);
         $subs = Subscription::acrossTenants()->whereIn('tenant_id', $page->pluck('id'))->get()->keyBy('tenant_id');
 
         return $page->through(fn ($t) => $t->only(['id', 'name', 'timezone', 'created_at', 'users_count']) + [
             'plan' => $t->plan->name, 'agency' => $t->parent?->name, 'status' => $t->status === 'suspended' ? 'suspended' : $subs[$t->id]->status, 'period_end' => $subs[$t->id]->period_end,
         ]);
+    }
+
+    public function export(Request $request)
+    {
+        $subs = Subscription::acrossTenants()->get(['tenant_id', 'status', 'period_end'])->keyBy('tenant_id');
+        $rows = $this->filtered($request)->with(['plan:id,name', 'parent:id,name', 'users' => fn ($q) => $q->wherePivot('role', 'owner')])->get();
+        AdminLog::record('workspaces.exported', null, ['workspaces' => $rows->count()]);
+
+        return Csv::download('workspaces.csv', ['workspace', 'owner', 'email', 'plan', 'status', 'cycle_ends', 'client_of', 'since'], $rows->map(fn ($t) => [
+            $t->name, $t->users->pluck('name')->implode('; '), $t->users->pluck('email')->implode('; '), $t->plan->name, $t->status === 'active' ? $subs[$t->id]->status : $t->status,
+            $subs[$t->id]->period_end->setTimezone($t->timezone)->toDateString(), $t->parent?->name, $t->created_at->toDateString(),
+        ]));
+    }
+
+    private function filtered(Request $request): Builder
+    {
+        $f = $request->validate(['search' => 'nullable|string|max:100', 'status' => 'nullable|in:trialing,active,past_due,expired,suspended', 'plan' => 'nullable|integer', 'ending' => 'nullable|in:7,14,30']);
+        $status = $f['status'] ?? null;
+        $end = Subscription::acrossTenants()->whereColumn('tenant_id', 'tenants.id')->select('period_end');
+
+        return Tenant::query()->when($f['plan'] ?? null, fn ($q, $v) => $q->where('plan_id', $v))
+            // Clients of an agency have no cycle of their own to renew.
+            ->when($f['ending'] ?? null, fn ($q, $v) => $q->where('status', 'active')->whereNull('parent_id')->whereIn('id', Subscription::acrossTenants()->whereIn('status', ['trialing', 'active', 'past_due'])->where('period_end', '<=', now()->addDays((int) $v))->select('tenant_id'))->orderBy($end))
+            ->when($f['search'] ?? null, fn ($q, $v) => $q->where(fn ($w) => $w->whereLike('name', "%{$v}%")->orWhereHas('users', fn ($u) => $u->whereLike('email', "%{$v}%"))))
+            ->when($status === 'suspended', fn ($q) => $q->where('status', 'suspended'))
+            ->when($status && $status !== 'suspended', fn ($q) => $q->where('status', 'active')->whereIn('id', Subscription::acrossTenants()->where('status', $status)->select('tenant_id')))
+            ->latest('id');
+    }
+
+    public function saveNote(Request $request, Tenant $tenant, ?int $note = null)
+    {
+        $data = $request->validate(['text' => ($note ? 'sometimes|' : '').'required|string|max:3000', 'remind_on' => 'nullable|date|before:+5 years']);
+        $note ? WorkspaceNote::where('tenant_id', $tenant->id)->findOrFail($note)->update($data) : WorkspaceNote::create($data + ['tenant_id' => $tenant->id, 'admin_id' => $request->user('admin')->id]);
+
+        return $this->show($tenant);
+    }
+
+    public function deleteNote(Tenant $tenant, int $note)
+    {
+        WorkspaceNote::where('tenant_id', $tenant->id)->findOrFail($note)->delete();
+
+        return $this->show($tenant);
     }
 
     public function show(Tenant $tenant)
@@ -60,6 +97,7 @@ class WorkspaceController extends Controller
             'topups' => CreditTopup::with('recorder:id,name')->latest('paid_on')->latest('id')->get()->makeVisible('note'),
             'payments' => Payment::with('plan:id,name', 'recorder:id,name')->latest('cycle_start')->latest('id')->get()->makeVisible('note'),
             'plans' => Plan::orderBy('sort')->get(['id', 'name', 'price_inr', 'active']),
+            'notes' => WorkspaceNote::with('admin:id,name')->where('tenant_id', $tenant->id)->latest('id')->limit(100)->get(['id', 'text', 'remind_on', 'admin_id', 'created_at']),
             'today' => now($tenant->timezone)->toDateString(),
         ]);
     }

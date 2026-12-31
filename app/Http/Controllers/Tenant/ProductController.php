@@ -6,11 +6,13 @@ use App\Agent\Agent;
 use App\Ai\Writer;
 use App\Approvals\Approvals;
 use App\Catalog\Catalog;
+use App\Catalog\Facts;
 use App\Http\Controllers\Controller;
 use App\Models\Approval;
 use App\Models\ContentItem;
 use App\Models\Product;
 use App\Models\Store;
+use App\Support\Audit;
 use App\Support\Csv;
 use Illuminate\Http\Request;
 
@@ -39,6 +41,16 @@ class ProductController extends Controller
             'drafts' => ContentItem::where('product_id', $product->id)->latest('id')->limit(10)->get(['id', 'type', 'title', 'status', 'meta', 'created_at']),
             'last_change' => Approval::with('reviewer:id,name')->where('action_type', 'publish_product')->where('status', 'executed')->whereNull('undone_at')->where('payload->product_id', $product->id)->latest('executed_at')->latest('id')->first()?->only(['id', 'executed_at', 'can_undo', 'reviewer']),
         ];
+    }
+
+    /** What the AI may say about a product, and what it must not. */
+    public function facts(Request $request, Product $product)
+    {
+        $data = $request->validate(['facts' => 'present|array|max:40', 'facts.*' => 'string|max:300', 'not_true' => 'present|array|max:40', 'not_true.*' => 'string|max:300']);
+        Facts::save($product, $data['facts'], Facts::without($data['not_true'], $data['facts']));
+        Audit::log('product.facts_changed', $product->title);
+
+        return $product->only(['facts', 'not_true']);
     }
 
     /** Writes a better listing and puts it up for approval. */

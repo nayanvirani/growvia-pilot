@@ -4,7 +4,7 @@ import { download, search, useGet, useSend } from '../lib/api';
 import { ask, toast } from '../lib/feedback';
 import { useForm } from '../lib/form';
 import { day, many, money, number, sentence, when } from '../lib/format';
-import { Area, Bar, Bullets, Button, Card, Check, CopyButton, Field, Grid, How, Line, Load, Mut, Note, Out, Page, Pager, Pill, Row, Rows, Split, Table, Tabs, type Paged } from '../lib/ui';
+import { Area, Bar, Bullets, Button, Card, Check, CopyButton, Field, Grid, How, Line, Load, Mut, Note, Out, Page, Pager, Pill, Row, Rows, Select, Split, Table, Tabs, type Paged } from '../lib/ui';
 
 import { useMe } from './me';
 import { SalesCards, type Change, type SalesData } from './Sales';
@@ -214,37 +214,42 @@ function Past({ a }: { a: Approval }) {
 }
 
 /* ---------- Tasks ---------- */
-type Task = { id: number; title: string; details: string | null; due_on: string | null; status: string; link: string | null };
+type Task = { id: number; title: string; details: string | null; due_on: string | null; status: string; link: string | null; user_id: number | null; user: Person | null };
+type Person = { id: number; name: string };
 const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 
 export function Tasks() {
     const { can } = useMe();
     const [params, setParams] = useSearchParams();
     const done = params.get('show') === 'done';
-    const q = useGet<Paged<Task>>(`/tasks${search({ status: done ? 'done' : 'open', page: params.get('page') })}`);
+    const mine = params.get('mine') ? '1' : '';
+    const q = useGet<Paged<Task>>(`/tasks${search({ status: done ? 'done' : 'open', mine, page: params.get('page') })}`);
+    const people = useGet<Person[]>('/people').data ?? [];
+    const at = (show: string, own: string) => `/tasks${search({ show, mine: own })}`;
     const [adding, setAdding] = useState(false);
     const { send, busy, errors } = useSend();
-    const f = useForm({ title: '', details: '', due_on: '' }, errors);
-    const group = (title: string, list: Task[]) => list.length > 0 && <Card title={title} key={title}><div className="divide-line flex flex-col divide-y">{list.map((t) => <OneTask key={t.id} t={t} />)}</div></Card>;
+    const f = useForm({ title: '', details: '', due_on: '', user_id: '' }, errors);
+    const group = (title: string, list: Task[]) => list.length > 0 && <Card title={title} key={title}><div className="divide-line flex flex-col divide-y">{list.map((t) => <OneTask key={t.id} t={t} people={people} />)}</div></Card>;
     return (
         <Page title="Tasks" lead="Work for people: messages to send, texts to post by hand and follow-ups." actions={can('content.write') && <Button kind="main" onClick={() => setAdding(!adding)}>Add task</Button>}>
             {adding && (
                 <Card title="New task">
-                    <form className="flex flex-col gap-4" onSubmit={f.submit((v) => send({ path: '/tasks', body: { ...v, due_on: v.due_on || null }, say: 'Task added', then: () => { setAdding(false); f.setValues({ title: '', details: '', due_on: '' }); } }))}>
+                    <form className="flex flex-col gap-4" onSubmit={f.submit((v) => send({ path: '/tasks', body: { ...v, due_on: v.due_on || null, user_id: Number(v.user_id) || null }, say: 'Task added', then: () => { setAdding(false); f.setValues({ title: '', details: '', due_on: '', user_id: '' }); } }))}>
                         <Field label="What needs to be done?" {...f.at('title')} required autoFocus />
                         <Area label="Details (optional)" {...f.at('details')} />
-                        <Field label="Due (optional)" type="date" {...f.at('due_on')} />
+                        <Grid min={220}><Field label="Due (optional)" type="date" {...f.at('due_on')} /><Who people={people} {...f.at('user_id')} /></Grid>
                         <Row><Button submit kind="main" busy={busy}>Add task</Button><Button onClick={() => setAdding(false)}>Cancel</Button></Row>
                     </form>
                 </Card>
             )}
-            <Tabs items={[['Open', '/tasks', !done], ['Done', '/tasks?show=done', done]]} />
+            <Tabs items={[['Open', at('', mine), !done], ['Done', at('done', mine), done]]} />
+            {people.length > 1 && <Check label="Only my tasks" value={mine} onValue={(v) => setParams({ ...(done ? { show: 'done' } : {}), ...(v ? { mine: '1' } : {}) })} />}
             <Load q={q}>
                 {(list) => (
                     <>
                         {done ? group('Done', list.data) : [group('Due now', list.data.filter((t) => t.due_on && t.due_on.slice(0, 10) <= today())), group('Later', list.data.filter((t) => !t.due_on || t.due_on.slice(0, 10) > today()))]}
-                        {!list.data.length && <Card><Mut>{done ? 'No finished tasks yet.' : 'No open tasks. When you approve a message to a buyer, it appears here.'}</Mut></Card>}
-                        <Pager page={list} go={(n) => setParams({ ...(done ? { show: 'done' } : {}), page: String(n) })} />
+                        {!list.data.length && <Card><Mut>{mine ? 'No tasks for you here.' : done ? 'No finished tasks yet.' : 'No open tasks. When you approve a message to a buyer, it appears here.'}</Mut></Card>}
+                        <Pager page={list} go={(n) => setParams({ ...(done ? { show: 'done' } : {}), ...(mine ? { mine } : {}), page: String(n) })} />
                     </>
                 )}
             </Load>
@@ -252,14 +257,32 @@ export function Tasks() {
     );
 }
 
-function OneTask({ t }: { t: Task }) {
+const Who = ({ people, ...at }: { people: Person[]; value: any; onValue: (v: any) => void; error?: string; name: string }) => (people.length > 1 ? <Select label="Who does it?" {...at} options={[['', 'Anyone'], ...people.map((x): [number, string] => [x.id, x.name])]} hint="They get an e-mail" /> : null);
+
+function EditTask({ t, people, close }: { t: Task; people: Person[]; close: () => void }) {
+    const { send, busy, errors } = useSend();
+    const f = useForm({ title: t.title, details: t.details ?? '', due_on: t.due_on?.slice(0, 10) ?? '', user_id: String(t.user_id ?? '') }, errors);
+    const remove = async () => { if ((await ask({ title: 'Delete this task?', text: 'Only the task is deleted, nothing it belongs to.', action: 'Delete', danger: true })) !== null) send({ method: 'DELETE', path: `/tasks/${t.id}`, say: 'Deleted' }); };
+    return (
+        <form className="flex flex-col gap-4 py-4" onSubmit={f.submit((v) => send({ method: 'PATCH', path: `/tasks/${t.id}`, body: { title: v.title, details: v.details || null, due_on: v.due_on || null, user_id: Number(v.user_id) || null }, say: 'Saved', then: close }))}>
+            <Field label="What needs to be done?" {...f.at('title')} required autoFocus />
+            <Area label="Details" {...f.at('details')} />
+            <Grid min={220}><Field label="Due" type="date" {...f.at('due_on')} /><Who people={people} {...f.at('user_id')} /></Grid>
+            <Row between><Row><Button submit kind="main" busy={busy}>Save</Button><Button onClick={close}>Cancel</Button></Row><Button kind="danger" disabled={busy} onClick={() => void remove()}>Delete</Button></Row>
+        </form>
+    );
+}
+
+function OneTask({ t, people }: { t: Task; people: Person[] }) {
     const { can } = useMe();
     const { send, busy } = useSend();
+    const [editing, setEditing] = useState(false);
+    if (editing) return <EditTask t={t} people={people} close={() => setEditing(false)} />;
     return (
         <div className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0">
             <div className="flex flex-wrap items-center justify-between gap-2.5">
-                {can('content.write') ? <Check label={<b>{t.title}</b>} hint={t.due_on ? `Due ${day(t.due_on.slice(0, 10))}` : 'No date'} value={t.status === 'done'} onValue={() => !busy && send({ method: 'PATCH', path: `/tasks/${t.id}`, body: { status: t.status === 'done' ? 'open' : 'done' }, say: t.status === 'done' ? 'Open again' : 'Done' })} /> : <b>{t.title}</b>}
-                {t.link && <Button to={t.link} label={`Open ${t.title}`}>Open</Button>}
+                {can('content.write') ? <Check label={<b>{t.title}</b>} hint={[t.due_on ? `Due ${day(t.due_on.slice(0, 10))}` : 'No date', t.user?.name].filter(Boolean).join(', ')} value={t.status === 'done'} onValue={() => !busy && send({ method: 'PATCH', path: `/tasks/${t.id}`, body: { status: t.status === 'done' ? 'open' : 'done' }, say: t.status === 'done' ? 'Open again' : 'Done' })} /> : <b>{t.title}</b>}
+                <Row>{can('content.write') && <Button onClick={() => setEditing(true)} label={`Change ${t.title}`}>Change</Button>}{t.link && <Button to={t.link} label={`Open ${t.title}`}>Open</Button>}</Row>
             </div>
             {t.details && <details className="pl-7.5"><summary className="link min-h-7 w-fit">Show the text</summary><div className="flex flex-col gap-2.5 pt-2"><Text>{t.details}</Text><CopyButton value={t.details}>Copy</CopyButton></div></details>}
         </div>

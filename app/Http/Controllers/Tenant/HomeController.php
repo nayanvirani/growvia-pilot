@@ -19,13 +19,16 @@ use App\Models\Report;
 use App\Models\Store;
 use App\Models\Task;
 use App\Models\WorkflowRun;
+use App\Notifications\TaskAssigned;
 use App\Reports\Metrics;
 use App\Reports\Sales;
+use App\Support\Audit;
 use App\Support\Csv;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 /** Command Center, notices, tasks and analytics. */
 class HomeController extends Controller
@@ -92,20 +95,38 @@ class HomeController extends Controller
 
     public function tasks(Request $request)
     {
-        $status = $request->validate(['status' => 'nullable|in:open,done'])['status'] ?? 'open';
+        $f = $request->validate(['status' => 'nullable|in:open,done', 'mine' => 'nullable|boolean']);
+        $status = $f['status'] ?? 'open';
 
-        return Task::where('status', $status)->when($status === 'open', fn ($q) => $q->orderByRaw('CASE WHEN due_on IS NULL THEN 1 ELSE 0 END')->orderBy('due_on'))->latest('id')->simplePaginate(50);
+        return Task::with('user:id,name')->where('status', $status)->when($f['mine'] ?? false, fn ($q) => $q->where('user_id', $request->user()->id))->when($status === 'open', fn ($q) => $q->orderByRaw('CASE WHEN due_on IS NULL THEN 1 ELSE 0 END')->orderBy('due_on'))->latest('id')->simplePaginate(50);
     }
 
-    public function saveTask(Request $request, Leads $leads, ?Task $task = null)
+    /** Names only: enough to give somebody a task. */
+    public function people(TenantContext $context)
+    {
+        return $context->tenant()->users()->orderBy('name')->get(['users.id', 'users.name'])->map->only(['id', 'name']);
+    }
+
+    public function deleteTask(Task $task)
+    {
+        $task->delete();
+        Audit::log('task.deleted', $task->title);
+
+        return response()->noContent();
+    }
+
+    public function saveTask(Request $request, Leads $leads, TenantContext $context, ?Task $task = null)
     {
         $new = ! $task?->exists;
-        $data = $request->validate(['title' => ($new ? '' : 'sometimes|').'required|string|max:250', 'details' => 'nullable|string|max:5000', 'due_on' => 'nullable|date', 'status' => 'sometimes|in:open,done']);
-
-        if ($new) {
-            return Task::create($data)->refresh();
+        $data = $request->validate(['title' => ($new ? '' : 'sometimes|').'required|string|max:250', 'details' => 'nullable|string|max:5000', 'due_on' => 'nullable|date', 'status' => 'sometimes|in:open,done', 'user_id' => ['nullable', 'integer', Rule::exists('tenant_user', 'user_id')->where('tenant_id', $context->id())]], ['user_id.exists' => 'This person is not in your team.']);
+        $before = $task?->user_id;
+        $task = $new ? Task::create($data)->refresh() : tap($task)->update($data);
+        if ($task->user_id && $task->user_id !== $before && $task->user_id !== $request->user()->id && $task->status === 'open') {
+            rescue(fn () => $task->user->notify((new TaskAssigned($context->tenant()->name, $request->user()->name, $task->title, $task->due_on?->format('j M Y')))->brandedFor($context->tenant())));
         }
-        $task->update($data);
+        if ($new) {
+            return $task;
+        }
         if ($task->wasChanged('status') && $task->status === 'done') {
             $leads->taskDone($task);
         }

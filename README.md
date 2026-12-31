@@ -152,6 +152,12 @@ Announcements (super admin, Requests > Announcements) show at the top of every p
 - A target shows the highest figure one connected account reports, because several accounts count the same sale. Accounts only report the last 30 days.
 - **Test it** on an automation runs `WorkflowEngine::preview()` with the newest real event. A new action needs a line there too.
 
+## Facts and tasks
+
+- An answer to "Is this true?" is kept on the product (`products.facts` and `not_true`), goes into every later request about it, and is not asked again. A shop sync never touches it.
+- A task can belong to one person, who gets an e-mail. When that person leaves the workspace, the task is open to everyone again.
+- Private notes of super admins live in `workspace_notes`. They are never part of a workspace's screens or export. A note with a due reminder shows on the Overview.
+
 ## Agencies
 
 A plan with client workspaces lets its owner add one workspace per client under Settings, Clients. Clients follow the agency's plan and cycle and share its limits, while their data stays apart. If the plan also allows an own brand, clients see the agency's name and logo in the app and in e-mails. The sign-in page and password e-mails keep the platform's name.

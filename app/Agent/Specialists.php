@@ -255,7 +255,7 @@ class Specialists
         $emails = $this->run->kind === 'setup' ? 2 : 0;
         $ideas = array_slice(array_column(ResearchProject::where('status', 'complete')->latest('id')->value('findings')['ideas'] ?? [], 'idea'), 0, 6);
         $brief = array_values(array_filter([$text, $this->run->state['answer'] ?? null, ...$ideas]));
-        $items = $this->writer->plan($products->map(fn ($p) => ['id' => $p->id, 'title' => $p->title, 'description' => Str::limit((string) $p->description, 400), 'price' => $p->price, 'currency' => $p->currency, 'url' => $p->url])->all(), $brief, $posts, $emails);
+        $items = $this->writer->plan($products->map(fn ($p) => ['id' => $p->id, 'title' => $p->title, 'description' => Str::limit((string) $p->description, 400), 'price' => $p->price, 'currency' => $p->currency, 'url' => $p->url] + Prompts::known($p))->all(), $brief, $posts, $emails);
         if (! $items) {
             throw new Skip('There was nothing to write about yet.');
         }

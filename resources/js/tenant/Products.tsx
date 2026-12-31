@@ -1,15 +1,16 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { download, search, useGet, useSend } from '../lib/api';
+import { useForm } from '../lib/form';
 import { day, many, money, number, when } from '../lib/format';
-import { Button, Card, Check, Field, Grid, How, Line, Load, Mut, Page, Pager, Pill, Row, Rows, Select, Split, Table, type Paged } from '../lib/ui';
+import { Area, Bullets, Button, Card, Check, Field, Grid, How, Line, Load, Mut, Page, Pager, Pill, Row, Rows, Select, Split, Table, type Paged } from '../lib/ui';
 import { Undo } from './Home';
 import { useMe } from './me';
 import { Score, Status, useGoal } from './shared';
 import { PROVIDERS, TYPES } from './types';
 
 type Product = { id: number; title: string; sku: string | null; price: string | null; currency: string | null; stock: number | null; score: number; images: string[] | null; store: { id: number; name: string; platform: string; status?: string } };
-type Full = Product & { description: string | null; meta_title: string | null; meta_description: string | null; url: string | null; specs: { name?: string; value?: string }[] | null; variants: number; options: { title: string; sku: string | null; price: string | number | null; stock: number | null }[] | null; updated_at: string; checks: { label: string; passed: boolean; points: number }[]; drafts: { id: number; type: string; title: string; status: string; meta: { positioning?: string } | null; created_at: string }[]; last_change: { id: number; executed_at: string; can_undo: boolean; reviewer: { name: string } | null } | null };
+type Full = Product & { facts: string[] | null; not_true: string[] | null; description: string | null; meta_title: string | null; meta_description: string | null; url: string | null; specs: { name?: string; value?: string }[] | null; variants: number; options: { title: string; sku: string | null; price: string | number | null; stock: number | null }[] | null; updated_at: string; checks: { label: string; passed: boolean; points: number }[]; drafts: { id: number; type: string; title: string; status: string; meta: { positioning?: string } | null; created_at: string }[]; last_change: { id: number; executed_at: string; can_undo: boolean; reviewer: { name: string } | null } | null };
 
 /** As many as one request to the agent may hold. */
 const MOST = 25;
@@ -66,6 +67,33 @@ export function Products() {
     );
 }
 
+/** What people confirmed about a product. The AI uses it and does not ask again. */
+function Facts({ p }: { p: Full }) {
+    const { can } = useMe();
+    const { send, busy, errors } = useSend();
+    const [open, setOpen] = useState(false);
+    const f = useForm({ facts: (p.facts ?? []).join('\n'), not_true: (p.not_true ?? []).join('\n') });
+    const list = (v: string) => v.split('\n').map((x) => x.trim()).filter(Boolean);
+    const problem = (key: string) => Object.entries(errors).find(([k]) => k.split('.')[0] === key)?.[1];
+    return (
+        <Card title="Facts for the AI" action={can('content.write') && !open && <Button onClick={() => setOpen(true)} label="Change the facts for the AI">Change</Button>}>
+            <Mut>What you confirm here is used in every text about this product, and the AI does not ask it again.</Mut>
+            {open ? (
+                <form className="flex flex-col gap-4" onSubmit={f.submit((v) => send({ method: 'PUT', path: `/products/${p.id}/facts`, body: { facts: list(v.facts), not_true: list(v.not_true) }, say: 'Saved. New texts use it.', then: () => setOpen(false) }))}>
+                    <Area label="True, one per line" rows={5} {...f.at('facts')} error={problem('facts')} placeholder={'Hand washed at 30 degrees\nWoven in Jaipur'} />
+                    <Area label="Never say this, one per line" {...f.at('not_true')} error={problem('not_true')} placeholder="Organic cotton" />
+                    <Row><Button submit kind="main" busy={busy}>Save</Button><Button onClick={() => setOpen(false)}>Cancel</Button></Row>
+                </form>
+            ) : (
+                <>
+                    {p.facts?.length ? <Bullets items={p.facts} /> : <Mut small>Nothing confirmed yet. When you answer “Is this true?” on a text, it appears here.</Mut>}
+                    {!!p.not_true?.length && <><b>Never say</b><Bullets items={p.not_true} /></>}
+                </>
+            )}
+        </Card>
+    );
+}
+
 export function Product() {
     const { id } = useParams();
     const go = useNavigate();
@@ -102,6 +130,7 @@ export function Product() {
                                     <Table head={['Variant', 'Code (SKU)', 'Price', 'Stock']} rows={p.options.map((o) => [o.title, o.sku ?? '', money(o.price, p.currency), o.stock === null ? 'Not counted' : o.stock > 0 ? number(o.stock) : <Pill tone="bad">Sold out</Pill>])} />
                                 </Card>
                             )}
+                            <Facts key={p.updated_at} p={p} />
                             {positioning && <Card title="Who it is for"><p>{positioning}</p><Mut small>The AI wrote this from your product data. Check it before you use it.</Mut></Card>}
                             {p.store.platform === 'csv' && <Card title="This product comes from a file"><Mut>An approved text cannot be sent to your shop by itself. Export your products and import the file there.</Mut><Row><Button href={download('/products/export')}>Export CSV</Button></Row></Card>}
                             {p.store.platform === 'web' && <Card title="This product was read from your website"><Mut>An approved text waits until you connect your store. Then it goes live by itself.</Mut><Button to="/connect" kind="main">Connect your store</Button></Card>}
