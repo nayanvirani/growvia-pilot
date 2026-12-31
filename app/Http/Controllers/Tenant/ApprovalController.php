@@ -34,6 +34,11 @@ class ApprovalController extends Controller
         return $this->approvals->decide($approval, $data['approve'], $data['note'] ?? null);
     }
 
+    public function undo(Approval $approval)
+    {
+        return $this->approvals->undo($approval);
+    }
+
     public function all(Request $request)
     {
         return $this->approvals->decideAll($request->validate(['approve' => 'required|boolean'])['approve']);

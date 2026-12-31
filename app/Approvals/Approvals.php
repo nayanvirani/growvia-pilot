@@ -111,10 +111,41 @@ class Approvals
 
     public function retry(Approval $approval): void
     {
+        if ($approval->action_type === 'restore_product') {
+            throw new UserError('Press Undo on the original change to try again.');
+        }
         if (! Approval::whereKey($approval->id)->where('status', 'failed')->update(['status' => 'approved', 'error' => null])) {
             throw new UserError('Only failed actions can be tried again.');
         }
         ExecuteApproval::dispatch($approval->id, $approval->tenant_id);
+    }
+
+    /** Puts the old text back into the shop. A reviewer decides this, so it needs no second approval. */
+    public function undo(Approval $approval): Approval
+    {
+        if (! $approval->can_undo) {
+            throw new UserError('This cannot be undone.');
+        }
+        $id = $approval->payload['product_id'];
+        $newer = Approval::where('action_type', 'publish_product')->where('status', 'executed')->whereNull('undone_at')->where('payload->product_id', $id)
+            ->where(fn ($q) => $q->where('executed_at', '>', $approval->executed_at)->orWhere(fn ($w) => $w->where('executed_at', $approval->executed_at)->where('id', '>', $approval->id)))->exists();
+        if ($newer) {
+            throw new UserError('This listing was changed again later. Undo the newest change first.');
+        }
+
+        return DB::transaction(function () use ($approval, $id) {
+            if (! Approval::whereKey($approval->id)->whereNull('undone_at')->update(['undone_at' => now()])) {
+                throw new UserError('This is already being undone.');
+            }
+            $undo = Approval::create([
+                'action_type' => 'restore_product', 'title' => mb_substr('Put back the old text: '.(Product::find($id)?->title ?? $approval->title), 0, 250), 'requested_by' => Audit::userId(), 'reviewed_by' => Audit::userId(), 'reviewed_at' => now(), 'status' => 'approved',
+                'payload' => ['product_id' => $id, 'undoes' => $approval->id, 'before' => $approval->payload['changes'], 'changes' => array_map(Stores::plain(...), $approval->original)],
+            ]);
+            Audit::log('approval.undone', $approval->title);
+            ExecuteApproval::dispatch($undo->id, $undo->tenant_id)->afterCommit();
+
+            return $undo;
+        });
     }
 
     /** Stops everything still open for a draft that is being edited, deleted or posted by hand. */
@@ -184,6 +215,7 @@ class Approvals
         try {
             match ($approval->action_type) {
                 'publish_product' => $this->publishProduct($approval),
+                'restore_product' => $this->restoreProduct($approval),
                 'send_outreach' => $this->prepareOutreach($approval),
                 'publish_channel' => $this->publishChannel($approval, $at),
                 'approve_content' => $approval->contentItem?->update(['status' => $approval->contentItem->scheduled_at?->isFuture() ? 'scheduled' : 'approved']),
@@ -192,6 +224,9 @@ class Approvals
             Audit::log('approval.executed', $approval->title);
         } catch (\Throwable $e) {
             $known = $e instanceof UserError;
+            if ($approval->action_type === 'restore_product') {
+                Approval::whereKey($approval->payload['undoes'])->update(['undone_at' => null]);
+            }
             Approval::whereKey($approval->id)->update(['status' => 'failed', 'error' => $known ? $e->getMessage() : 'Something went wrong on our side. Try again later.']);
             Audit::alert("This did not work: {$approval->title}", 'error', '/approvals?show=history');
             if (! $known) {
@@ -221,8 +256,45 @@ class Approvals
     private function publishProduct(Approval $approval): void
     {
         $product = Product::with('store.integration')->find($approval->payload['product_id']) ?? throw new UserError('The product no longer exists.');
+        // Read and saved first: once the shop is changed, its old text is gone.
+        $now = $this->stores->original($product);
+        // An earlier try may have reached the shop although it reported an error. Then the text saved before it is the real one.
+        if (! $approval->original || ! $now || ! $this->shows($now, $approval)) {
+            $approval->update(['original' => $now]);
+        }
         $this->stores->publish($product, $approval->payload['changes']);
         $approval->contentItem?->update(['status' => 'published', 'published_at' => now()]);
+    }
+
+    private function restoreProduct(Approval $approval): void
+    {
+        $source = Approval::findOrFail($approval->payload['undoes']);
+        $product = Product::with('store.integration')->find($approval->payload['product_id']) ?? throw new UserError('The product no longer exists.');
+        $now = $this->stores->original($product);
+        // Equal to the original means that an earlier try got through; writing it again does no harm.
+        if ($now != $source->original && ! $this->shows($now, $source)) {
+            throw new UserError('This listing was changed in your store afterwards. Nothing was undone, so that newer text is not lost.');
+        }
+        $this->stores->restore($product, $source->original);
+        $source->update(['undone_at' => now()]);
+        if ($source->contentItem?->status === 'published') {
+            $source->contentItem->update(['status' => 'draft', 'published_at' => null]);
+        }
+    }
+
+    /** Whether the shop shows the words this approval published. Shops change the formatting, so only words count. */
+    private function shows(array $now, Approval $approval): bool
+    {
+        $words = fn (string $text) => preg_replace('/\s+/u', ' ', Stores::plain($text));
+        foreach (['title', 'description'] as $field) {
+            $ours = $approval->payload['changes'][$field] ?? '';
+            // An empty text is never sent, so the shop keeps its own.
+            if ($words($now[$field]) !== $words($ours === '' ? $approval->original[$field] : nl2br(e($ours)))) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /** Messages to companies are never sent by the platform: approval creates a task for a person. */

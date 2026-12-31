@@ -2,10 +2,12 @@
 
 namespace App\Http\Controllers\Tenant;
 
+use App\Agent\Agent;
 use App\Ai\Writer;
 use App\Approvals\Approvals;
 use App\Catalog\Catalog;
 use App\Http\Controllers\Controller;
+use App\Models\Approval;
 use App\Models\ContentItem;
 use App\Models\Product;
 use App\Models\Store;
@@ -35,6 +37,7 @@ class ProductController extends Controller
         return $product->load('store:id,name,platform,status')->toArray() + [
             'checks' => Catalog::score($product)['checks'],
             'drafts' => ContentItem::where('product_id', $product->id)->latest('id')->limit(10)->get(['id', 'type', 'title', 'status', 'meta', 'created_at']),
+            'last_change' => Approval::with('reviewer:id,name')->where('action_type', 'publish_product')->where('status', 'executed')->whereNull('undone_at')->where('payload->product_id', $product->id)->latest('executed_at')->latest('id')->first()?->only(['id', 'executed_at', 'can_undo', 'reviewer']),
         ];
     }
 
@@ -45,6 +48,16 @@ class ProductController extends Controller
         $approvals->request($item, $request->user()->id);
 
         return response()->json($item->only(['id']), 201);
+    }
+
+    /** Several at once: the agent writes them one after the other in the background. */
+    public function improveMany(Request $request, Agent $agent)
+    {
+        $data = $request->validate(['ids' => 'required|array|min:1|max:25', 'ids.*' => 'integer|distinct']);
+        $ids = Product::whereIn('id', $data['ids'])->orderBy('score')->pluck('id')->all();
+        abort_unless($ids, 404, 'These products no longer exist.');
+
+        return response()->json($agent->improve($ids)->only(['id']), 201);
     }
 
     public function export()

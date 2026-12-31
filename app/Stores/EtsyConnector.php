@@ -106,6 +106,19 @@ class EtsyConnector implements Connector
         $this->api($integration, 'patch', "/listings/{$product->external_id}", $fields);
     }
 
+    public function readListing(Integration $integration, Product $product): ?array
+    {
+        $l = $this->api($integration, 'get', "/listings/{$product->external_id}", inShop: false);
+        $text = fn (?string $v) => html_entity_decode($v ?? '', ENT_QUOTES | ENT_HTML5); // Etsy sends plain text with its special characters escaped.
+
+        return ['title' => $text($l['title']), 'description' => $text($l['description'] ?? '')];
+    }
+
+    public function restoreListing(Integration $integration, Product $product, array $listing): void
+    {
+        $this->api($integration, 'patch', "/listings/{$product->external_id}", $listing);
+    }
+
     public function registerWebhooks(Integration $integration, string $url): void {}
 
     public function verifyWebhook(Integration $integration, Request $request): ?array
@@ -120,13 +133,13 @@ class EtsyConnector implements Connector
 
     public function revoke(Integration $integration): void {} // Erasing the tokens is enough; the seller can also remove the app on Etsy.
 
-    private function api(Integration $integration, string $method, string $path, array $data = []): array
+    private function api(Integration $integration, string $method, string $path, array $data = [], bool $inShop = true): array
     {
         $token = $this->token($integration, fn ($refresh) => $this->tokens($this->call('Etsy', fn ($http) => $http->asForm()->post(self::TOKEN, [
             'grant_type' => 'refresh_token', 'client_id' => config('growvia.etsy.client_id'), 'refresh_token' => $refresh,
         ]))));
 
-        return $this->call('Etsy', fn ($http) => $http->withToken($token)->withHeaders($this->key())->asForm()->{$method}(self::BASE."/shops/{$integration->credentials['shop_id']}{$path}", $data));
+        return $this->call('Etsy', fn ($http) => $http->withToken($token)->withHeaders($this->key())->asForm()->{$method}(self::BASE.($inShop ? "/shops/{$integration->credentials['shop_id']}" : '').$path, $data));
     }
 
     private function key(): array

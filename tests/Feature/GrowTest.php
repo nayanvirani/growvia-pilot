@@ -48,7 +48,7 @@ class GrowTest extends TestCase
     {
         [$user, $tenant] = $this->workspace();
         $product = $this->product($tenant);
-        Http::fake(['*' => Http::response(['id' => 9])]);
+        Http::fake(['*' => Http::response(['id' => 9, 'name' => 'Handwoven cotton scarf', 'description' => 'A scarf.'])]);
         $this->inTenant($tenant, fn () => BrandProfile::first()->update(['banned_phrases' => ['better']]));
         $id = $this->as($user, $tenant)->postJson("/api/products/{$product->id}/improve")->assertCreated()->json('id');
         $this->as($user, $tenant)->putJson("/api/content/{$id}", ['title' => 'Better scarf', 'body' => 'New text'])->assertOk();
@@ -59,10 +59,10 @@ class GrowTest extends TestCase
         $this->assertStringContainsString('avoid list', $list->json('page.data.0.content_item.warnings.0'));
         $approval = $list->json('page.data.0.id');
         $this->as($user, $tenant)->postJson("/api/approvals/{$approval}", ['approve' => true])->assertOk();
-        Http::assertSentCount(1);
+        Http::assertSentCount(2); // Read the old text, then change it.
         Http::assertSent(fn ($r) => $r->method() === 'PUT' && $r['name'] === 'Better scarf');
         $this->as($user, $tenant)->postJson("/api/approvals/{$approval}", ['approve' => true])->assertUnprocessable();
-        Http::assertSentCount(1);
+        Http::assertSentCount(2);
         $this->assertSame('Better scarf', $this->inTenant($tenant, fn () => $product->fresh()->title));
     }
 
@@ -72,7 +72,7 @@ class GrowTest extends TestCase
         $product = $this->product($tenant);
         $this->as($user, $tenant)->postJson("/api/products/{$product->id}/improve")->assertCreated();
         $approval = $this->inTenant($tenant, fn () => Approval::sole());
-        Http::fakeSequence()->push([], 500)->push(['id' => 9]);
+        Http::fakeSequence()->push([], 500)->push(['id' => 9, 'name' => 'Old', 'description' => ''])->push(['id' => 9]);
         $this->as($user, $tenant)->postJson("/api/approvals/{$approval->id}", ['approve' => true])->assertOk();
         $status = fn () => $this->inTenant($tenant, fn () => $approval->fresh()->status);
         $this->assertSame('failed', $status());
@@ -121,7 +121,7 @@ class GrowTest extends TestCase
         $this->as($user, $tenant)->postJson("/api/products/{$product->id}/improve")->assertCreated();
         $this->as($user, $tenant)->postJson('/api/approvals/all', ['approve' => true])->assertOk();
         $this->assertSame('waiting', $this->inTenant($tenant, fn () => Approval::sole()->status));
-        Http::fake(fn ($r) => str_contains($r->url(), '/orders') ? Http::response([]) : ($r->method() === 'PUT' ? Http::response(['id' => 1]) : Http::response([['id' => 1, 'name' => 'Handwoven cotton scarf', 'permalink' => 'https://shop.example/p/1', 'price' => '9', 'description' => '', 'status' => 'publish', 'stock_quantity' => 9, 'images' => [], 'attributes' => []]])));
+        Http::fake(fn ($r) => str_contains($r->url(), '/orders') ? Http::response([]) : ($r->method() === 'PUT' ? Http::response(['id' => 1]) : (str_contains($r->url(), 'products/1?') ? Http::response(['id' => 1, 'name' => 'Handwoven cotton scarf', 'description' => '']) : Http::response([['id' => 1, 'name' => 'Handwoven cotton scarf', 'permalink' => 'https://shop.example/p/1', 'price' => '9', 'description' => '', 'status' => 'publish', 'stock_quantity' => 9, 'images' => [], 'attributes' => []]]))));
         $this->as($user, $tenant)->postJson('/api/connect/woocommerce', ['name' => 'Shop', 'url' => 'https://shop.example', 'consumer_key' => 'ck_1', 'consumer_secret' => 'cs_1'])->assertCreated();
         $this->assertSame('executed', $this->inTenant($tenant, fn () => Approval::sole()->status));
         $this->assertCount(1, Http::recorded(fn ($r) => $r->method() === 'PUT'));

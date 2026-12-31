@@ -40,13 +40,13 @@ class WorkspaceController extends Controller
 
     public function show()
     {
-        return $this->context->tenant()->only(['id', 'name', 'timezone', 'profile', 'shop_url', 'onboarded_at', 'weekly_report']) + ['kept' => config('growvia.retention')];
+        return $this->context->tenant()->only(['id', 'name', 'timezone', 'profile', 'shop_url', 'onboarded_at', 'weekly_report', 'approval_reminder']) + ['kept' => config('growvia.retention')];
     }
 
     public function update(Request $request)
     {
         $data = $request->validate([
-            'name' => 'sometimes|required|string|max:120', 'timezone' => 'sometimes|required|timezone', 'weekly_report' => 'boolean', 'onboarded' => 'boolean',
+            'name' => 'sometimes|required|string|max:120', 'timezone' => 'sometimes|required|timezone', 'weekly_report' => 'boolean', 'approval_reminder' => 'boolean', 'onboarded' => 'boolean',
             'profile' => 'sometimes|array:products,countries', 'profile.products' => 'nullable|string|max:1000', 'profile.countries' => 'array|max:50', 'profile.countries.*' => 'string|max:80',
         ]);
         $tenant = $this->context->tenant();

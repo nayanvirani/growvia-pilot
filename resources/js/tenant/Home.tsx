@@ -15,7 +15,7 @@ type Overview = {
     products: { total: number; weak: number }; leads: { total: number; qualified: number }; content: { open: number; scheduled: number }; runs: { total: number; failed: number }; tasks: { open: number; due: number }; pending: number;
     approvals: { id: number; title: string; action_type: string }[]; weakest: { id: number; title: string; score: number }[]; connections: { name: string; status: string; kind: string; at: string | null }[]; usage: Usage; agent: Run | null;
 };
-export const ACTION: Record<string, string> = { publish_product: 'Changes your store listing', publish_channel: 'Goes out through your account', approve_content: 'You use this text yourself', send_outreach: 'Creates a task. You send it yourself' };
+export const ACTION: Record<string, string> = { publish_product: 'Changes your store listing', publish_channel: 'Goes out through your account', approve_content: 'You use this text yourself', send_outreach: 'Creates a task. You send it yourself', restore_product: 'Puts back the old text' };
 
 const Figure = ({ n, label, text, to }: { n: number; label: string; text: string; to: string }) => (
     <Link to={to} className="border-line hover:border-blue flex flex-col gap-0.5 rounded-xl border bg-white px-4.5 py-4">
@@ -79,7 +79,7 @@ export function Home() {
 
 /* ---------- Approvals ---------- */
 type Approval = {
-    id: number; title: string; action_type: string; status: string; needs: string | null; error: string | null; note: string | null; created_at: string; reviewed_at: string | null; payload: Record<string, any>;
+    id: number; title: string; action_type: string; status: string; can_undo: boolean; undone_at: string | null; needs: string | null; error: string | null; note: string | null; created_at: string; reviewed_at: string | null; payload: Record<string, any>;
     content_item: { id: number; type: string; warnings: string[] | null; questions: Question[] | null; agent_run_id: number | null } | null; requester: { name: string } | null; reviewer: { name: string } | null;
 };
 type Counts = { all: number; listings: number; posts: number; messages: number };
@@ -187,6 +187,16 @@ function Decision({ a }: { a: Approval }) {
     );
 }
 
+/** Asks first, then puts the shop's old text back. */
+export function Undo({ id, label = 'Undo' }: { id: number; label?: string }) {
+    const { send, busy } = useSend();
+    const undo = async () => {
+        const sure = await ask({ title: 'Put back the old text?', text: 'Your store gets back the title and texts it had before this change. If somebody changed the listing in your store since then, nothing is touched.', action: 'Put it back' });
+        if (sure !== null) send({ path: `/approvals/${id}/undo`, say: 'Putting the old text back. This takes a moment.' });
+    };
+    return <Button busy={busy} onClick={() => void undo()}>{label}</Button>;
+}
+
 function Past({ a }: { a: Approval }) {
     const { can } = useMe();
     const { send, busy } = useSend();
@@ -195,7 +205,9 @@ function Past({ a }: { a: Approval }) {
             <Mut small>{a.reviewed_at ? `${a.reviewer ? a.reviewer.name : 'Your agent’s rule'}, ${when(a.reviewed_at)}` : when(a.created_at)}{a.note ? `. Note: ${a.note}` : ''}</Mut>
             {a.error && <Note tone="bad">{a.error}</Note>}
             {a.status === 'waiting' && <Note tone="wait">Approved. It goes out after you connect {a.needs === 'store' ? 'your store' : PROVIDERS[a.needs ?? '']}. <Link className="font-bold underline" to={a.needs === 'store' ? '/connect' : `/connect/${a.needs}`}>Connect now</Link></Note>}
-            {a.status === 'failed' && can('approvals.review') && <Row><Button busy={busy} onClick={() => send({ path: `/approvals/${a.id}/retry`, say: 'Trying again' })}>Try again</Button>{a.content_item && <Button to={`/studio/${a.content_item.id}`}>Open the text</Button>}</Row>}
+            {a.undone_at && <Mut small>Undo started on {when(a.undone_at)}. How it went is shown in its own entry.</Mut>}
+            {a.can_undo && can('approvals.review') && <Row><Undo id={a.id} /></Row>}
+            {a.status === 'failed' && a.action_type !== 'restore_product' && can('approvals.review') && <Row><Button busy={busy} onClick={() => send({ path: `/approvals/${a.id}/retry`, say: 'Trying again' })}>Try again</Button>{a.content_item && <Button to={`/studio/${a.content_item.id}`}>Open the text</Button>}</Row>}
         </Card>
     );
 }

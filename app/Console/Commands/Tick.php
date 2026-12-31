@@ -18,6 +18,7 @@ use App\Models\Task;
 use App\Models\Tenant;
 use App\Models\Workflow;
 use App\Models\WorkflowRun;
+use App\Notifications\ApprovalsWaiting;
 use App\Notifications\WeeklyReport;
 use App\Reports\Metrics;
 use App\Stores\Stores;
@@ -74,6 +75,7 @@ class Tick extends Command
         $this->reports($context, clone $usable);
 
         if ($this->option('sync')) {
+            $this->reminders($context, clone $usable);
             foreach ($in(ChannelAccount::class)->where('status', 'connected')->where(fn ($q) => $q->whereNull('synced_at')->orWhere('synced_at', '<', now()->subHours(6)))->get(['id', 'tenant_id']) as $account) {
                 SyncChannel::dispatch($account->id, $account->tenant_id);
             }
@@ -104,6 +106,26 @@ class Tick extends Command
         $queued = $free ? AgentRun::acrossTenants()->where('status', 'queued')->where('updated_at', '<', now()->subMinute())->oldest('id')->limit($free)->get(['id', 'tenant_id']) : collect();
         foreach ($stuck->concat($queued) as $run) {
             RunAgent::dispatch($run->id, $run->tenant_id);
+        }
+    }
+
+    /** Once for what has waited a day, in the daytime and at most every three days, so it stays a help. */
+    private function reminders(TenantContext $context, $usable): void
+    {
+        $old = now()->subDay();
+        $waiting = Approval::acrossTenants()->where('status', 'pending')->where('created_at', '<=', $old)->groupBy('tenant_id')->selectRaw('tenant_id, MAX(created_at) as newest')->toBase()->pluck('newest', 'tenant_id');
+        foreach (Tenant::whereIn('id', $usable)->whereIn('id', $waiting->keys())->where('approval_reminder', true)->with('parent.plan')->get() as $tenant) {
+            $last = $tenant->approvals_reminded_at;
+            $known = $last && ($last->gt(now()->subDays(3)) || $last->copy()->subDay()->gte($waiting[$tenant->id]));
+            $hour = now($tenant->timezone)->hour;
+            if ($known || $hour < 9 || $hour >= 18) {
+                continue;
+            }
+            $tenant->update(['approvals_reminded_at' => now()]); // First, so a failure is not repeated every hour.
+            rescue(fn () => $context->run($tenant, function () use ($tenant) {
+                $open = Approval::where('status', 'pending');
+                Notification::send($tenant->managers()->get(), (new ApprovalsWaiting($tenant->name, (clone $open)->count(), $open->oldest('id')->limit(5)->pluck('title')->all()))->brandedFor($tenant));
+            }));
         }
     }
 

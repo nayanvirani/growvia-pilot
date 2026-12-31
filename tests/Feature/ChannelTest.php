@@ -68,6 +68,7 @@ class ChannelTest extends TestCase
             '*/shops/77/listings?*' => Http::response(['count' => 1, 'results' => [['listing_id' => 5, 'title' => 'Mug &amp; cup', 'description' => 'D', 'price' => $money, 'quantity' => 3, 'url' => 'https://etsy.com/l/5', 'images' => [['url_fullxfull' => 'https://i.etsy/1.jpg']], 'tags' => ['mug']]]]),
             '*/shops/77/receipts*' => Http::response(['count' => 1, 'results' => [['receipt_id' => 8, 'grandtotal' => $money, 'status' => 'Paid', 'created_timestamp' => now()->getTimestamp(), 'name' => 'Buyer Name']]]),
             '*/shops/77/listings/5' => Http::response([]),
+            '*/application/listings/5' => Http::response(['title' => 'Mug &amp; cup', 'description' => 'D']),
             '*/shops/77' => Http::response(['shop_id' => 77, 'shop_name' => 'Clay', 'currency_code' => 'EUR']),
         ]);
         $query = $this->connect($user, $tenant, 'etsy');

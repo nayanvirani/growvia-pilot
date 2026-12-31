@@ -10,9 +10,21 @@ class Approval extends Model
 {
     use BelongsToTenant;
 
+    /** The shop's own text can be very long and is only needed to put it back. */
+    protected $hidden = ['original'];
+
+    protected $appends = ['can_undo'];
+
     protected function casts(): array
     {
-        return ['payload' => 'array', 'reviewed_at' => 'datetime', 'executed_at' => 'datetime'];
+        return ['payload' => 'array', 'original' => 'array', 'undone_at' => 'datetime', 'reviewed_at' => 'datetime', 'executed_at' => 'datetime'];
+    }
+
+    public function getCanUndoAttribute(): bool
+    {
+        $a = $this->attributes; // Lists that load only a few columns have no undo.
+
+        return ($a['action_type'] ?? '') === 'publish_product' && ($a['status'] ?? '') === 'executed' && empty($a['undone_at']) && ! empty($a['original']) && $a['original'] !== 'null';
     }
 
     public function contentItem(): BelongsTo

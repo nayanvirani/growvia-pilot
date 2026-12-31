@@ -81,12 +81,14 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['run', 'appr
             Route::post('/all', 'all');
             Route::post('/{approval}', 'decide');
             Route::post('/{approval}/retry', 'retry');
+            Route::post('/{approval}/undo', 'undo');
         });
     });
     Route::controller(ProductController::class)->prefix('products')->group(function () {
         Route::get('/', 'index');
         Route::get('/export', 'export')->middleware('can.do:data.export');
         Route::get('/{product}', 'show');
+        Route::post('/improve', 'improveMany')->middleware(['can.do:content.write', 'throttle:ai']);
         Route::post('/{product}/improve', 'improve')->middleware(['can.do:content.write', 'throttle:ai']);
     });
     Route::controller(ConnectController::class)->prefix('connect')->group(function () {

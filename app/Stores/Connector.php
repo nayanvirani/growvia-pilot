@@ -22,6 +22,17 @@ interface Connector
     /** @param array{title?: string, description?: string, meta_title?: string, meta_description?: string} $changes */
     public function publishProduct(Integration $integration, Product $product, array $changes): void;
 
+    /**
+     * The texts exactly as the shop holds them now, with their formatting, so that a change can be undone.
+     * Null when the platform offers no reliable way to read them.
+     *
+     * @return array{title: string, description: string, meta_title?: string, meta_description?: string}|null
+     */
+    public function readListing(Integration $integration, Product $product): ?array;
+
+    /** Puts back what readListing returned, unchanged. */
+    public function restoreListing(Integration $integration, Product $product, array $listing): void;
+
     public function registerWebhooks(Integration $integration, string $url): void;
 
     /** Returns [delivery id, resource] for a genuine delivery, or null when the signature is wrong. */

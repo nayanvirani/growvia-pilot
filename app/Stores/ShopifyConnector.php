@@ -109,6 +109,24 @@ class ShopifyConnector implements Connector
         if ($seo) {
             $input['seo'] = $seo;
         }
+        $this->update($integration, $input);
+    }
+
+    public function readListing(Integration $integration, Product $product): ?array
+    {
+        $p = $this->graphql($integration, 'query($id: ID!) { product(id: $id) { title descriptionHtml seo { title description } } }', ['id' => $product->external_id])['product']
+            ?? throw new ConnectorException('This product is no longer in your store.', 'validation');
+
+        return ['title' => $p['title'], 'description' => $p['descriptionHtml'] ?? '', 'meta_title' => $p['seo']['title'] ?? '', 'meta_description' => $p['seo']['description'] ?? ''];
+    }
+
+    public function restoreListing(Integration $integration, Product $product, array $listing): void
+    {
+        $this->update($integration, ['id' => $product->external_id, 'title' => $listing['title'], 'descriptionHtml' => $listing['description'], 'seo' => ['title' => $listing['meta_title'], 'description' => $listing['meta_description']]]);
+    }
+
+    private function update(Integration $integration, array $input): void
+    {
         $result = $this->graphql($integration, 'mutation($product: ProductUpdateInput!) { productUpdate(product: $product) { userErrors { field message } } }', ['product' => $input]);
         $this->assertNoUserErrors($result['productUpdate']);
     }

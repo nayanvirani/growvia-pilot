@@ -70,6 +70,16 @@ class AlibabaConnector implements Connector
         return new Page([], null);
     }
 
+    public function readListing(Integration $integration, Product $product): ?array
+    {
+        return null; // Their documents do not say whether the text comes back complete, so no undo is promised.
+    }
+
+    public function restoreListing(Integration $integration, Product $product, array $listing): void
+    {
+        throw new ConnectorException('Alibaba.com changes cannot be undone from here.', 'validation');
+    }
+
     public function publishProduct(Integration $integration, Product $product, array $changes): void
     {
         if (mb_strlen($changes['title'] ?? '') > 128) {

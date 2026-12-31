@@ -122,14 +122,46 @@ class Stores
     /** Writes an approved change to the shop, then to our copy. */
     public function publish(Product $product, array $changes): void
     {
+        $changes = array_filter($changes, fn ($v) => $v !== null && $v !== '');
+        $this->writable($product)->publishProduct($product->store->integration, $product, $changes);
+        $this->remember($product, $changes);
+    }
+
+    /** What the shop shows right now, with its formatting. Null when the platform cannot tell. */
+    public function original(Product $product): ?array
+    {
+        return $this->writable($product)->readListing($product->store->integration, $product);
+    }
+
+    /** Puts back a text that was read with original(). */
+    public function restore(Product $product, array $listing): void
+    {
+        $this->writable($product)->restoreListing($product->store->integration, $product, $listing);
+        $this->remember($product, array_map(self::plain(...), $listing));
+    }
+
+    /** The words of a text without its formatting. */
+    public static function plain(string $html): string
+    {
+        $text = html_entity_decode(strip_tags(preg_replace('#<br\s*/?>|</(p|li|div|h\d|tr|td|ul|ol)>#i', "$0\n", $html)), ENT_QUOTES | ENT_HTML5);
+
+        return trim(preg_replace(['/[^\S\n]+/u', '/ ?\n ?/', '/\n{3,}/'], [' ', "\n", "\n\n"], $text));
+    }
+
+    private function writable(Product $product): Connector
+    {
         $store = $product->store;
         if (! $store->live() || ! $store->integration) {
             throw new ConnectorException('The shop is not connected. Connect it again first.', 'revoked');
         }
         Providers::assertReady($store->platform);
-        $changes = array_filter($changes, fn ($v) => $v !== null && $v !== '');
-        $this->connector($store->platform)->publishProduct($store->integration, $product, $changes);
-        $product->fill($changes);
+
+        return $this->connector($store->platform);
+    }
+
+    private function remember(Product $product, array $texts): void
+    {
+        $product->fill($texts);
         $product->score = Catalog::score($product)['score'];
         $product->save();
     }

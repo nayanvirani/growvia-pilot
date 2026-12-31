@@ -45,6 +45,19 @@ class WooCommerceConnector implements Connector
         $this->request($integration, 'put', 'products/'.rawurlencode($product->external_id), $body);
     }
 
+    public function readListing(Integration $integration, Product $product): ?array
+    {
+        // "edit" returns the text as it was typed, before WordPress adds its own formatting.
+        $p = $this->request($integration, 'get', 'products/'.rawurlencode($product->external_id), ['context' => 'edit', '_fields' => 'id,name,description'])->json();
+
+        return ['title' => $p['name'], 'description' => $p['description'] ?? ''];
+    }
+
+    public function restoreListing(Integration $integration, Product $product, array $listing): void
+    {
+        $this->request($integration, 'put', 'products/'.rawurlencode($product->external_id), ['name' => $listing['title'], 'description' => $listing['description']]);
+    }
+
     public function registerWebhooks(Integration $integration, string $url): void
     {
         $existing = collect($this->request($integration, 'get', 'webhooks', ['per_page' => 100])->json())

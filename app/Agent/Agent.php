@@ -91,6 +91,18 @@ class Agent
         return AgentRun::create(['kind' => 'goal', 'title' => mb_substr($plan['title'] ?: $goal, 0, 250), 'goal' => $goal, 'steps' => $steps, 'state' => ['question' => $plan['question'] ?: null], 'status' => 'draft', 'max_credits' => min(40, (int) config('growvia.agent.max_credits')), 'started_by' => Audit::userId()]);
     }
 
+    /**
+     * Writes better listings for the chosen products.
+     *
+     * @param  list<int>  $ids
+     */
+    public function improve(array $ids): AgentRun
+    {
+        $steps = array_map(fn ($part) => ['key' => 'listings', 'title' => 'Better listings', 'about' => 'Writes a new text for '.count($part).(count($part) === 1 ? ' product' : ' products'), 'args' => ['ids' => $part], 'status' => 'todo', 'note' => null, 'link' => null], array_chunk($ids, 5));
+
+        return $this->start('listings', 'Better listings for '.count($ids).(count($ids) === 1 ? ' product' : ' products'), $steps, []);
+    }
+
     public function weekly(): ?AgentRun
     {
         $rules = self::rules($this->context->tenant());

@@ -1,14 +1,18 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { download, search, useGet, useSend } from '../lib/api';
-import { day, money, number, when } from '../lib/format';
-import { Button, Card, Field, Grid, How, Line, Load, Mut, Page, Pager, Pill, Row, Rows, Select, Split, Table, type Paged } from '../lib/ui';
+import { day, many, money, number, when } from '../lib/format';
+import { Button, Card, Check, Field, Grid, How, Line, Load, Mut, Page, Pager, Pill, Row, Rows, Select, Split, Table, type Paged } from '../lib/ui';
+import { Undo } from './Home';
 import { useMe } from './me';
 import { Score, Status, useGoal } from './shared';
 import { PROVIDERS, TYPES } from './types';
 
 type Product = { id: number; title: string; sku: string | null; price: string | null; currency: string | null; stock: number | null; score: number; images: string[] | null; store: { id: number; name: string; platform: string; status?: string } };
-type Full = Product & { description: string | null; meta_title: string | null; meta_description: string | null; url: string | null; specs: { name?: string; value?: string }[] | null; variants: number; options: { title: string; sku: string | null; price: string | number | null; stock: number | null }[] | null; updated_at: string; checks: { label: string; passed: boolean; points: number }[]; drafts: { id: number; type: string; title: string; status: string; meta: { positioning?: string } | null; created_at: string }[] };
+type Full = Product & { description: string | null; meta_title: string | null; meta_description: string | null; url: string | null; specs: { name?: string; value?: string }[] | null; variants: number; options: { title: string; sku: string | null; price: string | number | null; stock: number | null }[] | null; updated_at: string; checks: { label: string; passed: boolean; points: number }[]; drafts: { id: number; type: string; title: string; status: string; meta: { positioning?: string } | null; created_at: string }[]; last_change: { id: number; executed_at: string; can_undo: boolean; reviewer: { name: string } | null } | null };
+
+/** As many as one request to the agent may hold. */
+const MOST = 25;
 
 export const Photo = ({ src }: { src?: string | null }) => (src ? <img src={src} alt="" loading="lazy" referrerPolicy="no-referrer" className="bg-ground size-11 flex-none rounded-lg object-cover" /> : <span className="bg-ground size-11 flex-none rounded-lg" aria-hidden />);
 
@@ -18,13 +22,17 @@ export function Products() {
     const [params, setParams] = useSearchParams();
     const f = Object.fromEntries(params) as Record<string, string>;
     const [words, setWords] = useState(f.search ?? '');
+    const [picked, setPicked] = useState<number[]>([]);
+    const go = useNavigate();
+    const { send, busy } = useSend<{ id: number }>();
+    const edit = can('content.write');
     const q = useGet<{ stores: { id: number; name: string }[]; page: Paged<Product>; low_stock: number }>(`/products${search(f)}`);
     const set = (key: string, value: string) => setParams(Object.fromEntries(Object.entries({ ...f, page: '', [key]: value }).filter(([, v]) => v)), { replace: true });
     return (
         <Page title="Products" lead="One catalogue across your stores. The weakest listings come first."
             actions={<>{can('data.export') && <Button href={download('/products/export')}>Export CSV</Button>}{can('stores.manage') && <Button kind="main" to="/connect">Add products</Button>}</>}
             agent={goal.can && q.data?.page.total ? { text: 'The agent can rewrite the weakest listings for you. You check each one before it goes live.', action: 'Improve my weakest listings', busy: goal.busy, onClick: () => goal.ask('Improve my 5 weakest product listings') } : null}>
-            <How steps={['Open a product with a low score. The page shows what is missing.', 'Press **Write a better listing** and check the text.', 'Approve it. Then your store is updated.']} />
+            <How steps={['Open a product with a low score. The page shows what is missing.', 'Press **Write a better listing** and check the text.', 'Approve it. Then your store is updated.', 'To improve several at once, tick them and let the agent write them.']} />
             <Card>
                 <form onSubmit={(e) => { e.preventDefault(); set('search', words); }}>
                     <Grid min={170}>
@@ -37,9 +45,16 @@ export function Products() {
                 <Load q={q}>
                     {(d) => (
                         <>
+                            {edit && d.page.data.length > 0 && (
+                                <div className="flex flex-wrap items-center justify-between gap-3">
+                                    <Check label={picked.length ? `${picked.length} chosen` : 'Choose all on this page'} value={picked.length > 0 && d.page.data.every((p) => picked.includes(p.id))} onValue={(v) => setPicked(v ? [...new Set([...picked, ...d.page.data.map((p) => p.id)])].slice(0, MOST) : [])} />
+                                    {picked.length > 0 && <Row><Button kind="main" busy={busy} onClick={() => send({ path: '/products/improve', body: { ids: picked }, say: 'The agent has started', then: (r) => go(`/agent/plan/${r.id}`) })}>{`Write ${many(picked.length, 'better listing')}`}</Button></Row>}
+                                </div>
+                            )}
+                            {picked.length >= MOST && <Mut small>{`The agent takes up to ${MOST} products at a time.`}</Mut>}
                             <Table head={['Product', 'Store', 'Price', 'Stock', 'Score', '']} empty={Object.keys(f).length ? 'No product matches. Change the filters.' : <>No products yet. <Link className="link" to="/connect">Connect your store or upload a file</Link></>}
                                 rows={d.page.data.map((p) => [
-                                    <span className="flex items-center gap-3"><Photo src={p.images?.[0]} /><span className="min-w-0">{p.title}</span></span>, p.store.name, money(p.price, p.currency),
+                                    <label className="flex items-center gap-3">{edit && <input type="checkbox" aria-label={`Choose ${p.title}`} checked={picked.includes(p.id)} disabled={picked.length >= MOST && !picked.includes(p.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, p.id] : picked.filter((x) => x !== p.id))} className="accent-blue size-5 flex-none" />}<Photo src={p.images?.[0]} /><span className="min-w-0">{p.title}</span></label>, p.store.name, money(p.price, p.currency),
                                     p.stock === null ? '' : <span className="whitespace-nowrap">{number(p.stock)} {p.stock <= d.low_stock && <Pill tone="wait">Low</Pill>}</span>, <Score n={p.score} />, <Button to={`/products/${p.id}`} label={`Open ${p.title}`}>Open</Button>,
                                 ])} />
                             <Pager page={d.page} go={(n) => setParams({ ...f, page: String(n) })} />
@@ -80,6 +95,7 @@ export function Product() {
                                 {!!p.images?.length && <div className="flex gap-2.5 overflow-x-auto">{p.images.slice(0, 6).map((src) => <img key={src} src={src} alt="" loading="lazy" referrerPolicy="no-referrer" className="bg-ground size-24 flex-none rounded-lg object-cover" />)}</div>}
                                 <Table head={['Field', 'What your store shows']} rows={facts.map(([k, v]) => [k, v ? <span className="whitespace-pre-wrap">{v}</span> : <span className="text-mut">Empty</span>])} />
                                 <Mut small>Read from {p.store.name} on {day(p.updated_at)}</Mut>
+                                {p.last_change && <Row><Mut small>Changed from here on {when(p.last_change.executed_at)}{p.last_change.reviewer ? `, approved by ${p.last_change.reviewer.name}` : ''}</Mut>{p.last_change.can_undo && can('approvals.review') && <Undo id={p.last_change.id} label="Put back the old text" />}</Row>}
                             </Card>
                             {!!p.options?.length && (
                                 <Card title={`Variants, ${p.options.length}`}>

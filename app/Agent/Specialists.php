@@ -138,10 +138,12 @@ class Specialists
     private function listings(array $args): array
     {
         $max = min(10, max(1, (int) ($args['count'] ?? 10)));
-        $products = Product::where('status', 'active')->where('score', '<', self::GOOD)->whereDoesntHave('store', fn ($q) => $q->where('status', 'disconnected'))
+        // Products the owner chose are written whatever their score is.
+        $chosen = array_filter((array) ($args['ids'] ?? []), is_int(...));
+        $products = Product::when($chosen, fn ($q) => $q->whereIn('id', $chosen), fn ($q) => $q->where('status', 'active')->where('score', '<', self::GOOD))->whereDoesntHave('store', fn ($q) => $q->where('status', 'disconnected'))
             ->whereNotIn('id', ContentItem::where('type', 'listing')->whereIn('status', ['draft', 'review', 'approved'])->whereNotNull('product_id')->select('product_id'))->orderBy('score')->limit($max)->get();
         if ($products->isEmpty()) {
-            throw new Skip(Product::exists() ? 'Your listings are in good shape.' : 'There are no products yet. Connect your store or upload a file.');
+            throw new Skip($chosen ? 'These products already have a new text or a draft. Finish or delete that first.' : (Product::exists() ? 'Your listings are in good shape.' : 'There are no products yet. Connect your store or upload a file.'));
         }
         $before = $after = $done = 0;
         foreach ($products as $product) {
@@ -155,7 +157,15 @@ class Specialists
             $done++;
         }
 
-        return [$this->many($done, 'better listing').', average score '.round($before / $done).' to '.round($after / $done), '/approvals?show=listings'];
+        $note = $this->many($done, 'new listing').', average score '.round($before / $done).' to '.round($after / $done);
+        if ($after < $before) {
+            $note .= '. The old texts score higher, so compare them before you approve';
+        }
+        if ($chosen && $done < count($chosen)) {
+            $note .= '. '.(count($chosen) - $done).' left out: '.($done < $products->count() ? 'the limit for AI credits was reached' : 'they already have a new text or a draft');
+        }
+
+        return [$note, '/approvals?show=listings'];
     }
 
     private function buyers(array $args): array
