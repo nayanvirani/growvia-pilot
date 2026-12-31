@@ -10,6 +10,7 @@ use App\Jobs\ExecuteApproval;
 use App\Jobs\RepeatResearch;
 use App\Jobs\RunAgent;
 use App\Jobs\RunWorkflow;
+use App\Jobs\SendWeeklyReport;
 use App\Jobs\SyncChannel;
 use App\Models\AgentRun;
 use App\Models\Approval;
@@ -25,10 +26,8 @@ use App\Models\Tenant;
 use App\Models\Workflow;
 use App\Models\WorkflowRun;
 use App\Notifications\ApprovalsWaiting;
-use App\Notifications\WeeklyReport;
 use App\Platform\Trouble;
 use App\Platform\Watch;
-use App\Reports\Metrics;
 use App\Reports\Progress;
 use App\Reports\Unusual;
 use App\Stores\Stores;
@@ -37,6 +36,7 @@ use App\Tenancy\TenantContext;
 use App\Workflows\WorkflowEngine;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Notification;
 
 /** Starts everything that is due. Runs every minute; with --sync, once an hour, it also updates shops and results. */
@@ -55,31 +55,35 @@ class Tick extends Command
         $in = fn (string $model) => $model::acrossTenants()->whereIn('tenant_id', clone $usable);
 
         // Runs paused with their automation have no resume_at and go on when it is switched on again.
-        foreach ($in(WorkflowRun::class)->where('status', 'waiting')->where('resume_at', '<=', now())->limit(500)->get(['id', 'tenant_id']) as $run) {
-            RunWorkflow::dispatch($run->id, $run->tenant_id);
+        foreach ($in(WorkflowRun::class)->where('status', 'waiting')->where('resume_at', '<=', now())->oldest('resume_at')->limit(500)->get(['id', 'tenant_id', 'resume_at']) as $run) {
+            if ($this->first("run:{$run->id}:{$run->resume_at->getTimestamp()}")) {
+                RunWorkflow::dispatch($run->id, $run->tenant_id);
+            }
         }
         foreach ($in(Workflow::class)->with('tenant')->where('status', 'active')->where('trigger', 'schedule')->where('next_run_at', '<=', now())->get() as $workflow) {
-            $context->run($workflow->tenant, function () use ($workflow, $engine) {
+            rescue(fn () => $context->run($workflow->tenant, function () use ($workflow, $engine) {
                 $due = $workflow->next_run_at;
                 $workflow->update(['next_run_at' => WorkflowEngine::nextRun($workflow->trigger_config ?? [], $workflow->tenant->timezone)]);
                 $engine->start($workflow, [], 'schedule:'.$due->getTimestamp());
-            });
+            }));
         }
 
-        $this->agents($context, $agent, clone $usable);
+        rescue(fn () => $this->agents($context, $agent, clone $usable));
 
         // Approved with a place and a time: publish now.
         $due = $in(ContentItem::class)->where('status', 'scheduled')->where('scheduled_at', '<=', now())->select('id');
-        foreach (Approval::acrossTenants()->where('action_type', 'publish_channel')->where('status', 'approved')->whereIn('content_item_id', clone $due)->limit(200)->get(['id', 'tenant_id']) as $approval) {
-            ExecuteApproval::dispatch($approval->id, $approval->tenant_id);
+        foreach (Approval::acrossTenants()->where('action_type', 'publish_channel')->where('status', 'approved')->whereIn('content_item_id', clone $due)->oldest('id')->limit(200)->get(['id', 'tenant_id']) as $approval) {
+            if ($this->first("approval:{$approval->id}")) {
+                ExecuteApproval::dispatch($approval->id, $approval->tenant_id);
+            }
         }
         // Content the owner posts by hand becomes a task when it is due.
         $manual = ContentItem::acrossTenants()->with('tenant')->whereIn('id', $due)->whereNull('due_notified_at')->whereNotIn('id', Approval::acrossTenants()->where('action_type', 'publish_channel')->whereIn('status', ['approved', 'executing'])->whereNotNull('content_item_id')->select('content_item_id'));
         foreach ($manual->limit(200)->get() as $item) {
-            $context->run($item->tenant, function () use ($item) {
+            rescue(fn () => $context->run($item->tenant, function () use ($item) {
                 $item->update(['due_notified_at' => now()]);
                 Task::create(['type' => 'publish', 'title' => mb_substr("Publish now: {$item->title}", 0, 250), 'details' => $item->body, 'link' => "/studio/{$item->id}", 'due_on' => now()]);
-            });
+            }));
         }
 
         foreach ($in(ResearchProject::class)->where('repeat_at', '<=', now())->limit(50)->get() as $project) {
@@ -88,11 +92,11 @@ class Tick extends Command
             RepeatResearch::dispatch($project->id, $project->tenant_id);
         }
 
-        $this->reports($context, clone $usable);
+        $this->reports(clone $usable);
 
         if ($this->option('sync')) {
             rescue(fn () => Watch::mail());
-            $this->reminders($context, clone $usable);
+            rescue(fn () => $this->reminders($context, clone $usable));
             foreach ((clone $usable)->whereIn('id', Trouble::due())->select('*')->with('plan', 'parent.plan')->get() as $tenant) {
                 rescue(fn () => $context->run($tenant, fn () => Trouble::mail($tenant)));
             }
@@ -127,12 +131,14 @@ class Tick extends Command
             return;
         }
         foreach (Tenant::whereIn('id', $usable)->where('agent_next_at', '<=', now())->with('plan')->get() as $tenant) {
-            $tenant->update(['agent_next_at' => Agent::nextAt($tenant)]);
-            try {
-                $context->run($tenant, fn () => $agent->weekly());
-            } catch (UserError) {
-                // It is still busy with something else. The next date is already set.
-            }
+            rescue(function () use ($tenant, $context, $agent) {
+                $tenant->update(['agent_next_at' => Agent::nextAt($tenant)]);
+                try {
+                    $context->run($tenant, fn () => $agent->weekly());
+                } catch (UserError) {
+                    // It is still busy with something else. The next date is already set.
+                }
+            });
         }
         // Start waiting runs when a place is free, and pick up runs whose worker was stopped half way.
         $stuck = AgentRun::acrossTenants()->where('status', 'running')->where('updated_at', '<', now()->subMinutes(10))->get(['id', 'tenant_id', 'state'])->reject(fn ($r) => ! empty($r->state['resume_at']) && CarbonImmutable::parse($r->state['resume_at'])->addMinutes(5)->isFuture());
@@ -149,29 +155,39 @@ class Tick extends Command
         $old = now()->subDay();
         $waiting = Approval::acrossTenants()->where('status', 'pending')->where('created_at', '<=', $old)->groupBy('tenant_id')->selectRaw('tenant_id, MAX(created_at) as newest')->toBase()->pluck('newest', 'tenant_id');
         foreach (Tenant::whereIn('id', $usable)->whereIn('id', $waiting->keys())->where('approval_reminder', true)->with('parent.plan')->get() as $tenant) {
-            $last = $tenant->approvals_reminded_at;
-            $known = $last && ($last->gt(now()->subDays(3)) || $last->copy()->subDay()->gte($waiting[$tenant->id]));
-            $hour = now($tenant->timezone)->hour;
-            if ($known || $hour < 9 || $hour >= 18) {
-                continue;
-            }
-            $tenant->update(['approvals_reminded_at' => now()]); // First, so a failure is not repeated every hour.
-            rescue(fn () => $context->run($tenant, function () use ($tenant) {
-                $open = Approval::where('status', 'pending');
-                Notification::send($tenant->managers()->get(), (new ApprovalsWaiting($tenant->name, (clone $open)->count(), $open->oldest('id')->limit(5)->pluck('title')->all()))->brandedFor($tenant));
-            }));
+            rescue(function () use ($tenant, $waiting, $context) {
+                $last = $tenant->approvals_reminded_at;
+                $known = $last && ($last->gt(now()->subDays(3)) || $last->copy()->subDay()->gte($waiting[$tenant->id]));
+                $hour = now($tenant->timezone)->hour;
+                if ($known || $hour < 9 || $hour >= 18) {
+                    return;
+                }
+                $tenant->update(['approvals_reminded_at' => now()]); // First, so a failure is not repeated every hour.
+                $context->run($tenant, function () use ($tenant) {
+                    $open = Approval::where('status', 'pending');
+                    Notification::send($tenant->managers()->get(), (new ApprovalsWaiting($tenant->name, (clone $open)->count(), $open->oldest('id')->limit(5)->pluck('title')->all()))->brandedFor($tenant));
+                });
+            });
         }
     }
 
-    private function reports(TenantContext $context, $usable): void
+    private function reports($usable): void
     {
         foreach (Tenant::whereIn('id', $usable)->where('weekly_report', true)->whereNotNull('onboarded_at')->where(fn ($q) => $q->whereNull('last_report_on')->orWhere('last_report_on', '<=', now()->subDays(6)))->with('plan')->get() as $tenant) {
-            $monday = CarbonImmutable::now($tenant->timezone)->startOfWeek(CarbonImmutable::MONDAY);
-            if (now()->lt($monday->setTime(8, 0)) || $tenant->last_report_on?->toDateString() === $monday->toDateString() || $tenant->onboarded_at->gt($monday)) {
-                continue;
-            }
-            $tenant->update(['last_report_on' => $monday->toDateString()]); // First, so a failure is not repeated every minute.
-            rescue(fn () => $context->run($tenant, fn () => Notification::send($tenant->managers()->get(), (new WeeklyReport($tenant->name, app(Metrics::class)->weekly()->summary))->brandedFor($tenant))));
+            rescue(function () use ($tenant) {
+                $monday = CarbonImmutable::now($tenant->timezone)->startOfWeek(CarbonImmutable::MONDAY);
+                if (now()->lt($monday->setTime(8, 0)) || $tenant->last_report_on?->toDateString() === $monday->toDateString() || $tenant->onboarded_at->gt($monday)) {
+                    return;
+                }
+                $tenant->update(['last_report_on' => $monday->toDateString()]); // First, so a failure is not repeated every minute.
+                SendWeeklyReport::dispatch($tenant->id);
+            });
         }
+    }
+
+    /** This command runs every minute. Work that still waits in line is not queued again at once. */
+    private function first(string $what): bool
+    {
+        return Cache::add("tick:{$what}", 1, 300);
     }
 }

@@ -27,6 +27,8 @@ The last command installs three systemd user services. They start with the machi
 
 The queue worker takes `high` first (e-mail), then `default`, then `slow` (store updates). Store updates and sending customers to Mailchimp stop after 30 seconds (`TenantJob::PART`) and go on in a new job, so a large shop does not hold up other workspaces.
 
+`growvia:tick` only starts work and never does slow work itself: anything that asks a provider belongs in a job. Work for one workspace is wrapped in `rescue()`, so faulty data of one customer does not stop the others.
+
 After changing code by hand run `php artisan queue:restart`, so the workers load it at once.
 
 ```bash

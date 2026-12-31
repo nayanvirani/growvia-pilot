@@ -29,6 +29,7 @@ class FailedJobs
         Jobs\RunWorkflow::class => ['Run an automation', false, 'The workspace can try it again under Automations, Runs.'],
         Jobs\ExecuteApproval::class => ['Do an approved change', false, 'It may already have reached the shop or channel. Ask the workspace to look there first.'],
         Jobs\RepeatResearch::class => ['Repeat a research question', false, 'The workspace can ask it again on the research page.'],
+        Jobs\SendWeeklyReport::class => ['Write a weekly report', false, 'The next report comes on Monday.'],
         Jobs\MailAnnouncement::class => ['Send an announcement by e-mail', false, 'Some people may already have it. Nobody should get it twice.'],
         Jobs\CheckAiQuality::class => ['Check the quality of an AI provider', false, 'Start the check again on the page of the provider.'],
     ];
