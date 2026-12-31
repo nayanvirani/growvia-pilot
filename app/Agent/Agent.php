@@ -18,6 +18,7 @@ use App\Support\Audit;
 use App\Support\UserError;
 use App\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
@@ -279,16 +280,20 @@ class Agent
 
     private function claim(AgentRun $run): bool
     {
-        return DB::transaction(function () use ($run) {
-            $busy = AgentRun::acrossTenants()->where('status', 'running')->where('id', '!=', $run->id)->lockForUpdate()->count();
-            if ($busy >= max(1, (int) config('growvia.agent.max_parallel'))) {
-                return false;
-            }
-            $claimed = AgentRun::whereKey($run->id)->where('status', 'queued')->update(['status' => 'running', 'started_at' => $run->started_at ?? now()]);
-            $run->refresh();
+        try {
+            return Cache::lock('agent-claim', 15)->block(5, function () use ($run) {
+                $busy = AgentRun::acrossTenants()->where('status', 'running')->where('id', '!=', $run->id)->count();
+                if ($busy >= max(1, (int) config('growvia.agent.max_parallel'))) {
+                    return false;
+                }
+                $claimed = AgentRun::whereKey($run->id)->where('status', 'queued')->update(['status' => 'running', 'started_at' => $run->started_at ?? now()]);
+                $run->refresh();
 
-            return (bool) $claimed;
-        });
+                return (bool) $claimed;
+            });
+        } catch (LockTimeoutException) {
+            return false; // Stays queued, and the scheduler tries again.
+        }
     }
 
     private function queue(AgentRun $run): void

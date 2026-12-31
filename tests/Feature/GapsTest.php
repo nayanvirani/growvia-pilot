@@ -31,6 +31,7 @@ use App\Models\Subscription;
 use App\Models\Suppression;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Notifications\ResetPassword;
 use App\Notifications\WorkspaceInvitation;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -38,6 +39,7 @@ use Illuminate\Queue\Events\Looping;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
@@ -447,6 +449,22 @@ class GapsTest extends TestCase
         File::deleteDirectory($root);
 
         $this->assertSame([0770, 0660], $modes);
+    }
+
+    public function test_a_password_can_be_reset_whatever_the_capitals_in_the_address(): void
+    {
+        [$user] = $this->workspace();
+        $token = null;
+        Notification::fake();
+        $this->withHeader('Referer', config('app.url'))->postJson('/api/forgot-password', ['email' => strtoupper($user->email)])->assertOk();
+        Notification::assertSentTo($user, ResetPassword::class, function ($n) use ($user, &$token) {
+            parse_str(parse_url($n->toMail($user)->actionUrl, PHP_URL_QUERY), $link);
+            $token = $link['token'];
+
+            return true;
+        });
+        $this->postJson('/api/reset-password', ['token' => $token, 'email' => ucfirst($user->email), 'password' => 'brand-new-pass-1', 'password_confirmation' => 'brand-new-pass-1'])->assertSuccessful();
+        $this->assertTrue(Hash::check('brand-new-pass-1', $user->refresh()->password));
     }
 
     /* ---------- AI quality check ---------- */

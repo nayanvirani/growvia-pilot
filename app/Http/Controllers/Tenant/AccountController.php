@@ -80,7 +80,8 @@ class AccountController extends Controller
 
     public function forgot(Request $request)
     {
-        Password::sendResetLink($request->validate(['email' => 'required|email']));
+        $data = $request->validate(['email' => 'required|email']);
+        Password::sendResetLink(['email' => mb_strtolower($data['email'])]);
 
         // Same answer either way, so the form cannot be used to test which addresses exist.
         return ['message' => 'If that address has an account, a link is on its way.'];
@@ -89,6 +90,7 @@ class AccountController extends Controller
     public function reset(Request $request)
     {
         $data = $request->validate(['token' => 'required|string', 'email' => 'required|email', 'password' => ['required', PasswordRule::defaults()]]);
+        $data['email'] = mb_strtolower($data['email']);
         $status = Password::reset($data, function (User $user, string $password) {
             $user->forceFill(['password' => $password, 'remember_token' => Str::random(60)])->save();
             DB::table('sessions')->where('user_id', $user->id)->delete();

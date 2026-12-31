@@ -133,7 +133,13 @@ A plan with client workspaces lets its owner add one workspace per client under 
 
 ## Moving to PostgreSQL
 
-Install `pdo_pgsql`, set `DB_CONNECTION=pgsql` with its host, port and credentials, then run `php artisan migrate`. Migrations and queries avoid MySQL-only SQL, but run the test suite on PostgreSQL before relying on it. Moving existing rows needs a separate data copy.
+Install `pdo_pgsql`, set `DB_CONNECTION=pgsql` with its host, port and credentials, then run `php artisan migrate`. This starts with an empty database; moving existing rows needs a separate data copy.
+
+The app and its tests run on PostgreSQL 18. To repeat the tests on your server, use an empty database, because they wipe it:
+
+```bash
+DB_CONNECTION=pgsql DB_HOST=127.0.0.1 DB_PORT=5432 DB_DATABASE=growvia_pilot_test DB_USERNAME=... DB_PASSWORD=... composer test:mysql
+```
 
 ## Structure
 
