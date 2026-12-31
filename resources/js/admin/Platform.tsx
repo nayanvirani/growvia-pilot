@@ -10,7 +10,7 @@ import { STATUS, useGroup, useMe, useSettings, type SettingsData, type Values } 
 
 /* ---------- overview ---------- */
 type Data = {
-    workspaces: Record<string, number>; collected: { currency: string; total: string; payments: number }[]; ai: { requests: number; cost: number }; ending: { id: number; name: string; plan: string; status: string; period_end: string }[]; resting: { kind: string; name: string; rest_reason: string | null; resting_until: string | null }[];
+    workspaces: Record<string, number>; collected: { currency: string; total: string; payments: number }[]; ai: { requests: number; cost: number }; requests: number; ending: { id: number; name: string; plan: string; status: string; period_end: string }[]; resting: { kind: string; name: string; rest_reason: string | null; resting_until: string | null }[];
     system: { main: boolean; agent: boolean; failed_jobs: number; last_sync: string | null; backup: { on: boolean; at?: string; failed_at?: string | null; error?: string | null; checked_at?: string; check_error?: string | null } }; checklist: { server: boolean; two_factor: boolean; billing: boolean; mail: number; ai: number; agent: boolean; store: boolean; channel: boolean; workspace: boolean };
 };
 
@@ -32,7 +32,7 @@ export function Overview() {
                     const done = list.filter((x) => x[2]).length;
                     const next = list.findIndex((x) => !x[2]);
                     const w = d.workspaces;
-                    const needs = d.ending.length + d.resting.length;
+                    const needs = d.ending.length + d.resting.length + d.requests;
                     return (
                         <>
                             <Split side={
@@ -40,6 +40,7 @@ export function Overview() {
                                     <Card title="Needs you">
                                         {needs ? (
                                             <Rows>
+                                                {d.requests > 0 && <Line title={`${many(d.requests, 'request')} from workspaces`} text="Payments to record and questions to answer"><Button kind="main" to="/requests">Open requests</Button></Line>}
                                                 {d.resting.map((r) => <Line key={r.kind + r.name} title={`${r.name} is resting`} text={`${r.rest_reason ?? 'Limit reached'}${r.resting_until ? `, until ${when(r.resting_until)}` : ''}`}><Button to={`/providers/${r.kind}`} label={`View ${r.name}`}>View</Button></Line>)}
                                                 {d.ending.map((e) => <Line key={e.id} title={e.name} text={`${e.plan}, ${e.status === 'expired' ? 'ended' : e.status === 'past_due' ? 'ended, still working,' : 'ends'} ${day(e.period_end)}`}><Pill tone={STATUS[e.status][1]}>{STATUS[e.status][0]}</Pill><Button to={`/workspaces/${e.id}`} label={`Open ${e.name}`}>Open</Button></Line>)}
                                             </Rows>
@@ -217,7 +218,7 @@ function BackupForm({ values }: { values: Values }) {
 }
 
 /* ---------- people ---------- */
-const PEOPLE: [string, string][] = [['Workspace users', '/people'], ['Super admins', '/people/admins']];
+const PEOPLE: [string, string][] = [['Workspace users', '/people'], ['Super admins', '/people/admins'], ['Activity', '/people/activity']];
 type User = { id: number; name: string; email: string; created_at: string; verified: boolean; two_factor: boolean; workspaces: { id: number; name: string; role: string }[] };
 
 export function Users() {
@@ -291,6 +292,7 @@ export function Activity() {
     const q = useGet<Paged<{ id: number; action: string; target: string | null; metadata: Record<string, unknown> | null; created_at: string; admin: { name: string } | null }>>(`/activity?page=${page}`);
     return (
         <Page title="Activity" lead="What super admins changed. Keys and passwords are never recorded.">
+            <Tabs items={PEOPLE} />
             <Card><Load q={q}>{(d) => <><Table head={['Time', 'Who', 'Action', 'Details']} rows={d.data.map((a) => [when(a.created_at), a.admin?.name ?? 'The app', [sentence(a.action), a.target].filter(Boolean).join(': '), Object.entries(a.metadata ?? {}).filter(([k]) => k !== 'workspace_id').map(([k, v]) => `${sentence(k)}: ${v}`).join(', ')])} /><Pager page={d} go={setPage} /></>}</Load></Card>
         </Page>
     );
@@ -302,16 +304,25 @@ export function Account() {
 }
 
 export function Server() {
+    const q = useGet<{ checks: { title: string; ok: boolean; text: string }[] }>('/server');
     return (
         <Page title="Prepare the server" lead="Do this once, in this order. Steps 1 to 4 are already done on a local machine that runs this page." back={['Overview', '/']}>
+            <Load q={q}>
+                {(d) => (
+                    <Card title="Ready for customers?" action={<Button onClick={() => void q.refetch()} disabled={q.isFetching}>Check again</Button>}>
+                        <Rows>{d.checks.map((c) => <Line key={c.title} title={c.title} text={c.text}><Pill tone={c.ok ? 'ok' : 'wait'}>{c.ok ? 'Good' : 'To do'}</Pill></Line>)}</Rows>
+                        <Mut small>On your own computer some of these stay open. On the live server all of them should be good.</Mut>
+                    </Card>
+                )}
+            </Load>
             <Steps steps={[
-                { title: 'Install the app', body: <><p>You need PHP 8.4 or newer, Node.js 22 or newer and MySQL 8. Copy the project to the server, then run these in its folder.</p><Code>{'composer install --no-dev\nnpm install && npm run build\ncp .env.example .env\nphp artisan key:generate'}</Code><Note tone="wait">Put the database login and your address in <b>.env</b>. Back up <b>APP_KEY</b>: without it, saved provider keys cannot be read.</Note></> },
+                { title: 'Install the app', body: <><p>You need PHP 8.4 or newer, Node.js 22 or newer and MySQL 8. Get the project with git clone, so that later updates work, then run these in its folder.</p><Code>{'composer install --no-dev\nnpm install && npm run build\ncp .env.example .env\nphp artisan key:generate'}</Code><Note tone="wait">Put the database login and your address in <b>.env</b>. Back up <b>APP_KEY</b>: without it, saved provider keys cannot be read.</Note></> },
                 { title: 'Create the tables', body: <Code>php artisan migrate --force</Code> },
                 { title: 'Start background jobs', body: <><p>Run once, without sudo. They start by themselves after a restart.</p><Code>bash deploy/setup-workers.sh</Code></> },
                 { title: 'Create your super admin account', body: <><Code>php artisan growvia:admin you@your-domain.com</Code><p>Then sign in at <b>/admin/login</b>.</p></> },
                 { title: 'Turn on HTTPS', body: <p>Point your domain to the server and install a certificate. Providers refuse addresses without HTTPS, so real connections do not work from a .test address.</p> },
                 { title: 'Test with a sample workspace', body: <><Bullets items={['Create an account at /register as a customer would.', 'Give a shop address, press “Build everything for me” and approve the result.', 'Send a test through every e-mail provider and test every AI key.', 'Connect one real test store and one real channel.']} /><Button href="/login">Open the workspace sign-in</Button></> },
-                { title: 'After each update', body: <Code>{'composer install --no-dev\nphp artisan migrate --force\nnpm install && npm run build\nphp artisan queue:restart'}</Code> },
+                { title: 'Get a new version', body: <><p>One command makes a backup, prepares the new version and switches to it. Visitors see a maintenance page only during the switch.</p><Code>bash deploy/update.sh</Code></> },
             ]} />
         </Page>
     );

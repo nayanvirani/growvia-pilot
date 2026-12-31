@@ -6,6 +6,7 @@ import { useForm } from '../lib/form';
 import { day, money, number } from '../lib/format';
 import { Bar, Button, Card, Field, Grid, Load, Mut, Note, Page, Pager, Pill, Row, Select, Split, Steps, Table, type Paged } from '../lib/ui';
 import { method, METHODS } from '../lib/payments';
+import { RequestCard, type Asked } from './Requests';
 import { STATUS } from './shared';
 
 const Status = ({ of }: { of: string }) => <Pill tone={STATUS[of]?.[1]}>{STATUS[of]?.[0] ?? of}</Pill>;
@@ -42,6 +43,7 @@ export function Workspaces() {
 type Payment = { id: number; tenant_id: number; workspace?: string; plan_id: number; plan: { name: string }; amount: string; currency: string; method: string; reference: string | null; paid_on: string; cycle_start: string; cycle_end: string; note: string | null; voided_at: string | null; void_reason: string | null; recorder: { name: string } | null };
 type Topup = { id: number; tenant_id: number; workspace?: string; credits: number; amount: string; currency: string; method: string; reference: string | null; paid_on: string; voided_at: string | null; void_reason: string | null };
 type Full = {
+    requests: Asked[];
     agency: { id: number; name: string } | null; clients: { id: number; name: string; status: string }[]; topups: Topup[];
     workspace: { id: number; name: string; status: string; timezone: string; shop_url: string | null; created_at: string }; owners: { name: string; email: string }[]; subscription: { status: string; period_end: string; trial_ends_at: string | null; trial_plan_id: number | null; plan: { id: number; name: string } };
     usage: { key: string; label: string; used: number; limit: number; extra?: number }[]; payments: Payment[]; plans: { id: number; name: string; price_inr: number | null; active: boolean }[]; today: string;
@@ -82,6 +84,7 @@ export function Workspace() {
                                 <Card title="What happens next"><p>The owner gets a reminder before the end. If no payment is recorded, everything keeps working for the days you set under Settings. After that the workspace is read-only until you record one.</p></Card>
                             </>
                         }>
+                            {d.requests.map((r) => <RequestCard key={r.id} r={r} />)}
                             <Card title="Payments and cycles">
                                 <Table head={['Cycle', 'Plan', 'Amount', 'Paid', '']} empty="No payments yet. Collect the money, then press “Record a payment”." rows={d.payments.map((p) => [
                                     <span className={p.voided_at ? 'line-through opacity-70' : ''}>{day(d10(p.cycle_start))} to {day(d10(p.cycle_end))}</span>, p.plan.name, Number(p.amount) ? money(p.amount, p.currency) : 'Free', <>{day(d10(p.paid_on))}, {method(p.method)}{p.reference && <span className="text-mut block text-sm">{p.reference}</span>}</>,
@@ -127,17 +130,18 @@ export function Pay() {
     const { id } = useParams();
     const [params] = useSearchParams();
     const q = useGet<Full>(`/workspaces/${id}`);
-    return <Load q={q}>{(d) => <PayForm key={params.get('edit') ?? 'new'} d={d} old={d.payments.find((p) => p.id === Number(params.get('edit')))} />}</Load>;
+    return <Load q={q}>{(d) => <PayForm key={params.get('edit') ?? 'new'} d={d} old={d.payments.find((p) => p.id === Number(params.get('edit')))} asked={d.requests.find((r) => r.id === Number(params.get('request')))} />}</Load>;
 }
 
-function PayForm({ d, old }: { d: Full; old?: Payment }) {
+function PayForm({ d, old, asked }: { d: Full; old?: Payment; asked?: Asked }) {
     const go = useNavigate();
     const { send, busy, errors } = useSend();
     const latest = d.payments.filter((p) => !p.voided_at).map((p) => d10(p.cycle_end)).sort().at(-1);
     const next = latest && latest >= d.today ? plusDays(latest, 1) : d.today;
     const price = (plan: string) => d.plans.find((p) => String(p.id) === plan)?.price_inr ?? null;
-    const plan = String(old?.plan_id ?? d.subscription.plan.id);
-    const f = useForm({ plan_id: plan, months: old ? '0' : '1', cycle_start: old ? d10(old.cycle_start) : next, cycle_end: old ? d10(old.cycle_end) : lastDay(next, 1), method: old?.method ?? 'upi', amount: String(old ? Number(old.amount) : (price(plan) ?? '')), currency: old?.currency ?? 'INR', paid_on: old ? d10(old.paid_on) : d.today, reference: old?.reference ?? '', note: old?.note ?? '' }, errors);
+    const plan = String(old?.plan_id ?? asked?.plan_id ?? d.subscription.plan.id);
+    const months = asked?.months ?? 1;
+    const f = useForm({ plan_id: plan, months: old ? '0' : [1, 3, 6, 12].includes(months) ? String(months) : '0', cycle_start: old ? d10(old.cycle_start) : next, cycle_end: old ? d10(old.cycle_end) : lastDay(next, months), method: old?.method ?? asked?.method ?? 'upi', amount: String(old ? Number(old.amount) : asked?.amount ? Number(asked.amount) : (price(plan) ?? '')), currency: old?.currency ?? asked?.currency ?? 'INR', paid_on: old ? d10(old.paid_on) : asked?.paid_on ? d10(asked.paid_on) : d.today, reference: old?.reference ?? asked?.reference ?? '', note: old?.note ?? '' }, errors);
     const v = f.values;
     /** Plan, length and start fill in the end and the amount. Both can still be changed. */
     const change = (patch: Partial<typeof v>) => f.setValues((old) => {
@@ -155,7 +159,8 @@ function PayForm({ d, old }: { d: Full; old?: Payment }) {
     const problem = v.cycle_end && v.cycle_start && v.cycle_end < v.cycle_start;
     return (
         <Page title={old ? 'Correct a payment' : 'Record a payment'} lead={`For ${d.workspace.name}. ${old ? 'The cycle is worked out again when you save.' : 'Collect the money first, then enter it here.'}`} back={[d.workspace.name, back]}>
-            <form onSubmit={f.submit((x) => send({ method: old ? 'PUT' : 'POST', path: `/workspaces/${d.workspace.id}/payments${old ? `/${old.id}` : ''}`, body: { plan_id: Number(x.plan_id), method: x.method, amount: free ? 0 : Number(x.amount), currency: x.currency.toUpperCase(), reference: x.reference || null, paid_on: x.paid_on, cycle_start: x.cycle_start, cycle_end: x.cycle_end, note: x.note || null }, say: old ? 'Payment corrected' : 'Payment recorded', then: () => go(back) }))}>
+            <form onSubmit={f.submit((x) => send({ method: old ? 'PUT' : 'POST', path: `/workspaces/${d.workspace.id}/payments${old ? `/${old.id}` : ''}`, body: { plan_id: Number(x.plan_id), method: x.method, amount: free ? 0 : Number(x.amount), currency: x.currency.toUpperCase(), reference: x.reference || null, paid_on: x.paid_on, cycle_start: x.cycle_start, cycle_end: x.cycle_end, note: x.note || null, request_id: asked?.id }, say: old ? 'Payment corrected' : 'Payment recorded', then: () => go(back) }))} className="flex flex-col gap-5">
+                {asked && <Note><b>Filled in from the request.</b> Check that the money arrived and that the amount is right. Saving also answers the request.</Note>}
                 <Steps steps={[
                     { title: 'What did they pay for?', state: 'now', body: <Grid min={240}><Select label="Plan" value={v.plan_id} onValue={(x) => change({ plan_id: x })} error={errors.plan_id} options={d.plans.map((p) => [p.id, `${p.name}${p.price_inr === null ? '' : `, ${money(p.price_inr)} a month`}`])} /><Select label="Cycle length" value={v.months} onValue={(x) => change({ months: x })} options={[['1', '1 month'], ['3', '3 months'], ['6', '6 months'], ['12', '1 year'], ['0', 'Custom dates']]} /></Grid> },
                     { title: 'Which dates does it cover?', state: 'now', body: <><Grid min={240}><Field label="Starts" type="date" value={v.cycle_start} onValue={(x) => change({ cycle_start: x })} error={errors.cycle_start} required /><Field label="Last day" type="date" value={v.cycle_end} onValue={(x) => f.setValues((o) => ({ ...o, cycle_end: x, months: '0' }))} error={problem ? 'The last day is before the start.' : errors.cycle_end} required /></Grid>{!old && <Mut>{latest && latest >= d.today ? 'Filled in for you: it continues right after the current cycle.' : 'Filled in for you: it starts today.'} Change it if you agreed on something else.</Mut>}</> },
@@ -170,19 +175,20 @@ function PayForm({ d, old }: { d: Full; old?: Payment }) {
 /** Extra AI credits the customer paid for by hand. */
 export function Credits() {
     const { id } = useParams();
+    const [params] = useSearchParams();
     const q = useGet<Full>(`/workspaces/${id}`);
-    return <Load q={q}>{(d) => <CreditForm d={d} />}</Load>;
+    return <Load q={q}>{(d) => <CreditForm d={d} asked={d.requests.find((r) => r.id === Number(params.get('request')))} />}</Load>;
 }
-function CreditForm({ d }: { d: Full }) {
+function CreditForm({ d, asked }: { d: Full; asked?: Asked }) {
     const go = useNavigate();
     const { send, busy, errors } = useSend();
     const back = `/workspaces/${d.workspace.id}`;
-    const f = useForm({ credits: '', method: 'upi', amount: '', currency: 'INR', paid_on: d.today, reference: '', note: '' }, errors);
+    const f = useForm({ credits: asked?.credits ? String(asked.credits) : '', method: 'upi', amount: '', currency: 'INR', paid_on: d.today, reference: '', note: '' }, errors);
     const free = f.values.method === 'complimentary';
     return (
         <Page title="Add AI credits" lead={`For ${d.workspace.name}. Collect the money first, then enter it here.`} back={[d.workspace.name, back]}>
             <Card>
-                <form className="flex flex-col gap-4" onSubmit={f.submit((v) => send({ path: `${back}/topups`, body: { ...v, credits: Number(v.credits), amount: free ? 0 : Number(v.amount), currency: v.currency.toUpperCase(), reference: v.reference || null, note: v.note || null }, say: 'Credits added', then: () => go(back) }))}>
+                <form className="flex flex-col gap-4" onSubmit={f.submit((v) => send({ path: `${back}/topups`, body: { ...v, credits: Number(v.credits), amount: free ? 0 : Number(v.amount), currency: v.currency.toUpperCase(), reference: v.reference || null, note: v.note || null, request_id: asked?.id }, say: 'Credits added', then: () => go(back) }))}>
                     <Note>These are used when the credits of the month are gone. They do not run out of date, and the plan and its cycle stay as they are.</Note>
                     <Grid min={200}>
                         <Field label="Credits" type="number" min={1} {...f.at('credits')} required autoFocus />

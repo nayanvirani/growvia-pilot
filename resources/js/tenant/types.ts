@@ -2,7 +2,7 @@ import type { Tone } from '../lib/ui';
 
 export type Brand = { name: string; logo_url?: string; support_email?: string };
 export type Workspace = { id: number; name: string; timezone: string; plan: string; suspended: boolean; client: boolean; brand: Brand | null; role: string; onboarded: boolean; abilities: string[] };
-export type Me = { user: { id: number; name: string; email: string; verified: boolean; two_factor: boolean }; tenants: Workspace[] };
+export type Me = { user: { id: number; name: string; email: string; pending_email: string | null; verified: boolean; two_factor: boolean }; tenants: Workspace[] };
 export type Notices = { plan: { managed: boolean; status: string; period_end: string; grace_days: number }; pending: number; unread: number; items: { id: number; level: string; message: string; link: string | null; read_at: string | null; created_at: string }[]; working: boolean; to_connect: number };
 export type Usage = { key: string; label: string; used: number; limit: number; extra?: number }[];
 export type AgentStep = { key: string; title: string; about: string; status: 'todo' | 'now' | 'done' | 'skipped' | 'failed'; note: string | null; link: string | null; started?: string };

@@ -16,6 +16,7 @@ const home = () => import('./Home');
 const products = () => import('./Products');
 const research = () => import('./Research');
 const leads = () => import('./Leads');
+const help = () => import('./Help');
 const studio = () => import('./Studio');
 const automations = () => import('./Automations');
 const connect = () => import('./Connect');
@@ -36,6 +37,7 @@ const FRAMED = [
     ['/customers', page(customers, 'Customers')], ['/settings/clients', page(clients, 'Clients')],
     ['/campaigns', page(studio, 'Campaigns')], ['/campaigns/:id', page(studio, 'Campaign')],
     ['/automations', page(automations, 'Automations')], ['/automations/runs', page(automations, 'Runs')], ['/automations/:id', page(automations, 'Builder')],
+    ['/help', page(help, 'Help')], ['/help/ask', page(help, 'Ask')],
     ['/connect', page(connect, 'Integrations')], ['/connect/:provider', page(connect, 'Connect')],
     ['/settings', page(settings, 'Workspace')], ['/settings/team', page(settings, 'Team')], ['/settings/plan', page(settings, 'Plan')], ['/settings/sign-in', page(settings, 'SignInSettings')], ['/settings/activity', page(settings, 'Activity')],
 ] as const;
@@ -52,7 +54,7 @@ export default function App() {
     }
     if (!signedIn || pathname.startsWith('/invite')) return <Account signedIn={signedIn} email={q.data?.user.email} />;
     if (open) return <Navigate to={safe(new URLSearchParams(search).get('next'))} replace />;
-    if (!q.data!.user.verified) return <Verify email={q.data!.user.email} />;
+    if (!q.data!.user.verified) return <Verify email={q.data!.user.email} name={q.data!.user.name} />;
     return (
         <MeContext value={q.data!}>
             <Suspense fallback={null}>

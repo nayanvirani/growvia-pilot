@@ -6,6 +6,7 @@ import { ask, Feedback } from '../lib/feedback';
 import { day, when } from '../lib/format';
 import { Mut, Note, Pill } from '../lib/ui';
 import { useMe } from './me';
+import { Search } from './Search';
 import type { Notices } from './types';
 
 const NAV: [string, [string, LucideIcon, string][]][] = [
@@ -92,7 +93,7 @@ function AgentCard({ onboarded, toConnect, can }: { onboarded: boolean; toConnec
 }
 
 function Header({ notices, openMenu }: { notices?: Notices; openMenu: () => void }) {
-    const { user, tenants, workspace } = useMe();
+    const { user, tenants, workspace, can } = useMe();
     const { send } = useSend();
     const [open, setOpen] = useState<'bell' | 'user' | null>(null);
     const box = useRef<HTMLDivElement>(null);
@@ -115,7 +116,8 @@ function Header({ notices, openMenu }: { notices?: Notices; openMenu: () => void
                 <div className="min-w-0 truncate"><b>{workspace.name}</b> <span className="text-mut hidden sm:inline">{workspace.client ? '' : `${workspace.plan} plan`}</span></div>
             </div>
             <div ref={box} className="relative flex items-center gap-1 md:gap-3">
-                <Link to="/help" aria-label="Help" className="hidden min-h-11 items-center gap-1.5 font-semibold sm:flex" onClick={(e) => { e.preventDefault(); void help(); }}><CircleHelp size={18} aria-hidden />Help</Link>
+                <Search pages={NAV.flatMap(([, items]) => items).filter(([, , to]) => to !== '/customers' || can('content.write')).map(([label, , to]): [string, string] => [label, to]).concat([['Help', '/help']])} />
+                <Link to="/help" aria-label="Help" className="hidden min-h-11 items-center gap-1.5 font-semibold sm:flex"><CircleHelp size={18} aria-hidden />Help</Link>
                 <button aria-label={`Notices, ${notices?.unread ?? 0} unread`} aria-expanded={open === 'bell'} className="relative flex size-11 items-center justify-center" onClick={bell}>
                     <Bell size={20} aria-hidden />
                     {!!notices?.unread && <span className="bg-bad absolute top-1.5 right-1.5 size-2.5 rounded-full" />}
@@ -138,7 +140,8 @@ function Header({ notices, openMenu }: { notices?: Notices; openMenu: () => void
                         {tenants.length > 1 && tenants.map((t) => (
                             <button key={t.id} className={`hover:bg-ground min-h-11 truncate rounded-lg px-3 text-left ${t.id === workspace.id ? 'font-bold' : ''}`} onClick={() => { chooseWorkspace(t.id); void queries.resetQueries(); setOpen(null); }}>{t.name}</button>
                         ))}
-                        <Link to="/settings/sign-in" className="hover:bg-ground flex min-h-11 items-center rounded-lg px-3">Your sign-in</Link>
+                        <Link to="/settings/sign-in" className="hover:bg-ground flex min-h-11 items-center rounded-lg px-3">Your account</Link>
+                        <Link to="/help" className="hover:bg-ground flex min-h-11 items-center rounded-lg px-3">Help</Link>
                         <button className="hover:bg-ground min-h-11 rounded-lg px-3 text-left" onClick={() => send({ path: '/logout', then: () => location.assign('/login') })}>Sign out</button>
                     </div>
                 )}
@@ -146,8 +149,6 @@ function Header({ notices, openMenu }: { notices?: Notices; openMenu: () => void
         </header>
     );
 }
-
-const help = () => ask({ title: 'How it works', action: 'Understood', text: 'The AI agent prepares listings, posts, e-mails and messages to buyers. You check them under Approvals. Nothing is published or sent before that. Every page under Integrations explains step by step how to connect that account. Need a person? The support address is under Settings, Plan and usage.' });
 
 function PlanNotice({ notices, zone }: { notices?: Notices; zone: string }) {
     if (!notices) return null;

@@ -3,7 +3,7 @@ import { Link, Navigate, Route, Routes, useParams, useSearchParams } from 'react
 import { appName, queries, useGet, useSend } from '../lib/api';
 import { useForm } from '../lib/form';
 import { Front, SignIn } from '../lib/front';
-import { Button, Field, Load, Mut, Note, Row } from '../lib/ui';
+import { Button, Field, Load, More, Mut, Note, Row } from '../lib/ui';
 import { ROLES } from './types';
 
 const refresh = () => void queries.resetQueries();
@@ -107,8 +107,9 @@ function Invite({ signedIn, email }: { signedIn: boolean; email?: string }) {
     );
 }
 
-export function Verify({ email }: { email: string }) {
-    const { send, now } = useSend();
+export function Verify({ email, name }: { email: string; name: string }) {
+    const { send, now, errors } = useSend();
+    const f = useForm({ email, current: '' }, errors);
     // Coming back from the inbox checks again by itself.
     useEffect(() => {
         const look = () => document.visibilityState === 'visible' && void queries.invalidateQueries({ queryKey: ['/me'] });
@@ -122,7 +123,14 @@ export function Verify({ email }: { email: string }) {
                 <Button busy={now === '/verify-email/again'} onClick={() => send({ path: '/verify-email/again', say: 'Sent. Look in your inbox in a minute.' })}>Send it again</Button>
                 <Button kind="main" onClick={refresh}>I confirmed it</Button>
             </Row>
-            <Mut small>Wrong address? <button className="link" onClick={() => send({ path: '/logout', then: refresh })}>Sign out</button> and create a new account.</Mut>
+            <More title="Is the address wrong?">
+                <form className="flex flex-col gap-3.5" onSubmit={f.submit((v) => send({ method: 'PUT', path: '/profile', body: { name, ...v }, say: 'Changed. We sent a new link.', then: () => f.set('current', '') }))}>
+                    <Field label="Correct address" type="email" {...f.at('email')} autoComplete="email" required />
+                    <Field label="Your password" type="password" {...f.at('current')} autoComplete="current-password" required />
+                    <Button submit busy={now === '/profile'}>Change and send the link</Button>
+                </form>
+            </More>
+            <Mut small><button className="link" onClick={() => send({ path: '/logout', then: refresh })}>Sign out</button></Mut>
         </Front>
     );
 }

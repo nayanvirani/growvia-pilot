@@ -25,7 +25,7 @@ The last command installs three systemd user services. They start with the machi
 | `growvia-pilot-agent` | The AI agent, apart from the rest so a long setup never holds up other work |
 | `growvia-pilot-scheduler` | Planned posts, billing dates, hourly store updates, weekly reports, nightly backup and clean-up |
 
-After every update run `php artisan queue:restart`, so the workers load the new code at once.
+After changing code by hand run `php artisan queue:restart`, so the workers load it at once.
 
 ```bash
 systemctl --user status 'growvia-pilot-*'
@@ -39,7 +39,17 @@ chgrp -R www-data .env storage bootstrap/cache
 chmod -R g+rwX storage bootstrap/cache && find storage bootstrap/cache -type d -exec chmod g+s {} +
 ```
 
-The steps for a live server are also in the app, at `/admin/server`.
+The steps for a live server are also in the app, at `/admin/server`. That page also checks whether the server is ready for customers: live mode, HTTPS, background jobs, backups, disk space and leftover sample accounts.
+
+## Updating
+
+```bash
+bash deploy/update.sh
+```
+
+It gets the newest version of the branch, prepares it beside the running one, makes a backup, switches and updates the tables. Visitors see a maintenance page only during the backup and the switch. If preparing fails, the site is not touched. If a table change fails, the maintenance page stays and the script says what to do.
+
+Do not run `php artisan config:cache` or `php artisan optimize`. They would write the saved provider keys to a plain file and freeze the settings made at `/admin`.
 
 ## Sign-in
 
@@ -116,12 +126,21 @@ A score comes from the ideal customer: words, country, kind of business and whet
 
 There is no payment gateway. Collect the payment yourself, then record it at `/admin/workspaces`, choosing the plan and the exact cycle it covers. The workspace status follows from the recorded cycles:
 
+- A customer presses **I have paid** under Plan and usage and gives the reference. It arrives at `/admin/requests` and by e-mail. **Record the payment** opens the form filled in; saving it also answers the customer. Nothing changes before a super admin records it.
 - A cycle covering today makes the workspace active on that plan. A future cycle starts by itself.
 - After the last cycle or trial ends there is a grace period, then the workspace becomes read-only until the next payment.
 - A wrong entry can be corrected or voided. Voided entries stay in the history.
 - Extra AI credits are recorded on the workspace too. They are used after the monthly ones and do not run out of date.
 - A plan can cap AI credits per day as well as per month. At the cap, the agent waits and continues the next day.
 - `/admin/business` works out recurring revenue, lost customers and AI cost from these entries.
+
+## Help and requests
+
+`/help` answers common questions, links every connection guide and takes requests: a payment, another plan, more credits or a question. Super admins answer at `/admin/requests`. A read-only workspace can still send them. People of a client workspace are sent to their agency.
+
+Search (the button in the header, or Ctrl+K) covers products, texts, companies, campaigns, research, automations, and customers for roles that may see them.
+
+A new sign-in address is used only after the link sent to it was opened. The old address is told about the change.
 
 ## Agencies
 
@@ -175,7 +194,7 @@ DB_CONNECTION=pgsql DB_HOST=127.0.0.1 DB_PORT=5432 DB_DATABASE=growvia_pilot_tes
 | `app/Catalog`, `app/Leads`, `app/Workflows`, `app/Reports` | Products, buyers, automations, weekly reports |
 | `app/Approvals` | The only way to an outside action |
 | `app/Contacts`, `app/Pictures` | Customers and their consent, pictures and sizes |
-| `app/Billing`, `app/Platform`, `app/Tenancy` | Payment cycles, settings and sign-in, workspace separation |
+| `app/Billing`, `app/Platform`, `app/Tenancy` | Payment cycles, settings, sign-in and support, workspace separation |
 | `app/Http/Controllers/Tenant` | API under `/api` |
 | `app/Http/Controllers/Admin` | API under `/api/admin` |
 | `resources/js/tenant`, `resources/js/admin`, `resources/js/lib` | The two React apps and what they share |

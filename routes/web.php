@@ -10,6 +10,7 @@ Route::post('/webhooks/{platform}/{uuid}', WebhookController::class)->whereIn('p
 Route::get('/integrations/{provider}/callback', [OAuthController::class, 'callback'])->whereIn('provider', ['shopify', 'etsy', 'alibaba', 'meta', 'google', 'pinterest', 'mailchimp'])->middleware('auth:web');
 Route::get('/media/{token}/{size}.jpg', MediaController::class)->where(['token' => '[A-Za-z0-9]{40}', 'size' => '\d{3,4}x\d{3,4}'])->withoutMiddleware('web');
 Route::get('/verify-email/{id}/{hash}', [AccountController::class, 'verify'])->middleware(['auth:web', 'signed', 'throttle:10,1'])->name('verification.verify');
+Route::get('/confirm-email/{id}/{hash}', [AccountController::class, 'confirmEmail'])->middleware(['auth:web', 'signed', 'throttle:10,1'])->name('email.confirm');
 
 // Two separate browser apps: the platform for super admins and the workspace for tenants.
 Route::view('/admin/{any?}', 'app', ['side' => 'admin'])->where('any', '.*');

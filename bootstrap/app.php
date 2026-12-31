@@ -2,6 +2,7 @@
 
 use App\Http\Middleware\RequireAbility;
 use App\Http\Middleware\ResolveTenant;
+use App\Http\Middleware\SecurityHeaders;
 use App\Http\Middleware\SuperAdmin;
 use App\Support\UserError;
 use Illuminate\Foundation\Application;
@@ -20,6 +21,7 @@ return Application::configure(basePath: dirname(__DIR__))
         then: fn () => Route::middleware(['web', 'throttle:api'])->prefix('api')->group(__DIR__.'/../routes/api.php'),
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->append(SecurityHeaders::class);
         $middleware->alias(['tenant' => ResolveTenant::class, 'can.do' => RequireAbility::class, 'super' => SuperAdmin::class]);
         // The tenant must be known before route models are looked up.
         $middleware->prependToPriorityList(SubstituteBindings::class, ResolveTenant::class);

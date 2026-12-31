@@ -11,6 +11,9 @@ class CreditTopup extends Model
 {
     use BelongsToTenant;
 
+    /** The private note is for super admins. A workspace must not see it, not even in its data export. */
+    protected $hidden = ['note', 'recorded_by'];
+
     protected function casts(): array
     {
         return ['amount' => 'decimal:2', 'paid_on' => 'date:Y-m-d', 'voided_at' => 'datetime'];

@@ -10,7 +10,9 @@ use App\Models\CreditTopup;
 use App\Models\Payment;
 use App\Models\Plan;
 use App\Models\Subscription;
+use App\Models\SupportRequest;
 use App\Models\Tenant;
+use App\Platform\Support;
 use App\Support\Audit;
 use App\Support\Csv;
 use App\Support\UserError;
@@ -50,8 +52,9 @@ class WorkspaceController extends Controller
             'subscription' => $subscription->load('plan'),
             'usage' => app(PlanLimits::class)->summary(),
             'agency' => $tenant->parent?->only(['id', 'name']), 'clients' => $tenant->clients()->orderBy('name')->get(['id', 'name', 'status']),
-            'topups' => CreditTopup::with('recorder:id,name')->latest('paid_on')->latest('id')->get(),
-            'payments' => Payment::with('plan:id,name', 'recorder:id,name')->latest('cycle_start')->latest('id')->get(),
+            'requests' => SupportRequest::with('plan:id,name', 'user:id,name,email')->where('status', 'open')->oldest('id')->get(),
+            'topups' => CreditTopup::with('recorder:id,name')->latest('paid_on')->latest('id')->get()->makeVisible('note'),
+            'payments' => Payment::with('plan:id,name', 'recorder:id,name')->latest('cycle_start')->latest('id')->get()->makeVisible('note'),
             'plans' => Plan::orderBy('sort')->get(['id', 'name', 'price_inr', 'active']),
             'today' => now($tenant->timezone)->toDateString(),
         ]);
@@ -100,6 +103,7 @@ class WorkspaceController extends Controller
                 Payment::create($data + ['recorded_by' => $request->user('admin')->id]);
             }
         });
+        $this->close($request, $tenant, 'Your payment was received and your plan is up to date.');
         $this->log($tenant, $payment ? 'billing.payment_corrected' : 'billing.payment_recorded', ['amount' => "{$data['amount']} {$data['currency']}", 'cycle' => "{$data['cycle_start']} to {$data['cycle_end']}"]);
 
         return $this->show($tenant);
@@ -128,6 +132,7 @@ class WorkspaceController extends Controller
             CreditTopup::create($data + ['recorded_by' => $request->user('admin')->id]);
             Audit::alert("{$data['credits']} extra AI credits were added.", 'info', '/settings/plan');
         });
+        $this->close($request, $tenant, "{$data['credits']} AI credits were added.");
         $this->log($tenant, 'billing.credits_added', ['credits' => $data['credits'], 'amount' => "{$data['amount']} {$data['currency']}"]);
 
         return $this->show($tenant);
@@ -148,6 +153,14 @@ class WorkspaceController extends Controller
         $names = Tenant::whereIn('id', $page->pluck('tenant_id'))->pluck('name', 'id');
 
         return $page->through(fn ($p) => $p->toArray() + ['workspace' => $names[$p->tenant_id]]);
+    }
+
+    /** Recording what a workspace asked for also answers its request. */
+    private function close(Request $request, Tenant $tenant, string $answer): void
+    {
+        if ($id = $request->integer('request_id')) {
+            app(Support::class)->answer($tenant, $id, $request->user('admin'), $answer);
+        }
     }
 
     /** Client workspaces run on their agency's plan. */

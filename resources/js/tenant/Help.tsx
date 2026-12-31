@@ -1,0 +1,135 @@
+import { useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useGet, useSend } from '../lib/api';
+import { useForm } from '../lib/form';
+import { day, money, number, when } from '../lib/format';
+import { method, METHODS } from '../lib/payments';
+import { Area, Button, Card, Field, Grid, Load, More, Mut, Note, Page, Pill, Rich, Row, Rows, Select, Split, Tabs } from '../lib/ui';
+import { GUIDES } from './guides';
+import { useMe } from './me';
+
+type Kind = 'payment' | 'plan' | 'credits' | 'question';
+type Asked = { id: number; kind: Kind; status: string; message: string | null; answer: string | null; created_at: string; answered_at: string | null; amount: string | null; currency: string | null; method: string | null; reference: string | null; paid_on: string | null; months: number | null; credits: number | null; plan: { name: string } | null; user: { name: string } | null };
+type Data = { requests: Asked[]; plans: { id: number; name: string; price_inr: number | null }[]; support_email: string | null; today: string };
+
+const KINDS: Record<Kind, string> = { payment: 'I have paid', plan: 'Another plan', credits: 'More AI credits', question: 'Question' };
+
+/** Question, answer in steps, and the page where it is done. */
+const TOPICS: [string, string[], [string, string]][] = [
+    ['How do I start?', ['Open the **AI Agent** and give the address of your shop.', 'Press **Build everything for me**. It writes listings, keywords, posts, campaigns and finds buyers.', 'Check the results under **Approvals**. Nothing goes out before that.'], ['Open the AI Agent', '/agent']],
+    ['How do approvals work?', ['Everything that changes your shop, publishes or contacts somebody waits under **Approvals**.', 'Open one, read it, then press **Approve** or **Reject**. You can write why, and the agent makes a better one.', 'Only owners and admins can approve.'], ['Open Approvals', '/approvals']],
+    ['How do I improve a product text?', ['Open a product. The score shows what is missing.', 'Press **Write a better listing** and check the draft.', 'After approval it is saved in your shop. For products from a file, export them and import the file yourself.'], ['Open Products', '/products']],
+    ['How do I publish a post?', ['Connect Facebook or Pinterest under **Integrations**.', 'Make a text in the **Marketing Studio**, choose the place and a date.', 'Approve it. It goes out at that time by itself.'], ['Open the Marketing Studio', '/studio']],
+    ['How do I find buyers?', ['Describe your ideal customer under **Lead Finder**.', 'Press **Find companies**, choose the good ones and add them.', 'Let the agent write a message. You send it yourself, because nobody is contacted by the app.'], ['Open the Lead Finder', '/leads']],
+    ['How do I send e-mails to my customers?', ['Import your customers and confirm who agreed to e-mails.', 'Connect Mailchimp and add the people who agreed.', 'Write an e-mail in the **Marketing Studio** and approve it.'], ['Open Customers', '/customers']],
+    ['What are AI credits?', ['Each text, picture or search uses credits of your plan. They start again every month.', 'When they are gone, the agent waits and continues with the new ones.', 'You can see what is left under **Plan and usage** and ask for more.'], ['Open Plan and usage', '/settings/plan']],
+    ['How do I renew or change my plan?', ['Pay as described under **Plan and usage**.', 'Press **I have paid** and give the reference. We check it and update your plan.', 'You get a notice when it is done.'], ['Open Plan and usage', '/settings/plan']],
+    ['How do I add people?', ['Open **Settings > Team** and press **Invite someone**.', 'Choose the role: a marketer writes, an admin also approves and connects accounts, an analyst only looks.', 'They get a link by e-mail that works for a few days.'], ['Open Team', '/settings/team']],
+    ['How do I get or delete my data?', ['Lists have **Export CSV**. **Settings > Workspace** downloads everything in one file.', 'The owner can delete the workspace there. This cannot be undone.'], ['Open Settings', '/settings']],
+];
+
+export function Help() {
+    const { can, workspace } = useMe();
+    const [words, setWords] = useState('');
+    const q = useGet<Data>('/requests');
+    const w = words.trim().toLowerCase();
+    const topics = TOPICS.filter(([t, s]) => !w || `${t} ${s.join(' ')}`.toLowerCase().includes(w));
+    const guides = Object.entries(GUIDES).filter(([, g]) => !w || `connect ${g.name}`.toLowerCase().includes(w));
+    return (
+        <Page title="Help" lead="Short answers, step by step. Ask us when yours is not here." actions={!workspace.client && <Button kind="main" to="/help/ask">Ask support</Button>}>
+            <Split side={
+                <Load q={q}>
+                    {(d) => (
+                        <>
+                            <Card title="Your requests">
+                                {d.requests.length ? <Rows>{d.requests.map((r) => <Request key={r.id} r={r} />)}</Rows> : <Mut>{workspace.client ? 'Your agency manages this workspace. Ask them when you need help.' : 'You have not asked anything yet.'}</Mut>}
+                            </Card>
+                            {d.support_email && <Card title="By e-mail"><p>Write to <a className="link break-all" href={`mailto:${d.support_email}`}>{d.support_email}</a>.</p></Card>}
+                        </>
+                    )}
+                </Load>
+            }>
+                <Field label="Search the answers" value={words} onValue={setWords} placeholder="approve, credits, Shopify" />
+                {topics.map(([title, steps, [label, to]]) => (
+                    <More key={title} title={title}>
+                        <ol className="flex list-decimal flex-col gap-1.5 pl-5">{steps.map((s) => <li key={s}><Rich>{s}</Rich></li>)}</ol>
+                        {(to !== '/customers' || can('content.write')) && <Button to={to}>{label}</Button>}
+                    </More>
+                ))}
+                {guides.length > 0 && (
+                    <Card title="Connect an account">
+                        <Mut>Each guide shows every step on the other website and what to press there.</Mut>
+                        <Row>{guides.map(([key, g]) => <Button key={key} to={`/connect/${key}`}>{g.name}</Button>)}</Row>
+                    </Card>
+                )}
+                {!topics.length && !guides.length && <Note>No answer has these words. {!workspace.client && <Link className="font-bold underline" to="/help/ask">Ask support</Link>}</Note>}
+            </Split>
+        </Page>
+    );
+}
+
+function Request({ r }: { r: Asked }) {
+    const about = [r.plan?.name, r.months && `${r.months} ${r.months === 1 ? 'month' : 'months'}`, r.credits && `${number(r.credits)} credits`, r.amount && money(r.amount, r.currency), r.method && method(r.method), r.reference, r.paid_on && `paid on ${day(r.paid_on.slice(0, 10))}`].filter(Boolean).join(', ');
+    return (
+        <li className="flex flex-col gap-1.5 py-3">
+            <Row between><b>{KINDS[r.kind]}</b><Pill tone={r.status === 'open' ? 'wait' : 'ok'}>{r.status === 'open' ? 'Waiting for an answer' : 'Answered'}</Pill></Row>
+            {about && <p className="break-words">{about}</p>}
+            {r.message && <p className="break-words whitespace-pre-wrap">{r.message}</p>}
+            <Mut small>{[r.user?.name, when(r.created_at)].filter(Boolean).join(', ')}</Mut>
+            {r.answer && <Note tone="ok"><p className="break-words whitespace-pre-wrap">{r.answer}</p></Note>}
+        </li>
+    );
+}
+
+export function Ask() {
+    const { can, workspace } = useMe();
+    const [params] = useSearchParams();
+    const q = useGet<Data>('/requests');
+    const manages = can('workspace.manage');
+    const wanted = params.get('kind') as Kind;
+    const kind: Kind = manages && wanted in KINDS ? wanted : 'question';
+    if (workspace.client) return <Page title="Ask support" back={['Help', '/help']}><Note>Your agency manages this workspace. Ask them directly.</Note></Page>;
+    return (
+        <Page title="Ask support" lead="We answer here and by e-mail." back={['Help', '/help']}>
+            {manages && <Tabs items={(Object.keys(KINDS) as Kind[]).map((k) => [KINDS[k], `/help/ask?kind=${k}`, k === kind])} />}
+            <Load q={q}>{(d) => <AskForm key={kind} kind={kind} d={d} planId={params.get('plan')} />}</Load>
+        </Page>
+    );
+}
+
+function AskForm({ kind, d, planId }: { kind: Kind; d: Data; planId: string | null }) {
+    const go = useNavigate();
+    const { workspace } = useMe();
+    const { send, busy, errors } = useSend();
+    const mine = d.plans.find((p) => (planId ? String(p.id) === planId : p.name === workspace.plan)) ?? d.plans[0];
+    const price = (id: string, months: string) => { const p = d.plans.find((x) => String(x.id) === id)?.price_inr; return p ? String(p * Number(months)) : ''; };
+    const f = useForm({ plan_id: String(mine?.id ?? ''), months: '1', amount: mine ? price(String(mine.id), '1') : '', currency: 'INR', method: 'upi', reference: '', paid_on: d.today, credits: '', message: '' }, errors);
+    const change = (patch: { plan_id?: string; months?: string }) => f.setValues((v) => { const n = { ...v, ...patch }; return { ...n, amount: price(n.plan_id, n.months) || (patch.plan_id ? '' : n.amount) }; });
+    const v = f.values;
+    const message = { message: v.message || null };
+    const body = { payment: { plan_id: Number(v.plan_id), months: Number(v.months), amount: Number(v.amount), currency: v.currency.toUpperCase(), method: v.method, reference: v.reference, paid_on: v.paid_on, ...message }, plan: { plan_id: Number(v.plan_id), ...message }, credits: { credits: Number(v.credits), ...message }, question: message }[kind];
+    const plans: [number, string][] = d.plans.map((p) => [p.id, `${p.name}${p.price_inr === null ? '' : `, ${money(p.price_inr)} a month`}`]);
+    return (
+        <Card title={{ payment: 'Tell us what you paid', plan: 'Which plan do you want?', credits: 'How many credits do you need?', question: 'What do you want to know?' }[kind]}>
+            <form className="flex flex-col gap-4" onSubmit={f.submit(() => send({ path: '/requests', body: { kind, ...body }, say: 'Sent. We will answer soon.', then: () => go('/help') }))}>
+                {kind === 'payment' && (
+                    <>
+                        <Grid min={220}>
+                            <Select label="Plan" value={v.plan_id} onValue={(x) => change({ plan_id: x })} error={errors.plan_id} options={plans} />
+                            <Select label="For how long" value={v.months} onValue={(x) => change({ months: x })} error={errors.months} options={[['1', '1 month'], ['3', '3 months'], ['6', '6 months'], ['12', '1 year']]} />
+                            <Field label="Amount" type="number" min={0} step="0.01" {...f.at('amount')} required />
+                            <Field label="Currency" {...f.at('currency')} required />
+                            <Select label="Paid by" {...f.at('method')} options={METHODS.filter(([k]) => k !== 'complimentary')} />
+                            <Field label="Paid on" type="date" {...f.at('paid_on')} required />
+                        </Grid>
+                        <Field label="Reference" {...f.at('reference')} hint="The transaction number in your UPI or bank app, so that we can find it" required />
+                    </>
+                )}
+                {kind === 'plan' && <Select label="Plan" {...f.at('plan_id')} options={plans} />}
+                {kind === 'credits' && <Field label="Credits" type="number" min={1} {...f.at('credits')} hint="We answer with the price. They do not run out of date." required />}
+                <Area label={kind === 'question' ? 'Your question' : 'Anything else? (optional)'} rows={kind === 'question' ? 6 : 3} {...f.at('message')} required={kind === 'question'} hint={kind === 'question' ? 'Do not send passwords or keys.' : undefined} />
+                <Row><Button to="/help">Cancel</Button><Button submit kind="main" busy={busy}>Send</Button></Row>
+            </form>
+        </Card>
+    );
+}

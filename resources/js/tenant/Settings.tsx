@@ -13,7 +13,7 @@ import { ROLES, type Usage } from './types';
 
 export function SettingsFrame({ lead, actions, children }: { lead: string; actions?: React.ReactNode; children: React.ReactNode }) {
     const { can, workspace } = useMe();
-    const tabs: [string, string][] = [['Workspace', '/settings'], ['Team', '/settings/team'], ['Plan and usage', '/settings/plan'], ...(!workspace.client && can('workspace.manage') ? [['Clients', '/settings/clients'] as [string, string]] : []), ['Your sign-in', '/settings/sign-in']];
+    const tabs: [string, string][] = [['Workspace', '/settings'], ['Team', '/settings/team'], ['Plan and usage', '/settings/plan'], ...(!workspace.client && can('workspace.manage') ? [['Clients', '/settings/clients'] as [string, string]] : []), ['Your account', '/settings/sign-in']];
     if (can('audit.view')) tabs.push(['Activity', '/settings/activity']);
     return <Page title="Settings" lead={lead} actions={actions}><Tabs items={tabs} />{children}</Page>;
 }
@@ -117,7 +117,7 @@ type Billing = {
     payments: { id: number; amount: string; currency: string; method: string; reference: string | null; paid_on: string; cycle_start: string; cycle_end: string; plan: { name: string } }[]; instructions: string | null; support_email: string | null; grace_days: number;
 };
 export function Plan() {
-    const { workspace } = useMe();
+    const { workspace, can } = useMe();
     const q = useGet<Billing>('/workspace/billing');
     return (
         <SettingsFrame lead="Your plan, what you have used and how to renew.">
@@ -133,9 +133,9 @@ export function Plan() {
                                     <h2 className="text-lg font-bold">How to renew</h2>
                                     <Steps steps={[
                                         { title: 'Pay', state: 'now', body: d.instructions ? <p className="break-words whitespace-pre-wrap">{d.instructions}</p> : <p>Ask your provider for the payment details{d.support_email && <>: <a className="link" href={`mailto:${d.support_email}`}>{d.support_email}</a></>}.</p> },
-                                        { title: 'Send the reference', body: <p>{d.support_email ? <>Write to <a className="link" href={`mailto:${d.support_email}?subject=${encodeURIComponent(`Payment for ${workspace.name}`)}`}>{d.support_email}</a></> : 'Write to your provider'} with your workspace name, <b>{workspace.name}</b>.</p> },
+                                        { title: 'Tell us', body: can('workspace.manage') ? <><p>Give us the reference, so that we find your payment.</p><Button kind="main" to="/help/ask?kind=payment">I have paid</Button></> : <p>An owner or admin sends us the reference.</p> },
                                         { title: 'We update your plan', body: <p>You get a notice when it is done.</p> },
-                                        { title: 'Only need more AI credits?', body: <p>Ask for a top-up in the same way. Your plan and its dates stay as they are.</p> },
+                                        { title: 'Only need more AI credits?', body: <><p>Ask for a top-up. Your plan and its dates stay as they are.</p>{can('workspace.manage') && <Button to="/help/ask?kind=credits">Ask for credits</Button>}</> },
                                     ]} />
                                 </div>
                             }>
@@ -146,7 +146,7 @@ export function Plan() {
                                     {extra > 0 && <Note tone="ok"><b>{number(extra)} extra AI credits</b> are used when the monthly ones are gone. They do not run out of date.</Note>}
                                 </Card>
                             </Split>
-                            <Card title="Plans"><Table head={['Plan', 'Per month', 'Stores', 'AI credits', 'Leads', 'Automations', 'Team', 'Clients']} rows={d.plans.map((p) => [<>{p.name} {p.id === s.plan.id && <Pill tone="ok">Yours</Pill>}</>, p.price_inr === null ? 'On request' : money(p.price_inr), ...['stores', 'ai_credits', 'leads', 'workflows', 'members', 'workspaces'].map((k) => number(p.limits[k]))])} /></Card>
+                            <Card title="Plans" action={can('workspace.manage') && <Button to="/help/ask?kind=plan">Ask for another plan</Button>}><Table head={['Plan', 'Per month', 'Stores', 'AI credits', 'Leads', 'Automations', 'Team', 'Clients']} rows={d.plans.map((p) => [<>{p.name} {p.id === s.plan.id && <Pill tone="ok">Yours</Pill>}</>, p.price_inr === null ? 'On request' : money(p.price_inr), ...['stores', 'ai_credits', 'leads', 'workflows', 'members', 'workspaces'].map((k) => number(p.limits[k]))])} /></Card>
                             {d.topups.length > 0 && <Card title="Extra AI credits"><Table head={['Added on', 'Credits', 'Method', 'Amount']} rows={d.topups.map((t) => [day(t.paid_on.slice(0, 10)), number(t.credits), [method(t.method), t.reference].filter(Boolean).join(', '), Number(t.amount) ? money(t.amount, t.currency) : 'Free'])} /></Card>}
                             <Card title="Payments"><Table head={['Paid on', 'Plan and cycle', 'Method', 'Amount']} empty="No payments recorded yet." rows={d.payments.map((p) => [day(p.paid_on.slice(0, 10)), `${p.plan.name}, ${day(p.cycle_start.slice(0, 10))} to ${day(p.cycle_end.slice(0, 10))}`, [method(p.method), p.reference].filter(Boolean).join(', '), Number(p.amount) ? money(p.amount, p.currency) : 'Free'])} /></Card>
                         </>
@@ -159,7 +159,24 @@ export function Plan() {
 
 export function SignInSettings() {
     const { user } = useMe();
-    return <SettingsFrame lead={`Protect your own account, ${user.email}.`}><TwoStep on={user.two_factor} /><ChangePassword hint="At least 8 characters with letters and numbers" /></SettingsFrame>;
+    return <SettingsFrame lead="Your name, address and sign-in. The same in every workspace."><Profile key={user.email + user.pending_email} /><TwoStep on={user.two_factor} /><ChangePassword hint="At least 8 characters with letters and numbers" /></SettingsFrame>;
+}
+
+function Profile() {
+    const { user } = useMe();
+    const { send, busy, errors } = useSend();
+    const f = useForm({ name: user.name, email: user.email, current: '' }, errors);
+    const moved = f.values.email.trim().toLowerCase() !== user.email.toLowerCase();
+    return (
+        <Card title="About you">
+            {user.pending_email && <Note tone="wait">Open the link we sent to <b className="break-all">{user.pending_email}</b>. Until then you sign in with {user.email}. <button className="font-bold underline" onClick={() => send({ method: 'PUT', path: '/profile', body: { name: user.name, email: user.email }, say: 'The address stays as it is' })}>Keep the old address</button></Note>}
+            <form className="flex flex-col gap-3.5" onSubmit={f.submit((v) => send({ method: 'PUT', path: '/profile', body: { name: v.name, email: v.email, ...(moved ? { current: v.current } : {}) }, say: 'Saved', then: () => f.set('current', '') }))}>
+                <Grid min={240}><Field label="Your name" {...f.at('name')} autoComplete="name" required /><Field label="E-mail address" type="email" {...f.at('email')} autoComplete="email" required /></Grid>
+                {moved && <Field label="Your password" type="password" {...f.at('current')} hint="Needed to change the address" autoComplete="current-password" required />}
+                <Button submit kind="main" busy={busy}>Save</Button>
+            </form>
+        </Card>
+    );
 }
 
 export function Activity() {

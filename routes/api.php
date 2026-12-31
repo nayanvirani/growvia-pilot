@@ -14,6 +14,7 @@ use App\Http\Controllers\Tenant\LeadController;
 use App\Http\Controllers\Tenant\ProductController;
 use App\Http\Controllers\Tenant\ResearchController;
 use App\Http\Controllers\Tenant\StudioController;
+use App\Http\Controllers\Tenant\SupportController;
 use App\Http\Controllers\Tenant\WorkspaceController;
 use App\Http\Controllers\TwoFactorController;
 use Illuminate\Support\Facades\Route;
@@ -41,6 +42,7 @@ Route::controller(AccountController::class)->group(function () {
         Route::get('/me', 'me');
         Route::post('/logout', 'logout');
         Route::put('/password', 'password')->middleware('throttle:auth');
+        Route::put('/profile', 'update')->middleware('throttle:auth');
         Route::post('/verify-email/again', 'resend')->middleware('throttle:3,1');
         Route::post('/invitations/{token}/accept', 'accept');
     });
@@ -181,6 +183,11 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['run', 'appr
             Route::delete('/{workflow}', 'destroy');
         });
     });
+    Route::controller(SupportController::class)->group(function () {
+        Route::get('/requests', 'index');
+        Route::post('/requests', 'store')->middleware('throttle:10,1');
+        Route::get('/search', 'search');
+    });
     Route::controller(ClientController::class)->prefix('clients')->middleware('can.do:workspace.manage')->group(function () {
         Route::get('/', 'index');
         Route::post('/', 'store');
@@ -226,6 +233,7 @@ Route::prefix('admin')->group(function () use ($twoFactor) {
             Route::get('/overview', 'overview');
             Route::get('/business', 'business');
             Route::get('/reliability', 'reliability');
+            Route::get('/server', 'server');
             Route::get('/settings', 'settings');
             Route::put('/settings/{group}', 'saveSettings');
             Route::post('/test/{what}', 'test')->whereIn('what', ['search', 'directory']);
@@ -245,6 +253,8 @@ Route::prefix('admin')->group(function () use ($twoFactor) {
             Route::post('/{provider}/toggle', 'toggle')->whereNumber('provider');
             Route::delete('/{provider}', 'destroy')->whereNumber('provider');
         });
+        Route::get('/requests', [Admin\RequestController::class, 'index']);
+        Route::post('/requests/{id}/answer', [Admin\RequestController::class, 'answer'])->whereNumber('id');
         Route::controller(Admin\WorkspaceController::class)->group(function () {
             Route::get('/workspaces', 'index');
             Route::get('/workspaces/{tenant}', 'show');

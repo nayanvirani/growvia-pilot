@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Tenant;
 use App\Http\Controllers\Controller;
 use App\Models\Invitation;
 use App\Models\User;
+use App\Notifications\ConfirmNewEmail;
+use App\Notifications\EmailChanged;
 use App\Platform\ProviderPool;
 use App\Platform\SignIn;
 use App\Tenancy\Workspaces;
@@ -12,8 +14,10 @@ use Illuminate\Auth\Events\Verified;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password as PasswordRule;
 use Illuminate\Validation\ValidationException;
 
@@ -43,7 +47,7 @@ class AccountController extends Controller
         });
         // Until a super admin adds an e-mail provider nobody could receive the link, so the step is left out.
         // An invited person has already shown that the address is theirs.
-        if ($invited || (config('mail.default') === 'growvia' && ! (new ProviderPool('mail'))->configured())) {
+        if ($invited || ! $this->canSend()) {
             $user->markEmailAsVerified();
         } else {
             $user->sendEmailVerificationNotification();
@@ -113,6 +117,54 @@ class AccountController extends Controller
         return response()->noContent();
     }
 
+    /** Name and address. A confirmed address is only replaced after the link sent to the new one was opened. */
+    public function update(Request $request)
+    {
+        $user = $request->user();
+        $request->merge(['email' => mb_strtolower((string) $request->input('email'))]);
+        $changed = $request->input('email') !== mb_strtolower($user->email);
+        $data = $request->validate([
+            'name' => 'required|string|max:120', 'email' => ['required', 'email', 'max:190', Rule::unique('users')->ignore($user->id)],
+            'current' => $changed ? 'required|current_password:web' : 'nullable',
+        ], ['current.required' => 'Enter your password to change the address.']);
+        $user->update(['name' => $data['name'], 'pending_email' => null]);
+        if ($changed && $user->hasVerifiedEmail() && $this->canSend()) {
+            $user->update(['pending_email' => $data['email']]);
+            Notification::route('mail', $data['email'])->notify(new ConfirmNewEmail($user->id, $data['email']));
+        } elseif ($changed) {
+            $this->changeEmail($user, $data['email']);
+            $user->hasVerifiedEmail() || $user->sendEmailVerificationNotification();
+        }
+
+        return $this->profile($user);
+    }
+
+    public function confirmEmail(Request $request, string $id, string $hash)
+    {
+        $user = $request->user();
+        abort_unless((string) $user->id === $id, 403, 'This link belongs to another account. Sign in with that account first.');
+        abort_unless($user->pending_email && hash_equals(sha1($user->pending_email), $hash), 403, 'This link is no longer valid. Change the address again to get a new one.');
+        abort_if(User::where('email', $user->pending_email)->exists(), 409, 'Another account uses this address now.');
+        $old = $user->email;
+        $this->changeEmail($user, $user->pending_email);
+        Notification::route('mail', $old)->notify(new EmailChanged);
+
+        return redirect('/settings/sign-in');
+    }
+
+    private function changeEmail(User $user, string $email): void
+    {
+        // A reset link sent to the old address must not open the account any more.
+        DB::table('password_reset_tokens')->where('email', $user->email)->delete();
+        $user->update(['email' => $email, 'pending_email' => null]);
+    }
+
+    /** Without an e-mail provider nobody could receive a link. */
+    private function canSend(): bool
+    {
+        return config('mail.default') !== 'growvia' || (new ProviderPool('mail'))->configured();
+    }
+
     public function resend(Request $request)
     {
         if (! $request->user()->hasVerifiedEmail()) {
@@ -151,7 +203,7 @@ class AccountController extends Controller
     private function profile(User $user): array
     {
         return [
-            'user' => $user->only(['id', 'name', 'email']) + ['verified' => $user->hasVerifiedEmail(), 'two_factor' => $user->hasTwoFactor()],
+            'user' => $user->only(['id', 'name', 'email', 'pending_email']) + ['verified' => $user->hasVerifiedEmail(), 'two_factor' => $user->hasTwoFactor()],
             'tenants' => $user->tenants()->with('plan', 'parent.plan')->orderBy('name')->get()->map(fn ($t) => ['id' => $t->id, 'name' => $t->name, 'brand' => $t->brand(), 'client' => $t->parent_id !== null, 'timezone' => $t->timezone, 'plan' => $t->plan->name, 'suspended' => $t->status !== 'active', 'role' => $t->pivot->role, 'onboarded' => $t->onboarded_at !== null, 'abilities' => config('growvia.roles')[$t->pivot->role] ?? []])->all(),
         ];
     }

@@ -13,15 +13,16 @@ const customers = () => import('./Customers');
 const pool = () => import('./Pool');
 const guides = () => import('./Guides');
 const business = () => import('./Business');
+const requests = () => import('./Requests');
 
 const PAGES = [
-    ['/', page(platform, 'Overview')], ['/plans', page(platform, 'Plans')], ['/settings', page(platform, 'General')], ['/settings/billing', page(platform, 'Billing')], ['/people', page(platform, 'Users')], ['/people/admins', page(platform, 'Admins')], ['/activity', page(platform, 'Activity')], ['/account', page(platform, 'Account')], ['/server', page(platform, 'Server')],
-    ['/business', page(business, 'Business')], ['/settings/privacy', page(platform, 'Privacy')], ['/settings/backups', page(platform, 'Backups')], ['/business/health', page(business, 'Health')], ['/workspaces/:id/credits', page(customers, 'Credits')],
+    ['/', page(platform, 'Overview')], ['/plans', page(platform, 'Plans')], ['/settings', page(platform, 'General')], ['/settings/billing', page(platform, 'Billing')], ['/people', page(platform, 'Users')], ['/people/admins', page(platform, 'Admins')], ['/people/activity', page(platform, 'Activity')], ['/account', page(platform, 'Account')], ['/server', page(platform, 'Server')],
+    ['/requests', page(requests, 'Requests')], ['/business', page(business, 'Business')], ['/settings/privacy', page(platform, 'Privacy')], ['/settings/backups', page(platform, 'Backups')], ['/business/health', page(business, 'Health')], ['/workspaces/:id/credits', page(customers, 'Credits')],
     ['/workspaces', page(customers, 'Workspaces')], ['/workspaces/:id', page(customers, 'Workspace')], ['/workspaces/:id/payment', page(customers, 'Pay')], ['/payments', page(customers, 'Payments')],
     ['/providers/ai', page(pool, 'AiPool')], ['/providers/ai/:id', page(pool, 'AiProvider')], ['/providers/image', page(pool, 'ImagePool')], ['/providers/image/:id', page(pool, 'ImageProvider')], ['/providers/mail', page(pool, 'MailPool')], ['/providers/mail/:id', page(pool, 'MailProvider')],
     ['/providers', page(guides, 'Providers')], ['/providers/agent', page(guides, 'AgentSettings')], ['/providers/:name', page(guides, 'Setup')],
 ] as const;
-const NAV: [string, string][] = [['Overview', '/'], ['Workspaces', '/workspaces'], ['Payments', '/payments'], ['Business', '/business'], ['Plans', '/plans'], ['Providers', '/providers'], ['Settings', '/settings'], ['People', '/people'], ['Activity', '/activity']];
+const NAV: [string, string][] = [['Overview', '/'], ['Workspaces', '/workspaces'], ['Requests', '/requests'], ['Payments', '/payments'], ['Business', '/business'], ['Plans', '/plans'], ['Providers', '/providers'], ['Settings', '/settings'], ['People', '/people']];
 
 export default function App() {
     const { pathname } = useLocation();

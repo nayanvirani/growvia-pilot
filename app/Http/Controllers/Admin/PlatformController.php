@@ -12,15 +12,16 @@ use App\Models\Payment;
 use App\Models\Plan;
 use App\Models\ServiceProvider;
 use App\Models\Subscription;
+use App\Models\SupportRequest;
 use App\Models\SyncRun;
 use App\Models\Tenant;
 use App\Platform\Backup;
+use App\Platform\LiveCheck;
 use App\Platform\Providers;
 use App\Platform\Reliability;
 use App\Platform\Settings;
 use App\Support\UserError;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
@@ -35,7 +36,6 @@ class PlatformController extends Controller
         $active = fn () => Tenant::where('status', 'active')->whereNull('parent_id')->select('id');
         $ending = Subscription::acrossTenants()->with('plan:id,name', 'tenant:id,name')->whereIn('tenant_id', $active())
             ->where(fn ($q) => $q->whereIn('status', ['past_due', 'expired'])->orWhere(fn ($w) => $w->whereIn('status', ['active', 'trialing'])->where('period_end', '<=', now()->addDays(14))))->orderBy('period_end')->limit(10)->get();
-        $alive = fn (string $queue) => config('queue.default') === 'sync' || (int) Cache::get("worker:{$queue}", 0) > now()->subMinutes(5)->getTimestamp();
         $providers = ServiceProvider::where('enabled', true)->orderBy('position')->get()->groupBy('kind');
         $ai = Business::aiUsage($month)->selectRaw('COALESCE(SUM(requests), 0) as requests, COALESCE(SUM(cost), 0) as cost')->first();
 
@@ -46,10 +46,11 @@ class PlatformController extends Controller
             'collected' => $paid(Payment::acrossTenants())->concat($paid(CreditTopup::acrossTenants()))->groupBy('currency')->map(fn ($r, $c) => ['currency' => $c, 'total' => $r->sum('total'), 'payments' => $r->sum('payments')])->values(),
             'ai' => ['requests' => (int) $ai->requests, 'cost' => (float) $ai->cost],
             'ending' => $ending->map(fn ($s) => ['id' => $s->tenant_id, 'name' => $s->tenant->name, 'plan' => $s->plan->name, 'status' => $s->status, 'period_end' => $s->period_end]),
+            'requests' => SupportRequest::acrossTenants()->where('status', 'open')->toBase()->count(),
             'resting' => $providers->flatten()->filter->resting()->values()->map->only(['kind', 'name', 'rest_reason', 'resting_until']),
-            'system' => ['main' => $alive('main'), 'agent' => $alive('agent'), 'failed_jobs' => DB::table('failed_jobs')->count(), 'backup' => Backup::status() + ['on' => (bool) config('growvia.backup.enabled')], 'last_sync' => SyncRun::acrossTenants()->where('status', 'succeeded')->max('finished_at')],
+            'system' => ['main' => LiveCheck::alive('main'), 'agent' => LiveCheck::alive('agent'), 'failed_jobs' => DB::table('failed_jobs')->count(), 'backup' => Backup::status() + ['on' => (bool) config('growvia.backup.enabled')], 'last_sync' => SyncRun::acrossTenants()->where('status', 'succeeded')->max('finished_at')],
             'checklist' => [
-                'server' => str_starts_with((string) config('app.url'), 'https://') && $alive('main') && $alive('agent'), 'two_factor' => $request->user('admin')->hasTwoFactor(), 'billing' => (bool) config('growvia.billing.instructions'),
+                'server' => str_starts_with((string) config('app.url'), 'https://') && LiveCheck::alive('main') && LiveCheck::alive('agent'), 'two_factor' => $request->user('admin')->hasTwoFactor(), 'billing' => (bool) config('growvia.billing.instructions'),
                 'mail' => count($providers['mail'] ?? []), 'ai' => count($providers['ai'] ?? []), 'agent' => config('growvia.agent.enabled') && WebSearch::ready() && isset($providers['ai']),
                 'store' => array_any(['shopify', 'etsy', 'alibaba'], Providers::ready(...)), 'channel' => array_any(Providers::CHANNELS, Providers::ready(...)), 'workspace' => Tenant::whereNotNull('onboarded_at')->exists(),
             ],
@@ -64,6 +65,11 @@ class PlatformController extends Controller
     public function reliability(Request $request, Reliability $reliability)
     {
         return $reliability->figures((int) ($request->validate(['days' => 'nullable|in:7,30'])['days'] ?? 7));
+    }
+
+    public function server(LiveCheck $check)
+    {
+        return ['checks' => $check->results()];
     }
 
     public function settings()
