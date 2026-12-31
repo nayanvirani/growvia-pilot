@@ -47,7 +47,7 @@ export function CopyButton({ value, children = 'Copy' }: { value: string; childr
 export const Pill = ({ tone = 'off', children }: { tone?: Tone; children: ReactNode }) => <span className={`inline-block rounded-full px-2.5 py-0.5 text-[13px] font-semibold whitespace-nowrap ${TONES[tone]}`}>{children}</span>;
 export const Note = ({ tone = 'info', children }: { tone?: Tone; children: ReactNode }) => <div className={`rounded-xl px-4 py-3.5 ${TONES[tone]}`}>{children}</div>;
 export const Mut = ({ children, small }: { children: ReactNode; small?: boolean }) => <p className={`text-mut ${small ? 'text-sm' : ''}`}>{children}</p>;
-export const Bullets = ({ items }: { items: ReactNode[] }) => <ul className="flex list-disc flex-col gap-1.5 pl-5">{items.map((x, i) => <li key={i}>{x}</li>)}</ul>;
+export const Bullets = ({ items }: { items: ReactNode[] }) => <ul className="flex list-disc flex-col gap-1.5 pl-5 [overflow-wrap:anywhere]">{items.map((x, i) => <li key={i}>{x}</li>)}</ul>;
 export const Code = ({ children }: { children: string }) => <pre className="bg-navy overflow-x-auto rounded-lg px-3.5 py-3 font-mono text-sm leading-relaxed text-white">{children}</pre>;
 export const Out = ({ to, children }: { to: string; children: ReactNode }) => <a href={to} target="_blank" rel="noreferrer" className="link">{children}</a>;
 
@@ -71,6 +71,7 @@ export function Card({ title, action, children, soft }: { title?: ReactNode; act
         </section>
     );
 }
+export const Tile = ({ name, value, text }: { name: string; value: string; text: string }) => <div className="border-line flex flex-col gap-0.5 rounded-xl border bg-white px-4.5 py-4"><span>{name}</span><span className="text-[28px] leading-tight font-bold break-words">{value}</span><span className="text-mut text-sm">{text}</span></div>;
 export const Rows = ({ children }: { children: ReactNode }) => <ul className="divide-line flex flex-col divide-y">{children}</ul>;
 /** One line of a list: a name, a short explanation and what can be done. */
 export const Line = ({ title, text, children }: { title: ReactNode; text?: ReactNode; children?: ReactNode }) => (
@@ -130,7 +131,7 @@ export const Steps = ({ steps }: { steps: (Step | false | null | undefined)[] })
         {steps.filter((s): s is Step => !!s).map((s, i) => (
             <li key={s.title} className="flex gap-3 py-5 md:gap-4">
                 <Dot n={i + 1} state={s.state} />
-                <div className="flex min-w-0 flex-1 flex-col gap-3"><h2 className="mt-0.5 text-lg leading-snug font-bold">{s.title}</h2>{s.body}</div>
+                <div className="[overflow-wrap:anywhere] flex min-w-0 flex-1 flex-col gap-3"><h2 className="mt-0.5 text-lg leading-snug font-bold">{s.title}</h2>{s.body}</div>
             </li>
         ))}
     </ol>

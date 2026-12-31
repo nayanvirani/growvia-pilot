@@ -28,6 +28,7 @@ class Clean extends Command
         DB::table('webhook_events')->where('created_at', '<', now()->subDays(14))->delete();
         DB::table('sync_runs')->where('created_at', '<', now()->subDays(60))->delete();
         DB::table('provider_events')->where('created_at', '<', now()->subDays(90))->delete();
+        DB::table('app_errors')->where('last_at', '<', now()->subDays(90))->delete();
         DB::table('provider_checks')->where('created_at', '<', now()->subDays(180))->delete();
         DB::table('provider_usage')->where('day', '<', now()->subMonths(13)->toDateString())->delete();
 

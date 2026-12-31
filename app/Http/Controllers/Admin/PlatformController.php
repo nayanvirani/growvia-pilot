@@ -7,6 +7,7 @@ use App\Billing\Business;
 use App\Http\Controllers\Controller;
 use App\Leads\DirectorySearch;
 use App\Models\AdminLog;
+use App\Models\AppError;
 use App\Models\CreditTopup;
 use App\Models\Payment;
 use App\Models\Plan;
@@ -50,7 +51,7 @@ class PlatformController extends Controller
             'requests' => SupportRequest::acrossTenants()->where('status', 'open')->toBase()->count(),
             'reminders' => WorkspaceNote::with('tenant:id,name')->where('remind_on', '<=', now()->toDateString())->orderBy('remind_on')->limit(10)->get()->map(fn ($n) => ['id' => $n->id, 'workspace_id' => $n->tenant_id, 'name' => $n->tenant->name, 'text' => Str::limit($n->text, 160), 'remind_on' => $n->remind_on->toDateString()]),
             'resting' => $providers->flatten()->filter->resting()->values()->map->only(['kind', 'name', 'rest_reason', 'resting_until']),
-            'system' => ['main' => LiveCheck::alive('main'), 'agent' => LiveCheck::alive('agent'), 'failed_jobs' => DB::table('failed_jobs')->count(), 'backup' => Backup::status() + ['on' => (bool) config('growvia.backup.enabled')], 'last_sync' => SyncRun::acrossTenants()->where('status', 'succeeded')->max('finished_at')],
+            'system' => ['main' => LiveCheck::alive('main'), 'agent' => LiveCheck::alive('agent'), 'failed_jobs' => DB::table('failed_jobs')->count(), 'errors' => AppError::whereNull('solved_at')->count(), 'backup' => Backup::status() + ['on' => (bool) config('growvia.backup.enabled')], 'last_sync' => SyncRun::acrossTenants()->where('status', 'succeeded')->max('finished_at')],
             'checklist' => [
                 'server' => str_starts_with((string) config('app.url'), 'https://') && LiveCheck::alive('main') && LiveCheck::alive('agent'), 'two_factor' => $request->user('admin')->hasTwoFactor(), 'billing' => (bool) config('growvia.billing.instructions'),
                 'mail' => count($providers['mail'] ?? []), 'ai' => count($providers['ai'] ?? []), 'agent' => config('growvia.agent.enabled') && WebSearch::ready() && isset($providers['ai']),

@@ -48,6 +48,7 @@ Route::controller(AccountController::class)->group(function () {
     });
 });
 Route::middleware('auth:web')->group($twoFactor);
+Route::post('/browser-errors', [Admin\ErrorController::class, 'browser'])->middleware(['auth:web', 'throttle:10,1']);
 Route::post('/workspaces', [WorkspaceController::class, 'store'])->middleware(['auth:web', 'verified']);
 
 /* ---------- workspace ---------- */
@@ -128,6 +129,7 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['run', 'appr
         Route::get('/leads', 'index');
         Route::get('/leads/directory', 'directory');
         Route::get('/leads/export', 'export')->middleware('can.do:data.export');
+        Route::get('/leads/results', 'results');
         Route::get('/leads/{lead}', 'show');
         Route::get('/icps', 'icps');
         Route::middleware('can.do:content.write')->group(function () {
@@ -273,6 +275,11 @@ Route::prefix('admin')->group(function () use ($twoFactor) {
             Route::post('/{provider}/check', 'check')->whereNumber('provider');
             Route::post('/{provider}/toggle', 'toggle')->whereNumber('provider');
             Route::delete('/{provider}', 'destroy')->whereNumber('provider');
+        });
+        Route::controller(Admin\ErrorController::class)->group(function () {
+            Route::get('/errors', 'index');
+            Route::post('/errors/solve/{error?}', 'solve')->whereNumber('error');
+            Route::post('/browser-errors', 'browser')->middleware('throttle:10,1');
         });
         Route::get('/requests', [Admin\RequestController::class, 'index']);
         Route::post('/requests/{id}/answer', [Admin\RequestController::class, 'answer'])->whereNumber('id');

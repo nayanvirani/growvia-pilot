@@ -3,8 +3,8 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { download, search, useGet, useSend } from '../lib/api';
 import { ask, toast } from '../lib/feedback';
 import { lines, useForm } from '../lib/form';
-import { day, many, when } from '../lib/format';
-import { Area, Bullets, Button, Card, Check, CopyButton, Field, Files, Grid, How, Line, Load, Mut, Note, Out, Page, Pager, Pill, Row, Rows, Select, Split, Table, Tabs, type Paged } from '../lib/ui';
+import { day, many, number, when } from '../lib/format';
+import { Area, Bullets, Button, Card, Check, CopyButton, Field, Files, Grid, How, Line, Load, Mut, Note, Out, Page, Pager, Pill, Row, Rows, Select, Split, Table, Tabs, Tile, type Paged } from '../lib/ui';
 import { useMe } from './me';
 import { Score, Status, useGoal } from './shared';
 
@@ -15,7 +15,7 @@ type FullLead = Lead & { website: string | null; contact_channel: string | null;
 type Icp = { id: number; name: string; product_category: string; company_size: string | null; use_case: string | null; keywords: string[] | null; countries: string[] | null; business_types: string[] | null; exclusions: string[] | null };
 
 const SOURCE: Record<string, string> = { manual: 'Added by hand', import: 'From a file', directory: 'OpenStreetMap', website: 'Its own website' };
-const TABS: [string, string][] = [['Companies', '/leads'], ['Ideal customers', '/leads/ideal']];
+const TABS: [string, string][] = [['Companies', '/leads'], ['Ideal customers', '/leads/ideal'], ['Results', '/leads/results']];
 const WHERE: [string, string][] = [['new', 'New'], ['qualified', 'Qualified, a good fit'], ['contacted', 'Contacted'], ['replied', 'Replied'], ['won', 'Won'], ['lost', 'Lost']];
 const useIcps = () => useGet<Icp[]>('/icps').data ?? [];
 const icpOptions = (list: Icp[]): [string | number, string][] => [['', 'None'], ...list.map((i): [number, string] => [i.id, i.name])];
@@ -306,5 +306,47 @@ function IcpForm({ icp, close }: { icp?: Icp; close?: () => void }) {
                 {can('content.write') && <Row><Button submit kind="main" busy={now === path}>Save</Button>{icp ? <Button kind="danger" onClick={() => void remove()}>Delete</Button> : <Button onClick={close}>Cancel</Button>}</Row>}
             </form>
         </Card>
+    );
+}
+
+/* ---------- results ---------- */
+type Group = { name: string | null; contacted: number; answered: number; won: number };
+type ResultsData = { new: { added: number; good: number }; contacted: number; answered: number; won: number; lost: number; days_to_answer: number | null; follow_ups: { done: number; late: number }; credits: number; by: Record<'business_type' | 'country' | 'source', Group[]> };
+const GROUPS: [keyof ResultsData['by'], string, string][] = [['business_type', 'Which kind of business answers', 'Kind of business'], ['country', 'Which country answers', 'Country'], ['source', 'Where good companies come from', 'Source']];
+/** A rate from a handful of companies would look more certain than it is. */
+const rate = (part: number, all: number) => (all >= 5 ? ` (${Math.round((100 * part) / all)}%)` : '');
+
+export function Results() {
+    const [days, setDays] = useState('90');
+    const q = useGet<ResultsData>(`/leads/results?days=${days}`);
+    return (
+        <Page title="Buyer results" lead="What came out of writing to companies." back={['Lead Finder', '/leads']}>
+            <Tabs items={TABS} />
+            <div className="max-w-60"><Select label="Period" value={days} onValue={setDays} options={[['30', 'Last 30 days'], ['90', 'Last 90 days'], ['365', 'Last 12 months']]} /></div>
+            <Load q={q}>
+                {(d) => (
+                    <>
+                        <Grid min={210}>
+                            <Tile name="New companies" value={number(d.new.added)} text={`${number(d.new.good)} fit well, 80 or more`} />
+                            <Tile name="Contacted" value={number(d.contacted)} text={d.lost ? `${number(d.lost)} marked as not for us` : 'Got a first message'} />
+                            <Tile name="Answered" value={number(d.answered)} text={d.contacted ? `of ${many(d.contacted, 'company', 'companies')}${rate(d.answered, d.contacted)}` : 'Nobody was contacted yet'} />
+                            <Tile name="Became customers" value={number(d.won)} text={d.contacted ? `of ${many(d.contacted, 'company', 'companies')}${rate(d.won, d.contacted)}` : 'Nobody was contacted yet'} />
+                            <Tile name="Usual time to an answer" value={d.days_to_answer === null ? 'Not known yet' : d.days_to_answer < 1 ? 'Under a day' : many(Math.round(d.days_to_answer), 'day')} text="Half answer sooner, half later" />
+                            <Tile name="Follow-ups done" value={number(d.follow_ups.done)} text={d.follow_ups.late ? `${number(d.follow_ups.late)} late now` : 'None is late'} />
+                            <Tile name="AI credits for messages" value={number(d.credits)} text={d.answered && d.credits ? `About ${number(Math.max(1, Math.round(d.credits / d.answered)))} for each answer` : d.credits ? 'No answer to compare with yet' : 'None used in this period'} />
+                        </Grid>
+                        {d.follow_ups.late > 0 && <Note tone="wait">{many(d.follow_ups.late, 'follow-up is', 'follow-ups are')} late. <Link className="font-bold underline" to="/leads?follow_up=due">See who to write to</Link></Note>}
+                        {GROUPS.map(([key, title, head]) => (
+                            <Card key={key} title={title}>
+                                <Table head={[head, 'Contacted', 'Answered', 'Customers']} empty="Nobody was contacted in this period." rows={d.by[key].map((g) => [key === 'source' ? (SOURCE[g.name ?? ''] ?? 'Not known') : (g.name ?? 'Not known'), number(g.contacted), `${number(g.answered)}${rate(g.answered, g.contacted)}`, number(g.won)])} />
+                            </Card>
+                        ))}
+                        <Card title="How it is counted">
+                            <Bullets items={['A company counts when it got its first message in this period, with everything that happened until today.', 'The app does not read your mailbox. Change the status of a company when it answers or buys, or these numbers stay too low.', 'Percentages appear from 5 companies on. Fewer say little.']} />
+                        </Card>
+                    </>
+                )}
+            </Load>
+        </Page>
     );
 }

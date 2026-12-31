@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useGet } from '../lib/api';
 import { many, money, number } from '../lib/format';
-import { Bar, Bullets, Card, Grid, Line, Load, Mut, Page, Pill, Rows, Select, Split, Table, Tabs } from '../lib/ui';
+import { Bar, Bullets, Card, Grid, Line, Load, Mut, Page, Pill, Rows, Select, Split, Table, Tabs, Tile } from '../lib/ui';
 
 type Sums = Record<string, number> | [];
 type Month = { month: string; running: boolean; paying: number; mrr: Sums; new: number; returned: number; lost: number; churn: number | null; collected: Sums; ai_cost: number };
@@ -10,9 +10,8 @@ type Data = { months: Month[]; mrr: Sums; paying: number; lost: number; churn: n
 const label = (m: string, long = false) => new Date(`${m}-01T00:00`).toLocaleDateString('en-GB', { month: 'short', ...(long ? { year: 'numeric' } : {}) });
 const sums = (s: Sums) => Object.entries(s).map(([c, v]) => money(v, c)).join(' and ') || money(0);
 const dollars = (n: number) => `$${n.toFixed(2)}`;
-const Tile = ({ name, value, text }: { name: string; value: string; text: string }) => <div className="border-line flex flex-col gap-0.5 rounded-xl border bg-white px-4.5 py-4"><span>{name}</span><span className="text-[28px] leading-tight font-bold break-words">{value}</span><span className="text-mut text-sm">{text}</span></div>;
 
-const TABS: [string, string][] = [['Money', '/business'], ['Use and health', '/business/health']];
+const TABS: [string, string][] = [['Money', '/business'], ['Use and health', '/business/health'], ['Errors', '/business/errors']];
 
 export function Business() {
     const q = useGet<Data>('/business');

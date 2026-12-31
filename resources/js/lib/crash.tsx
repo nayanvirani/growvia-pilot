@@ -1,4 +1,5 @@
 import { Component, type ReactNode } from 'react';
+import { api } from './api';
 import { Button } from './ui';
 
 const KEY = 'reloaded-at';
@@ -18,6 +19,13 @@ export class Crash extends Component<{ children: ReactNode }, { failed: boolean 
 
     static getDerivedStateFromError() {
         return { failed: true };
+    }
+
+    /** Tells the super admin. After an update old files are missing, which a reload solves, so that is not an error. */
+    componentDidCatch(error: unknown) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (/dynamically imported module|module script|preload/i.test(message)) return;
+        void api('POST', '/browser-errors', { message: message.slice(0, 500) || 'Unknown', page: location.pathname.slice(0, 250) }).catch(() => undefined);
     }
 
     render() {

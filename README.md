@@ -197,6 +197,10 @@ php artisan growvia:backup --check  # test the newest one
 
 `/admin/business/health` shows how often store updates, publishing, automations and the agent worked, how fast store messages were handled, and which features workspaces use.
 
+## Errors
+
+`/admin/business/errors` lists errors of the app: pages, background jobs, commands and pages that crashed in a browser. `App\Platform\ErrorLog` keeps one row for each problem (`app_errors`), counts it, and opens it again if it happens after it was marked as solved. E-mail addresses, keys and database values are removed before saving. The log file in `storage/logs` still has every error in full. `UserError` is a message for the user and is not listed.
+
 ## Moving to PostgreSQL
 
 Install `pdo_pgsql`, set `DB_CONNECTION=pgsql` with its host, port and credentials, then run `php artisan migrate`. This starts with an empty database; moving existing rows needs a separate data copy.

@@ -7,6 +7,7 @@ use App\Billing\LimitReached;
 use App\Http\Controllers\Controller;
 use App\Leads\DirectorySearch;
 use App\Leads\Leads;
+use App\Leads\Results;
 use App\Models\ContentItem;
 use App\Models\Icp;
 use App\Models\Lead;
@@ -36,6 +37,11 @@ class LeadController extends Controller
             ->when($f['icp'] ?? null, fn ($q, $v) => $q->where('icp_id', $v))
             ->when($f['fit'] ?? null, fn ($q, $v) => $q->where('fit_score', '>=', $v === 'good' ? 80 : 50))
             ->orderByDesc('fit_score')->orderByDesc('id')->paginate(25, ['id', 'company', 'country', 'business_type', 'fit_score', 'status']);
+    }
+
+    public function results(Request $request, Results $results)
+    {
+        return $results->figures((int) ($request->validate(['days' => 'nullable|in:30,90,365'])['days'] ?? 90));
     }
 
     public function show(Lead $lead)

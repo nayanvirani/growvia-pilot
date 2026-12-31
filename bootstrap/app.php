@@ -4,6 +4,7 @@ use App\Http\Middleware\RequireAbility;
 use App\Http\Middleware\ResolveTenant;
 use App\Http\Middleware\SecurityHeaders;
 use App\Http\Middleware\SuperAdmin;
+use App\Platform\ErrorLog;
 use App\Support\UserError;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -31,5 +32,8 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(fn (Request $request) => $request->is('api/*') || $request->expectsJson());
         $exceptions->dontReport(UserError::class);
+        $exceptions->report(function (Throwable $e): void {
+            ErrorLog::record($e);
+        });
         $exceptions->render(fn (UserError $e) => response()->json(['message' => $e->getMessage()], 422));
     })->create();
