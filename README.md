@@ -108,6 +108,10 @@ AI, picture and e-mail providers are kept in an ordered list at `/admin/provider
 
 `app/Agent` runs one specialist per step: business, brand voice, market, keywords, competitors, listings, buyers, content, campaigns and automations. A step that cannot run is left out with a reason, and the others go on. Competitors need web search and buyers need a business directory; both are set at `/admin`.
 
+## Shops without a website
+
+A customer can type products in, one per line (`name, price, a few words`), at the first setup or under `/products/new`. `app/Catalog/OwnList.php` reads such lines and the product file, and keeps them in a list called "My products". Without any products the agent writes posts and an e-mail from the description of the business, and says which steps it left out.
+
 ## Pictures
 
 Every photo or AI picture is cut to the size of each platform (square, tall post, story, Pin, link). Cutting the shop's own photo needs no provider; AI pictures need one at `/admin/providers/image`. The owner confirms that an AI picture is honest before it can be approved. Files are kept in `storage/app/private/media`, which the nightly backup includes. Channels fetch pictures from `/media/...`, which needs a public address.

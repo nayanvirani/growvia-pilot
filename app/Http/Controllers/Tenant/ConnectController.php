@@ -3,8 +3,7 @@
 namespace App\Http\Controllers\Tenant;
 
 use App\Approvals\Approvals;
-use App\Billing\PlanLimits;
-use App\Catalog\Catalog;
+use App\Catalog\OwnList;
 use App\Channels\Channels;
 use App\Http\Controllers\Controller;
 use App\Jobs\SyncChannel;
@@ -21,7 +20,6 @@ use App\Support\Audit;
 use App\Support\Csv;
 use App\Support\UserError;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /** The Integrations pages: stores, marketing accounts and product files. */
@@ -56,7 +54,7 @@ class ConnectController extends Controller
         return response()->json($store->only(['id', 'name']), 201);
     }
 
-    public function csv(Request $request, Catalog $catalog, PlanLimits $limits)
+    public function csv(Request $request, OwnList $own)
     {
         $data = $request->validate(['file' => 'required|file|max:10240|mimes:csv,txt', 'name' => 'required|string|max:120', 'currency' => 'nullable|string|size:3|uppercase', 'check' => 'boolean']);
         $good = $bad = [];
@@ -71,7 +69,7 @@ class ConnectController extends Controller
 
                 continue;
             }
-            $id = mb_substr(($row['sku'] ?? '') ?: Str::slug($row['title']), 0, 250);
+            $id = OwnList::code($row['title'], $row['sku'] ?? '');
             $link = fn (string $u) => preg_match('#^https?://#i', $u);
             // Empty cells leave what is already known as it is. A repeated code means the last row counts.
             $good[$id] = array_filter([
@@ -85,17 +83,18 @@ class ConnectController extends Controller
         if (! $good) {
             throw new UserError('No row in this file can be imported.');
         }
-        $store = Store::where('platform', 'csv')->where('name', $data['name'])->where('status', 'connected')->first()
-            ?? $limits->within('stores', fn () => Store::create(['platform' => 'csv', 'name' => $data['name'], 'currency' => $data['currency'] ?? 'INR', 'status' => 'connected']));
-        DB::transaction(function () use ($catalog, $store, $good) {
-            foreach (array_chunk(array_values($good), 200) as $chunk) {
-                $catalog->saveProducts($store, $chunk, quiet: true);
-            }
-            $store->update(['last_synced_at' => now()]);
-        });
-        Audit::log('products.imported', $store->name, ['products' => count($good)]);
+        $own->save($data['name'], $data['currency'] ?? null, $good);
 
         return ['saved' => count($good), 'problems' => array_slice($bad, 0, 50)];
+    }
+
+    /** Products somebody typed in, one per line. */
+    public function typed(Request $request, OwnList $own)
+    {
+        $data = $request->validate(['list' => 'required|string|max:60000', 'currency' => 'nullable|string|size:3|uppercase']);
+        $products = OwnList::parse($data['list']);
+
+        return ['saved' => $own->save(OwnList::TYPED, $data['currency'] ?? null, $products), 'titles' => array_slice(array_column($products, 'title'), 0, 5)];
     }
 
     public function template()

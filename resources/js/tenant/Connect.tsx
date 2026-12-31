@@ -50,7 +50,7 @@ export function Integrations() {
                         ...d.stores.map((s) => [
                             <>{s.name}<span className="text-mut block text-sm font-normal">{PROVIDERS[s.platform]}</span></>, <><Status of={s.status} /> <Missing of={s.allowed} /></>, when(s.last_synced_at) || 'Not yet', many(s.products_count, 'product'),
                             edit && (s.status !== 'connected' ? <Button to={`/connect/${s.platform}`}>Fix it</Button> : s.platform === 'csv' ? <Button to="/connect/csv">Upload again</Button> : s.platform === 'web' ? <Button to="/start">Read again</Button>
-                                : <Button busy={now === `/connect/stores/${s.id}/sync`} onClick={() => send({ path: `/connect/stores/${s.id}/sync`, say: 'Update started' })} label={`Update ${s.name} now`}>Update now</Button>),
+                                : <Button busy={now === `/connect/stores/${s.id}/sync`} onClick={() => send({ path: `/connect/stores/${s.id}/sync`, say: 'Update started' })} label={`Update now: ${s.name}`}>Update now</Button>),
                         ]),
                         ...d.channels.map((c) => [<>{c.name}<span className="text-mut block text-sm font-normal">{PROVIDERS[c.provider]}</span></>, <><Status of={c.status} /> <Missing of={c.allowed} /></>, when(c.synced_at) || 'Not yet', 'Results', edit && <Button to={`/connect/${c.provider}`} label={`Settings for ${c.name}`}>{c.status === 'connected' ? 'Settings' : 'Fix it'}</Button>]),
                     ];
@@ -58,11 +58,12 @@ export function Integrations() {
                         <Grid min={250}>
                             {Object.entries(GUIDES).filter(([, g]) => g.kind === kind).map(([key, g]) => {
                                 const used = kind === 'store' ? d.stores.some((s) => s.platform === key) : d.channels.some((c) => c.provider === key);
+                                const verb = key === 'csv' ? 'Upload' : used ? 'Open' : ready(d, key) ? 'Connect' : 'How it works';
                                 return (
                                     <Card key={key} title={g.name} action={used ? <Pill tone="ok">Connected</Pill> : !ready(d, key) && <Pill>Not available yet</Pill>}>
                                         <Mut>{g.about}</Mut>
                                         {!!d.waiting[key] && <Note tone="wait">{many(d.waiting[key], 'approved item')} waiting for this</Note>}
-                                        <Button to={`/connect/${key}`} kind={!used && ready(d, key) ? 'main' : 'plain'} label={`${used ? 'Open' : ready(d, key) ? 'Connect' : 'Read about'} ${g.name}`}>{key === 'csv' ? 'Upload' : used ? 'Open' : ready(d, key) ? 'Connect' : 'How it works'}</Button>
+                                        <Button to={`/connect/${key}`} kind={!used && ready(d, key) ? 'main' : 'plain'} label={`${verb}: ${g.name}`}>{verb}</Button>
                                     </Card>
                                 );
                             })}

@@ -132,6 +132,7 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['run', 'appr
         Route::get('/csv/template', 'template');
         Route::middleware('can.do:stores.manage')->group(function () {
             Route::post('/csv', 'csv');
+            Route::post('/typed', 'typed');
             Route::post('/woocommerce', 'woocommerce');
             Route::post('/stores/{store}/check', 'checkStore');
             Route::post('/stores/{store}/sync', 'syncStore');

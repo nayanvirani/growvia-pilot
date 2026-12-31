@@ -158,10 +158,24 @@ class Prompts
     /** Several pieces in one request, which is cheaper than one request each. */
     public function contentPlan(array $products, array $ideas, int $posts, int $emails): AiRequest
     {
-        return $this->make('content_plan', "Plan content for the next two weeks: {$posts} social posts (type social_caption or pin) and {$emails} e-mails (type email). Each one is about a different product or question buyers have.{$this->in()} product_id must be one of the listed ids, or 0. In to_confirm list any fact you used that the data does not clearly state.",
+        return $this->make('content_plan', "Plan content for the next two weeks: {$posts} social posts (type social_caption or pin) and {$emails} e-mails (type email). Each one is about a different product or question buyers have. Without products, write about the business itself and use only what it says about itself.{$this->in()} product_id must be one of the listed ids, or 0. In to_confirm list any fact you used that the data does not clearly state.",
             ['products' => $products, 'ideas_from_research' => $ideas, 'team_remarks' => self::remarks(), 'tried' => Experiments::tried()],
             ['items' => [['type' => 'string', 'product_id' => 'integer'] + self::contentShape()]],
-            fn () => ['items' => array_map(fn ($i) => ['type' => $i < $posts ? 'social_caption' : 'email', 'product_id' => $products[$i % count($products)]['id']] + $this->draft($i < $posts ? 'social_caption' : 'email', 'Meet '.$products[$i % count($products)]['title'], $products[$i % count($products)]['title'], $products[$i % count($products)]['url']), $products ? range(0, min(count($products), $posts + $emails) - 1) : [])], quality: true);
+            fn () => ['items' => $this->simplePlan($products, $posts, $emails)], quality: true);
+    }
+
+    /** Plain texts for when no AI answers: about the products, or without any about the business itself. They claim nothing the owner did not say. */
+    private function simplePlan(array $products, int $posts, int $emails): array
+    {
+        $tenant = $this->context->tenant();
+        $sells = rtrim((string) ($tenant->profile['products'] ?? ''), '. ');
+        $about = $products ? array_map(fn ($p) => ['id' => $p['id'], 'title' => $p['title'], 'url' => $p['url'], 'brief' => "Meet {$p['title']}"], $products) : ($sells === '' ? [] : array_map(fn ($brief) => ['id' => 0, 'title' => Str::limit($sells, 60, ''), 'url' => $tenant->shop_url, 'brief' => $brief], [
+            "{$tenant->name}: {$sells}", "Do you have a question about {$sells}? Ask us here", "What are you looking for? Tell us, and we show you what we have. We sell: {$sells}",
+        ]));
+        $emails = $about ? min($emails, max(1, intdiv(count($about), 3))) : 0;
+        $kinds = [...array_fill(0, min($posts, count($about)), 'social_caption'), ...array_fill(0, $emails, 'email')];
+
+        return array_map(fn ($type, $i) => ['type' => $type, 'product_id' => $about[$i % count($about)]['id']] + $this->draft($type, $about[$i % count($about)]['brief'], $about[$i % count($about)]['title'], $about[$i % count($about)]['url']), $kinds, array_keys($kinds));
     }
 
     public function outreach(Lead $lead, string $offer): AiRequest
@@ -303,7 +317,7 @@ class Prompts
             'title' => $subject, 'image_idea' => "The real {$subject} on a plain background in daylight", 'to_confirm' => [],
             'body' => match ($type) {
                 'blog_outline' => "1. {$brief}\n2. What {$subject} is\n3. Who it suits\n4. How to choose\n5. Common questions",
-                'email' => "Hello,\n\n{$brief}.\n\n{$link}",
+                'email' => trim("Hello,\n\n{$brief}.\n\n{$link}"),
                 'ad_copy' => "A. {$subject}: {$brief}\nB. Looking for {$subject}?\nC. {$brief}",
                 'creative_brief' => "Goal: {$brief}\nSubject: {$subject}\nSizes: 1080x1080, 1080x1920 and 1200x630\nShow the real product",
                 default => trim("{$brief}.\n{$link}"),

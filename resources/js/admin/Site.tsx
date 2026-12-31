@@ -38,7 +38,7 @@ export function Terms() {
         <Page title="Settings" lead="People agree to these texts when they sign up.">
             <Tabs items={TABS.map(([a, b]) => (b === '/settings/legal' ? [a, b, true] : [a, b]))} />
             <How steps={['Start with the outline and fill in every place marked **[Write here]**.', 'Let a lawyer check the text. The outline is not legal advice.', 'Press **Publish**. Everybody who has an account is asked to agree once.', 'For later changes, choose if people have to agree again.']} />
-            <Tabs items={[['Terms of service', '/settings/legal', kind === 'terms'], ['Privacy policy', '/settings/legal/privacy', kind === 'privacy']]} />
+            <Tabs label="Legal texts" items={[['Terms of service', '/settings/legal', kind === 'terms'], ['Privacy policy', '/settings/legal/privacy', kind === 'privacy']]} />
             <Load q={q}>{(d) => <Editor key={`${kind}${d[kind]?.id ?? ''}`} kind={kind} now={d[kind]} people={d.people} />}</Load>
         </Page>
     );

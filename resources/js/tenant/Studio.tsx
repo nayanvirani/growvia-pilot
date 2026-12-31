@@ -165,7 +165,7 @@ export function Create() {
             </Card>
             {!id('product') && (
                 <Load q={ideas}>
-                    {(list) => <Grid min={280}>{list.map((i) => <Card key={i.brief + i.type} title={i.brief} action={<Pill tone="info">{TYPES[i.type]}</Pill>}><Button kind="main" disabled={busy} busy={busy && picked === i.brief} onClick={() => write(i)} label={`Write: ${i.brief}`}>Write it</Button></Card>)}</Grid>}
+                    {(list) => <Grid min={280}>{list.map((i) => <Card key={i.brief + i.type} title={i.brief} action={<Pill tone="info">{TYPES[i.type]}</Pill>}><Button kind="main" disabled={busy} busy={busy && picked === i.brief} onClick={() => write(i)} label={`Write it: ${i.brief}`}>Write it</Button></Card>)}</Grid>}
                 </Load>
             )}
             <Mut small>Each text uses 1 AI credit. Nothing is published.</Mut>
@@ -247,7 +247,7 @@ function EditorForm({ i }: { i: Item }) {
                                 {!locked && <div className="flex gap-5"><Check radio name={`q${k}`} label="Yes" value={a === 'yes'} onValue={() => setAnswers({ ...answers, [k]: 'yes' })} /><Check radio name={`q${k}`} label="No, I corrected it" value={a === 'no'} onValue={() => setAnswers({ ...answers, [k]: 'no' })} /></div>}
                             </div>
                         ); })}
-                        {!i.warnings?.length && !i.questions?.length && <Line title="No open questions" text="No word from your avoid list, no unproven fact"><Pill tone="ok">Good</Pill></Line>}
+                        {!i.warnings?.length && !i.questions?.length && <Rows><Line title="No open questions" text="No word from your avoid list, no unproven fact"><Pill tone="ok">Good</Pill></Line></Rows>}
                     </Card>
                     {!outreach && !product && ['approved', 'scheduled', 'published'].includes(i.status) && can('content.write') && (
                         <Card title="Use it again">

@@ -135,7 +135,8 @@ export function Approvals() {
     );
 }
 
-const Text = ({ children }: { children: string }) => <div className="bg-ground max-h-72 overflow-y-auto rounded-lg p-3.5 break-words whitespace-pre-wrap">{children}</div>;
+/** A long text scrolls in its box, so the keyboard must reach it too. */
+const Text = ({ children, label = 'Text', tone = 'bg-ground' }: { children: string; label?: string; tone?: string }) => <div tabIndex={0} role="group" aria-label={label} className={`${tone} max-h-72 overflow-y-auto rounded-lg p-3.5 break-words whitespace-pre-wrap`}>{children}</div>;
 
 function What({ a }: { a: Approval }) {
     const p = a.payload;
@@ -145,8 +146,8 @@ function What({ a }: { a: Approval }) {
             <div key={k} className="flex flex-col gap-2">
                 <b>{FIELDS[k]}</b>
                 <Grid min={260}>
-                    <div><Mut small>Now</Mut><Text>{p.before[k] || 'Empty'}</Text></div>
-                    <div><Mut small>After approval</Mut><div className="bg-ok-soft max-h-72 overflow-y-auto rounded-lg p-3.5 break-words whitespace-pre-wrap">{p.changes[k]}</div></div>
+                    <div><Mut small>Now</Mut><Text label={`${FIELDS[k]} now`}>{p.before[k] || 'Empty'}</Text></div>
+                    <div><Mut small>After approval</Mut><Text label={`${FIELDS[k]} after approval`} tone="bg-ok-soft">{p.changes[k]}</Text></div>
                 </Grid>
             </div>
         )) : <Mut>Nothing would change.</Mut>;

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { download, search, useGet, useSend } from '../lib/api';
+import { toast } from '../lib/feedback';
 import { useForm } from '../lib/form';
 import { day, many, money, number, when } from '../lib/format';
 import { Area, Bullets, Button, Card, Check, Field, Grid, How, Line, Load, Mut, Note, Page, Pager, Pill, Row, Rows, Select, Split, Table, Tabs, type Paged } from '../lib/ui';
@@ -8,7 +9,7 @@ import { Undo } from './Home';
 import { useMe } from './me';
 import { PriceCard, type PriceCheck, type Rules } from './Prices';
 import { Score, Status, useGoal } from './shared';
-import { PROVIDERS, TYPES } from './types';
+import { LIST_EXAMPLE, LIST_HINT, PROVIDERS, TYPES } from './types';
 
 type Product = { id: number; title: string; sku: string | null; price: string | null; currency: string | null; stock: number | null; score: number; images: string[] | null; store: { id: number; name: string; platform: string; status?: string } };
 type Full = Product & { missing_words: string[]; unit_cost: string | null; prices: { ready: boolean; rules: Rules; check: PriceCheck | null }; facts: string[] | null; not_true: string[] | null; description: string | null; meta_title: string | null; meta_description: string | null; url: string | null; specs: { name?: string; value?: string }[] | null; variants: number; options: { title: string; sku: string | null; price: string | number | null; stock: number | null }[] | null; updated_at: string; checks: { label: string; passed: boolean; points: number }[]; drafts: { id: number; type: string; title: string; status: string; meta: { positioning?: string } | null; created_at: string }[]; last_change: { id: number; executed_at: string; can_undo: boolean; reviewer: { name: string } | null } | null };
@@ -17,6 +18,37 @@ type Full = Product & { missing_words: string[]; unit_cost: string | null; price
 const MOST = 25;
 
 export const Photo = ({ src }: { src?: string | null }) => (src ? <img src={src} alt="" loading="lazy" referrerPolicy="no-referrer" className="bg-ground size-11 flex-none rounded-lg object-cover" /> : <span className="bg-ground size-11 flex-none rounded-lg" aria-hidden />);
+
+/** For sellers without a shop to connect. */
+export function New() {
+    const { can } = useMe();
+    const go = useNavigate();
+    const { send, busy, errors } = useSend<{ saved: number }>();
+    const f = useForm({ list: '', currency: 'INR' }, errors);
+    return (
+        <Page title="Add products" lead="Type them in, or take them over from your shop." back={['Products', '/products']}>
+            <Split side={
+                <Card title="Already have them somewhere?">
+                    <Rows>
+                        <Line title="Your online shop" text="Products, prices and stock stay up to date"><Button to="/connect">Connect</Button></Line>
+                        <Line title="A file" text="From Excel or another program"><Button to="/connect/csv">Upload</Button></Line>
+                    </Rows>
+                </Card>
+            }>
+                <Card title="Type them in">
+                    {can('stores.manage') ? (
+                        <form className="flex flex-col gap-4" onSubmit={f.submit((v) => send({ path: '/connect/typed', body: { list: v.list, currency: v.currency.toUpperCase() }, then: (r) => { toast(`${many(r.saved, 'product')} saved`); go('/products'); } }))}>
+                            <Area label="Your products, one per line" rows={7} {...f.at('list')} hint={LIST_HINT} placeholder={LIST_EXAMPLE} required />
+                            <div className="max-w-40"><Field label="Currency" {...f.at('currency')} required /></div>
+                            <div><Button submit kind="main" busy={busy}>Save products</Button></div>
+                            <Mut small>Enter a name again to change its price or description. It is not added twice.</Mut>
+                        </form>
+                    ) : <Mut>An owner or admin can add products.</Mut>}
+                </Card>
+            </Split>
+        </Page>
+    );
+}
 
 export function Products() {
     const { can } = useMe();
@@ -33,7 +65,7 @@ export function Products() {
     const set = (key: string, value: string) => setParams(Object.fromEntries(Object.entries({ ...f, page: '', [key]: value }).filter(([, v]) => v)), { replace: true });
     return (
         <Page title="Products" lead="One catalogue across your stores. The weakest listings come first."
-            actions={<>{can('data.export') && <Button href={download('/products/export')}>Export CSV</Button>}{can('stores.manage') && <Button kind="main" to="/connect">Add products</Button>}</>}
+            actions={<>{can('data.export') && <Button href={download('/products/export')}>Export CSV</Button>}{can('stores.manage') && <Button kind="main" to="/products/new">Add products</Button>}</>}
             agent={goal.can && q.data?.page.total ? { text: 'The agent can rewrite the weakest listings for you. You check each one before it goes live.', action: 'Improve my weakest listings', busy: goal.busy, onClick: () => goal.ask('Improve my 5 weakest product listings') } : null}>
             <How steps={['Open a product with a low score. The page shows what is missing.', 'Press **Write a better listing** and check the text.', 'Approve it. Then your store is updated.', 'To improve several at once, tick them and let the agent write them.']} />
             {!!soon?.products.length && <Note tone="wait">{many(soon.products.length, 'product')} may run out within {soon.soon} days. <Link className="font-bold underline" to="/products/restock">See what to order again</Link></Note>}

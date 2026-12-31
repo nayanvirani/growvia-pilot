@@ -20,7 +20,7 @@ export function Errors() {
         <Page title="Errors" lead="Problems of the app itself. The same problem is listed once, with how often it happened." back={['Overview', '/']} actions={!!q.data?.open && show === 'open' && <Button busy={busy} onClick={() => void all()}>Mark all as solved</Button>}>
             <Tabs items={TABS} />
             <How steps={['Press **Copy for the developer** and send it to whoever looks after the app.', 'When it is fixed, press **Solved**.', 'If the same problem happens again, it opens again by itself.']} />
-            <Tabs items={[[`Open (${number(q.data?.open)})`, '/business/errors', show === 'open'], ['Solved', '/business/errors?show=solved', show === 'solved']]} />
+            <Tabs label="Open or solved" items={[[`Open (${number(q.data?.open)})`, '/business/errors', show === 'open'], ['Solved', '/business/errors?show=solved', show === 'solved']]} />
             <Load q={q}>
                 {(d) => (
                     <>

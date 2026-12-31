@@ -145,7 +145,7 @@ class Specialists
         $products = Product::when($chosen, fn ($q) => $q->whereIn('id', $chosen), fn ($q) => $q->where('status', 'active')->where('score', '<', self::GOOD))->whereDoesntHave('store', fn ($q) => $q->where('status', 'disconnected'))
             ->whereNotIn('id', ContentItem::where('type', 'listing')->whereIn('status', ['draft', 'review', 'approved'])->whereNotNull('product_id')->select('product_id'))->orderBy('score')->limit($max)->get();
         if ($products->isEmpty()) {
-            throw new Skip($chosen ? 'These products already have a new text or a draft. Finish or delete that first.' : (Product::exists() ? 'Your listings are in good shape.' : 'There are no products yet. Connect your store or upload a file.'));
+            throw new Skip($chosen ? 'These products already have a new text or a draft. Finish or delete that first.' : (Product::exists() ? 'Your listings are in good shape.' : 'There are no products yet. Type in a few, connect your store or upload a file.'));
         }
         $before = $after = $done = 0;
         foreach ($products as $product) {
@@ -288,10 +288,11 @@ class Specialists
 
     private function campaigns(array $args): array
     {
-        $products = $this->sample(15);
         $text = (string) ($args['text'] ?? '');
+        // Without products the campaign is about the business itself.
+        $products = $this->sample(15) ?: array_map(fn ($sells) => ['title' => $sells], array_filter([$this->tenant->profile['products'] ?? null]));
         if (! $products && $text === '') {
-            throw new Skip('I need products first.');
+            throw new Skip('I need products or a description of what you sell first.');
         }
         $plans = array_slice($this->ai->run($this->prompts->campaigns($text ? [['title' => $text], ...$products] : $products, $this->tenant->profile['countries'] ?? [], $text ? 1 : 2))->data['campaigns'], 0, 2);
         $links = $this->tenant->shop_url;

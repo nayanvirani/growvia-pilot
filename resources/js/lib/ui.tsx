@@ -137,10 +137,10 @@ export const Steps = ({ steps }: { steps: (Step | false | null | undefined)[] })
         ))}
     </ol>
 );
-export const Tabs = ({ items }: { items: [string, string, boolean?][] }) => (
-    <nav aria-label="Sections" className="border-line flex gap-x-6 overflow-x-auto border-b">
-        {items.map(([label, to, on]) => (
-            <NavLink key={to} to={to} end className={({ isActive }) => `border-b-[3px] py-2.5 font-semibold whitespace-nowrap ${(on ?? isActive) ? 'border-blue text-ink' : 'text-mut border-transparent'}`}>{label}</NavLink>
+export const Tabs = ({ items, label = 'Sections' }: { items: [string, string, boolean?][]; label?: string }) => (
+    <nav aria-label={label} className="border-line flex gap-x-6 overflow-x-auto border-b">
+        {items.map(([name, to, on]) => (
+            <NavLink key={to} to={to} end className={({ isActive }) => `border-b-[3px] py-2.5 font-semibold whitespace-nowrap ${(on ?? isActive) ? 'border-blue text-ink' : 'text-mut border-transparent'}`}>{name}</NavLink>
         ))}
     </nav>
 );

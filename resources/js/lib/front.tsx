@@ -9,7 +9,7 @@ export function Front({ title, lead, children, wide = 520, below }: { title: str
     return (
         <div className={`flex min-h-screen flex-col items-center gap-5 px-4 py-8 md:py-12 ${isAdmin ? 'bg-navy' : ''}`}>
             <title>{title}</title>
-            <div className={`text-[21px] font-bold ${isAdmin ? 'text-white' : 'text-navy'}`}>{appName}</div>
+            <header className={`text-[21px] font-bold ${isAdmin ? 'text-white' : 'text-navy'}`}>{appName}</header>
             <main className="border-line flex w-full flex-col gap-4.5 rounded-2xl border bg-white p-5 md:p-8" style={{ maxWidth: wide }}>
                 <div className="flex flex-col gap-1.5">
                     <h1 className="text-[26px] leading-tight font-bold tracking-tight md:text-[30px]">{title}</h1>

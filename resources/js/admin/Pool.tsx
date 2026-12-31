@@ -99,8 +99,8 @@ function Checks({ d }: { d: Data }) {
                             {c?.status === 'done' && <Pill tone={c.passed === c.total ? 'ok' : c.passed >= c.total - 2 ? 'wait' : 'bad'}>{c.passed} of {c.total} good</Pill>}
                             {c?.status === 'running' && <Pill tone="info">Running</Pill>}
                             {c?.status === 'failed' && <Pill tone="bad">Did not finish</Pill>}
-                            {c?.results && <Button onClick={() => setOpen(open === p.id ? null : p.id)} label={`Details of ${p.name}`}>{open === p.id ? 'Hide' : 'Details'}</Button>}
-                            <Button busy={now === path} disabled={c?.status === 'running'} onClick={() => send({ path })} label={`Check ${p.name}`}>Check now</Button>
+                            {c?.results && <Button onClick={() => setOpen(open === p.id ? null : p.id)} label={`${open === p.id ? 'Hide' : 'Details'}: ${p.name}`}>{open === p.id ? 'Hide' : 'Details'}</Button>}
+                            <Button busy={now === path} disabled={c?.status === 'running'} onClick={() => send({ path })} label={`Check now: ${p.name}`}>Check now</Button>
                         </Line>
                     );
                 })}

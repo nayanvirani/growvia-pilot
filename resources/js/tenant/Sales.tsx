@@ -43,7 +43,7 @@ export function SalesCards({ sales, changes }: { sales: SalesData; changes: Chan
     return (
         <>
             <Card title="Sales">
-                <Tabs items={PERIODS.map(([d, label]) => [label, `/analytics?days=${d}`, sales.days === d])} />
+                <Tabs label="Period" items={PERIODS.map(([d, label]) => [label, `/analytics?days=${d}`, sales.days === d])} />
                 {sales.currencies.filter((c) => c.orders || c.earlier_orders).map((c) => (
                     <div key={c.currency} className="flex flex-col gap-3">
                         <div><span className="text-[32px] leading-tight font-bold">{money(c.total, c.currency)}</span><p>{many(c.orders, 'order')}. {sales.comparable ? compare(c.total, c.earlier) : 'Your orders do not go back far enough to compare yet'}.</p></div>

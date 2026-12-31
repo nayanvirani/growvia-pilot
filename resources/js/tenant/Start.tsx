@@ -4,10 +4,11 @@ import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import { api, queries, useGet, useSend } from '../lib/api';
 import { ask, toast } from '../lib/feedback';
 import { useForm } from '../lib/form';
-import { when } from '../lib/format';
+import { many, when } from '../lib/format';
 import { Front } from '../lib/front';
-import { Bar, Button, Card, Check, Dot, Field, Files, Line, Load, Mut, Note, Pill, Row, Rows, Select } from '../lib/ui';
+import { Area, Bar, Button, Card, Check, Dot, Field, Files, Line, Load, Mut, Note, Pill, Row, Rows, Select } from '../lib/ui';
 import { useMe } from './me';
+import { LIST_EXAMPLE, LIST_HINT } from './types';
 import type { Run } from './types';
 
 type AgentState = { runs: Run[]; waiting: { status: string; action_type: string; needs: string | null; n: number }[] };
@@ -20,26 +21,30 @@ export function Shop() {
     const { send, busy, errors } = useSend<Run>();
     const [file, setFile] = useState<File | null>(null);
     const [reading, setReading] = useState(false);
-    const f = useForm({ url: '', about: '' }, errors);
+    const f = useForm({ url: '', about: '', list: '' }, errors);
     const active = agent.data?.runs.find((r) => r.kind === 'setup' && ['queued', 'running', 'paused'].includes(r.status));
     if (active) return <Navigate to={`/start/building/${active.id}`} replace />;
     if (!can('content.write')) return <Navigate to="/" replace />;
     const start = async () => {
-        if (!f.values.url && !f.values.about && !file) return toast('Enter your shop address, or open "No shop online yet?" below.', 'bad');
-        if (file) {
+        const { url, about, list } = f.values;
+        if (!url && !about && !list.trim() && !file) return toast('Enter your shop address, or open "No shop online yet?" below.', 'bad');
+        if (file || list.trim()) {
             setReading(true);
-            const body = new FormData();
-            body.append('file', file);
-            body.append('name', 'My products');
             try {
-                await api('POST', '/connect/csv', body);
+                if (list.trim()) await api('POST', '/connect/typed', { list });
+                if (file) {
+                    const body = new FormData();
+                    body.append('file', file);
+                    body.append('name', 'My products');
+                    await api('POST', '/connect/csv', body);
+                }
             } catch (e) {
                 return toast((e as Error).message, 'bad');
             } finally {
                 setReading(false);
             }
         }
-        send({ path: '/agent/setup', body: f.values, then: (run) => go(`/start/building/${run.id}`) });
+        send({ path: '/agent/setup', body: { url, about }, then: (run) => go(`/start/building/${run.id}`) });
     };
     return (
         <Front title="Where is your shop?" lead="That is all we need. The AI agent reads it and prepares everything else." wide={600}>
@@ -51,6 +56,7 @@ export function Shop() {
                     <summary className="min-h-8 font-semibold">No shop online yet?</summary>
                     <div className="flex flex-col gap-4 pt-3">
                         <Field label="Tell us in one sentence what you sell" {...f.at('about')} placeholder="Hand printed cotton table linen" />
+                        {can('stores.manage') && <Area label="Your products, one per line" rows={4} {...f.at('list')} hint={LIST_HINT} placeholder={LIST_EXAMPLE} />}
                         <Files label="Or upload a product list" onFile={setFile} hint="A CSV file with a column named title. Other columns: sku, description, price, stock, image, url" />
                     </div>
                 </details>
@@ -71,11 +77,12 @@ export function Building() {
         <Load q={q}>
             {(run) => {
                 const over = ['done', 'stopped'].includes(run.status);
-                const finished = run.steps.filter((s) => ['done', 'skipped', 'failed'].includes(s.status)).length;
+                const done = run.steps.filter((s) => s.status === 'done').length;
+                const left = run.steps.filter((s) => ['skipped', 'failed'].includes(s.status)).length;
                 return (
                     <Front wide={720} title={run.status === 'done' ? 'Your workspace is ready' : run.status === 'stopped' ? 'The agent was stopped' : 'Your AI agent is building your workspace'}
                         lead={run.status === 'done' ? 'Look at what it made. Nothing goes out before you approve it.' : run.status === 'stopped' ? 'What it made so far is kept.' : 'It usually takes a few minutes. You can close this page. We e-mail you when it is ready.'}>
-                        <Bar label="Progress" value={finished} max={run.steps.length} text={`${finished} of ${run.steps.length} done`} />
+                        <Bar label="Progress" value={done + left} max={run.steps.length} text={`${done} of ${run.steps.length} done${left ? `, ${left} left out` : ''}`} />
                         {run.status === 'queued' && <Note>Waiting for a free place. It starts by itself.</Note>}
                         {run.resume_at && !over && <Note tone="wait">The AI takes a short break. It goes on by itself, {when(run.resume_at)}.</Note>}
                         <ol className="divide-line flex flex-col divide-y" aria-live="polite">
@@ -83,9 +90,9 @@ export function Building() {
                                 <li key={s.key} className="flex flex-wrap items-center gap-3 py-3">
                                     <Dot n={i + 1} state={MARK[s.status]} />
                                     <div className="min-w-0 flex-[1_1_180px]"><div className="font-semibold">{s.title}</div><div className="text-mut text-sm">{s.about}</div></div>
-                                    <div className={`max-w-full text-right md:max-w-[45%] ${s.status === 'now' ? 'text-blue font-bold' : s.status === 'done' ? 'text-ok' : s.status === 'failed' ? 'text-bad' : 'text-mut'}`}>
+                                    <div className={`w-full pl-11 text-sm md:w-auto md:max-w-[45%] md:pl-0 md:text-right ${s.status === 'now' ? 'text-blue font-bold' : s.status === 'done' ? 'text-ok' : s.status === 'failed' ? 'text-bad' : 'text-mut'}`}>
                                         {s.status === 'now' ? 'Working on it…' : s.note ?? (over ? 'Not done' : 'Waiting')}
-                                        {over && ['failed', 'skipped'].includes(s.status) && <button className="link ml-2" disabled={!!now} onClick={() => send({ path: `/agent/runs/${id}/steps/${i}/retry` })}>Try again</button>}
+                                        {over && ['failed', 'skipped'].includes(s.status) && <button className="link block md:ml-auto" disabled={!!now} onClick={() => send({ path: `/agent/runs/${id}/steps/${i}/retry` })}>Try again</button>}
                                     </div>
                                 </li>
                             ))}
@@ -126,6 +133,7 @@ export function Result() {
                 };
                 return (
                     <Front title={run.pending ? 'Everything is ready for you to check' : 'What the agent made'} lead="Open anything to change it, or approve it all at once." wide={760}>
+                        {run.products === 0 && can('stores.manage') && <Note><p><b>Add your products next.</b> Then the agent can write their texts, and your posts can show them.</p><Row><Button kind="main" to="/products/new">Add products</Button></Row></Note>}
                         <Rows>
                             {run.steps.map((s) => (
                                 <Line key={s.key} title={s.title} text={s.note ?? s.about}>
@@ -162,17 +170,17 @@ export function Accounts() {
                 {(d) => {
                     const store = d.stores.some((s) => !['web', 'csv'].includes(s.platform) && s.status === 'connected');
                     const line = (title: string, to: string, on: boolean, idle: string, provider: string, what: string) => (
-                        <Line key={title} title={title} text={d.waiting[provider] ? `${d.waiting[provider]} ${what} waiting` : idle}>
+                        <Line key={title} title={title} text={d.waiting[provider] ? `${many(d.waiting[provider], what)} waiting` : idle}>
                             {on ? <Pill tone="ok">Connected</Pill> : provider !== 'store' && !d.providers[provider] ? <Pill>Not available yet</Pill> : <Button to={to} kind={provider === 'store' ? 'main' : 'plain'}>Connect</Button>}
                         </Line>
                     );
                     const has = (p: string) => d.channels.some((c) => c.provider === p && c.status === 'connected');
                     return (
                         <Rows>
-                            {line('Your store', '/connect', store, 'So approved listings can go live', 'store', 'listings are')}
-                            {line('Facebook Page', '/connect/meta', has('meta'), 'To publish approved posts', 'meta', 'posts are')}
-                            {line('Pinterest', '/connect/pinterest', has('pinterest'), 'To publish approved Pins', 'pinterest', 'Pins are')}
-                            {line('Mailchimp', '/connect/mailchimp', has('mailchimp'), 'To send approved e-mails', 'mailchimp', 'e-mails are')}
+                            {line('Your store', '/connect', store, 'So approved listings can go live', 'store', 'listing')}
+                            {line('Facebook Page', '/connect/meta', has('meta'), 'To publish approved posts', 'meta', 'post')}
+                            {line('Pinterest', '/connect/pinterest', has('pinterest'), 'To publish approved Pins', 'pinterest', 'Pin')}
+                            {line('Mailchimp', '/connect/mailchimp', has('mailchimp'), 'To send approved e-mails', 'mailchimp', 'e-mail')}
                             {line('Google', '/connect/google', has('google'), 'To see what works', 'google', '')}
                             {can('members.manage') && <Line title="Your team" text="Optional"><Button to="/start/team">Invite</Button></Line>}
                         </Rows>
