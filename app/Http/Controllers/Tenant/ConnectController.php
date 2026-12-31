@@ -62,7 +62,7 @@ class ConnectController extends Controller
         $data = $request->validate(['file' => 'required|file|max:10240|mimes:csv,txt', 'name' => 'required|string|max:120', 'currency' => 'nullable|string|size:3|uppercase', 'check' => 'boolean']);
         $good = $bad = [];
         foreach (Csv::read($request->file('file'), ['title']) as $i => $row) {
-            $price = str_replace([',', ' '], '', $row['price'] ?? '');
+            $price = Csv::number($row['price'] ?? '');
             $problem = match (true) {
                 $row['title'] === '' => 'No title', mb_strlen($row['title']) > 250 => 'The title is too long',
                 $price !== '' && (! is_numeric($price) || $price < 0 || $price >= 1e12) => 'The price is not a number', default => null,

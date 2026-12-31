@@ -137,6 +137,15 @@ class Stores
         return $this->writable($product)->readListing($product->store->integration, $product);
     }
 
+    /** The same text as visitors see it. Only WordPress replaces short codes like [gallery] with content. */
+    public function shown(Product $product, array $original): array
+    {
+        $connector = $this->writable($product);
+
+        return $connector instanceof WooCommerceConnector && preg_match('/\[[a-z][\w-]*/i', $original['description'])
+            ? ['description' => $connector->shownDescription($product->store->integration, $product)] + $original : $original;
+    }
+
     /** Puts back a text that was read with original(). */
     public function restore(Product $product, array $listing): void
     {

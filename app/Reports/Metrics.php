@@ -35,7 +35,8 @@ class Metrics
             ->map(fn ($r) => ['currency' => $r->currency, 'total' => (float) $r->total, 'orders' => (int) $r->orders])->all();
     }
 
-    public function weekly(): Report
+    /** @param  bool  $simple  Without AI, for a customer who has no credits left or when no provider can answer */
+    public function weekly(bool $simple = false): Report
     {
         $end = CarbonImmutable::now();
         [$week, $before] = [$end->subDays(7), $end->subDays(14)];
@@ -52,7 +53,8 @@ class Metrics
             'unusual' => array_column(Unusual::find(), 'text'),
             'weak_products' => Product::where('score', '<', 50)->count(),
         ];
-        $summary = $this->ai->run($this->prompts->weekly($metrics))->data;
+        $request = $this->prompts->weekly($metrics);
+        $summary = $simple ? ($request->template)() : $this->ai->run($request)->data;
         $report = Report::create(['period_start' => $week->toDateString(), 'period_end' => $end->toDateString(), 'metrics' => $metrics, 'summary' => $summary]);
         Audit::alert('Your weekly report is ready.', 'info', '/analytics');
 

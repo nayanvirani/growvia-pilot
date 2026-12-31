@@ -46,6 +46,11 @@ class WooCommerceConnector implements Connector
         $this->request($integration, 'put', 'products/'.rawurlencode($product->external_id), $body);
     }
 
+    public function shownDescription(Integration $integration, Product $product): string
+    {
+        return (string) ($this->request($integration, 'get', 'products/'.rawurlencode($product->external_id), ['_fields' => 'id,description'])->json('description') ?? '');
+    }
+
     public function readListing(Integration $integration, Product $product): ?array
     {
         // "edit" returns the text as it was typed, before WordPress adds its own formatting.

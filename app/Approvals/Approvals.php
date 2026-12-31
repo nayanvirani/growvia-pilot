@@ -323,7 +323,7 @@ class Approvals
         $product = Product::with('store.integration')->find($approval->payload['product_id']) ?? throw new UserError('The product no longer exists.');
         // Read and saved first: once the shop is changed, its old text is gone.
         $now = $this->stores->original($product);
-        if ($now && $this->differs($now, $approval)) {
+        if ($now && $this->differs($now, $approval) && $this->differs($this->stores->shown($product, $now), $approval)) {
             // Shown to the person, who can try again: then this is the text they agreed to replace.
             $seen = array_map(Stores::plain(...), $now);
             $approval->update(['payload' => ['before' => $seen + $approval->payload['before'], 'conflict' => true] + $approval->payload]);
@@ -357,14 +357,14 @@ class Approvals
     private function differs(array $now, Approval $approval): bool
     {
         $words = fn (?string $text) => preg_replace('/[^\p{L}\p{M}\p{N}]+/u', '', Stores::plain((string) $text));
-        foreach (['title', 'description'] as $field) {
+        foreach (['title', 'description', 'meta_title', 'meta_description'] as $field) {
             $ours = $approval->payload['changes'][$field] ?? '';
-            $theirs = $words($now[$field] ?? '');
-            // The words of this change itself mean that an earlier try got through.
+            $theirs = $ours === '' ? '' : $words($now[$field] ?? '');
+            // An empty change is never sent. The words of this change itself mean that an earlier try got through.
             if (! array_key_exists($field, $approval->payload['before'] ?? []) || in_array($theirs, ['', $words($approval->payload['before'][$field]), $words(nl2br(e($ours)))], true)) {
                 continue;
             }
-            if ($field === 'title' && mb_strlen($approval->payload['before'][$field]) >= 250 && str_starts_with($theirs, $words($approval->payload['before'][$field]))) {
+            if ($field === 'title' && mb_strlen((string) $approval->payload['before'][$field]) >= 250 && str_starts_with($theirs, $words($approval->payload['before'][$field]))) {
                 continue; // Our copy of a very long title is shorter.
             }
 

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Approvals\Approvals;
 use App\Models\AgentRun;
 use App\Models\Approval;
 use App\Models\ContentItem;
@@ -9,6 +10,7 @@ use App\Models\Product;
 use App\Notifications\ApprovalsWaiting;
 use App\Stores\Stores;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
@@ -123,6 +125,31 @@ class UndoTest extends TestCase
         $this->assertSame('<p>The owner wrote this today.</p>', $this->shop['description']);
     }
 
+    public function test_short_codes_of_wordpress_are_not_a_change(): void
+    {
+        [$user, $tenant] = $this->workspace();
+        $product = $this->shop($tenant);
+        $raw = '<p>Soft cotton.</p>[size_table id="4"]';
+        $this->inTenant($tenant, fn () => $product->update(['description' => 'Soft cotton. Small 40 cm, large 60 cm']));
+        Http::swap(new Factory);
+        Http::fake(fn (Request $r) => Http::response(['id' => 9, 'name' => 'Old scarf', 'description' => str_contains($r->url(), 'context=edit') ? $raw : '<p>Soft cotton.</p><table>Small 40 cm, large 60 cm</table>']));
+        $approval = $this->publish($user, $tenant, $product);
+        $this->assertSame('executed', $approval->status, (string) $approval->error);
+        $this->assertSame($raw, $approval->original['description']);
+    }
+
+    public function test_a_newer_text_for_google_counts_too(): void
+    {
+        [, $tenant] = $this->workspace();
+        $this->inTenant($tenant, function () {
+            $approval = new Approval(['action_type' => 'publish_product', 'payload' => ['before' => ['title' => 'A', 'meta_title' => 'Old'], 'changes' => ['title' => 'B', 'meta_title' => 'New']]]);
+            $differs = fn (array $now) => (new \ReflectionMethod(Approvals::class, 'differs'))->invoke(app(Approvals::class), $now, $approval);
+            $this->assertFalse($differs(['title' => 'A', 'meta_title' => 'Old']));
+            $this->assertFalse($differs(['title' => 'A', 'meta_title' => '']));
+            $this->assertTrue($differs(['title' => 'A', 'meta_title' => 'Written by the owner']));
+        });
+    }
+
     public function test_the_original_survives_lost_answers(): void
     {
         [$user, $tenant] = $this->workspace();
@@ -171,7 +198,7 @@ class UndoTest extends TestCase
         $product = $this->inTenant($tenant, function () {
             $store = app(Stores::class)->connect('shopify', 'Shop', 'a.myshopify.com', ['credentials' => ['access_token' => 't']]);
 
-            return Product::create(['store_id' => $store->id, 'external_id' => 'gid://shopify/Product/1', 'title' => 'Old', 'description' => 'Soft cotton & wool. Warm']);
+            return Product::create(['store_id' => $store->id, 'external_id' => 'gid://shopify/Product/1', 'title' => 'Old', 'meta_description' => 'Old seo', 'description' => 'Soft cotton & wool. Warm']);
         });
         $approval = $this->publish($user, $tenant, $product);
         $this->assertSame('executed', $approval->status, (string) $approval->error);

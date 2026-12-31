@@ -3,9 +3,9 @@
 namespace App\Jobs;
 
 use App\Ai\AiException;
+use App\Billing\LimitReached;
 use App\Notifications\WeeklyReport;
 use App\Reports\Metrics;
-use App\Support\UserError;
 use App\Tenancy\TenantContext;
 use Illuminate\Support\Facades\Notification;
 
@@ -26,13 +26,15 @@ class SendWeeklyReport extends TenantJob
         try {
             $report = app(Metrics::class)->weekly();
         } catch (AiException $e) {
-            if ($e->retryAt && $this->attempts() < $this->tries) {
+            // A report that comes days late is of no use, so it is then written without AI.
+            if ($e->retryAt?->lt(now()->addHours(12)) && $this->attempts() < $this->tries) {
                 $this->release(max(60, (int) now()->diffInSeconds($e->retryAt)));
-            }
 
-            return;
-        } catch (UserError) {
-            return; // No credits left this month. The customer already sees that in the app.
+                return;
+            }
+            $report = app(Metrics::class)->weekly(simple: true);
+        } catch (LimitReached) {
+            $report = app(Metrics::class)->weekly(simple: true); // The figures cost no credits.
         }
         Notification::send($tenant->managers()->get(), (new WeeklyReport($tenant->name, $report->summary))->brandedFor($tenant));
     }

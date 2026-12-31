@@ -62,4 +62,23 @@ class OwnListTest extends TestCase
         $this->assertSame('done', $run->status);
         $this->as($user, $tenant)->getJson("/api/agent/runs/{$id}")->assertOk()->assertJsonPath('products', 0)->assertJsonPath('pending', 4);
     }
+
+    public function test_files_from_excel_in_other_regions_are_read(): void
+    {
+        [$user, $tenant] = $this->workspace();
+        $files = [
+            "title;price;description\nTischläufer;1.299,50;Grün, 180 cm\n" => 'Windows-1252',
+            "title\tprice\nનેપકિન\t450\n" => 'UTF-16LE',
+            "title,price\nBlanket,\"1,299.50\"\n" => 'UTF-8',
+        ];
+        foreach ($files as $text => $as) {
+            $file = UploadedFile::fake()->createWithContent('list.csv', ($as === 'UTF-16LE' ? "\xFF\xFE" : '').mb_convert_encoding($text, $as, 'UTF-8'));
+            $this->as($user, $tenant)->post('/api/connect/csv', ['file' => $file, 'name' => 'List', 'currency' => 'INR'], ['Accept' => 'application/json'])->assertOk()->assertJsonPath('saved', 1)->assertJsonPath('problems', []);
+        }
+        $this->inTenant($tenant, fn () => $this->assertEquals(['Tischläufer' => '1299.50', 'નેપકિન' => '450.00', 'Blanket' => '1299.50'], Product::pluck('price', 'title')->all()));
+        $export = $this->as($user, $tenant)->get('/api/products/export')->streamedContent();
+        $this->assertStringStartsWith("\xEF\xBB\xBFsku,title", $export);
+        $again = UploadedFile::fake()->createWithContent('products.csv', $export);
+        $this->as($user, $tenant)->post('/api/connect/csv', ['file' => $again, 'name' => 'List', 'currency' => 'INR'], ['Accept' => 'application/json'])->assertOk()->assertJsonPath('saved', 3);
+    }
 }

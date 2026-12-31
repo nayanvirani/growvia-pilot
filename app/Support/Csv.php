@@ -11,15 +11,23 @@ class Csv
     /** @return list<array<string, string>> */
     public static function read(UploadedFile $file, array $required, int $max = 5000): array
     {
-        $handle = fopen($file->getRealPath(), 'r');
+        $text = self::utf8((string) file_get_contents($file->getRealPath()));
+        // Excel uses the separator of the computer's region.
+        $first = strtok($text, "\r\n") ?: '';
+        $counts = array_map(fn ($c) => substr_count($first, $c), [',' => ',', ';' => ';', "\t" => "\t"]);
+        arsort($counts);
+        $separator = array_key_first($counts);
+        $handle = fopen('php://temp', 'r+');
+        fwrite($handle, $text);
+        rewind($handle);
         try {
-            $header = array_map(fn ($h) => strtolower(trim(preg_replace('/^\xEF\xBB\xBF/', '', (string) $h))), fgetcsv($handle, escape: '') ?: []);
+            $header = array_map(fn ($h) => strtolower(trim((string) $h)), fgetcsv($handle, separator: $separator, escape: '') ?: []);
             if ($missing = array_diff($required, $header)) {
                 throw ValidationException::withMessages(['file' => 'Missing column: '.implode(', ', $missing).'.']);
             }
             $rows = [];
             $width = count($header);
-            while (($line = fgetcsv($handle, escape: '')) !== false) {
+            while (($line = fgetcsv($handle, separator: $separator, escape: '')) !== false) {
                 if ($line === [null]) {
                     continue;
                 }
@@ -35,10 +43,31 @@ class Csv
         }
     }
 
+    /** Reads 1,299.50 and 1.299,50 as the same number. A comma followed by one or two digits at the end is a decimal comma. */
+    public static function number(string $value): string
+    {
+        $value = str_replace([' ', "\u{A0}", "\u{202F}"], '', $value);
+
+        return preg_match('/,\d{1,2}$/', $value) ? str_replace(',', '.', str_replace('.', '', $value)) : str_replace(',', '', $value);
+    }
+
+    /** Excel saves "CSV" in the old Windows letters and "Unicode text" as UTF-16. */
+    private static function utf8(string $text): string
+    {
+        return match (true) {
+            str_starts_with($text, "\xEF\xBB\xBF") => substr($text, 3),
+            str_starts_with($text, "\xFF\xFE") => mb_convert_encoding(substr($text, 2), 'UTF-8', 'UTF-16LE'),
+            str_starts_with($text, "\xFE\xFF") => mb_convert_encoding(substr($text, 2), 'UTF-8', 'UTF-16BE'),
+            mb_check_encoding($text, 'UTF-8') => $text,
+            default => mb_convert_encoding($text, 'UTF-8', 'Windows-1252'),
+        };
+    }
+
     public static function download(string $name, array $header, iterable $rows): StreamedResponse
     {
         return response()->streamDownload(function () use ($header, $rows) {
             $out = fopen('php://output', 'w');
+            fwrite($out, "\xEF\xBB\xBF"); // Without this mark Excel shows Hindi or accents as strange signs.
             fputcsv($out, $header, escape: '');
             foreach ($rows as $row) {
                 fputcsv($out, array_map(self::safe(...), $row), escape: '');

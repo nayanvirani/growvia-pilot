@@ -72,4 +72,14 @@ class SchedulerTest extends TestCase
         Notification::assertNotSentTo($user, WeeklyReport::class);
         $this->inTenant($tenant, fn () => $this->assertSame(0, Report::count()));
     }
+
+    public function test_a_customer_without_credits_still_gets_the_weekly_figures(): void
+    {
+        [$user, $tenant] = $this->workspace();
+        Notification::fake();
+        $tenant->plan->update(['limits' => ['ai_credits' => 0] + $tenant->plan->limits]);
+        (new SendWeeklyReport($tenant->id))->handle(app(TenantContext::class));
+        Notification::assertSentTo($user, WeeklyReport::class);
+        $this->inTenant($tenant, fn () => $this->assertNotEmpty(Report::sole()->summary['headline']));
+    }
 }
