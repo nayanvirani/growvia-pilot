@@ -13,6 +13,7 @@ import { FIGURES, PROVIDERS, type Question, type Run, type Usage } from './types
 
 /* ---------- Command Center ---------- */
 type Overview = {
+    unusual: { key: string; good: boolean; text: string; link: string }[]; ask_feedback: boolean;
     products: { total: number; weak: number }; leads: { total: number; qualified: number }; content: { open: number; scheduled: number }; runs: { total: number; failed: number }; tasks: { open: number; due: number }; pending: number;
     approvals: { id: number; title: string; action_type: string }[]; weakest: { id: number; title: string; score: number }[]; connections: { name: string; status: string; kind: string; at: string | null }[]; usage: Usage; agent: Run | null;
 };
@@ -27,6 +28,7 @@ const Figure = ({ n, label, text, to }: { n: number; label: string; text: string
 export function Home() {
     const { user, workspace, can } = useMe();
     const q = useGet<Overview>('/home', (d) => (d?.agent && ['queued', 'running'].includes(d.agent.status) ? 5000 : false));
+    const { send, now } = useSend();
     if (!workspace.onboarded && can('content.write')) return <Navigate to="/start" replace />;
     const hour = new Date().getHours();
     const hello = `Good ${hour < 12 ? 'morning' : hour < 18 ? 'afternoon' : 'evening'}, ${user.name.split(' ')[0]}`;
@@ -41,6 +43,18 @@ export function Home() {
                     : { text: 'Everything is checked. Tell the agent what you want next, in your own words.', action: 'Tell the agent', to: '/agent' };
                 return (
                     <Page title={hello} lead="What needs you today, and how your shop is doing." agent={can('content.write') ? agent : null}>
+                        {d.unusual.length > 0 && (
+                            <Card title="Different than usual">
+                                <Rows>{d.unusual.map((u) => <Line key={u.key} title={u.text}><Pill tone={u.good ? 'ok' : 'wait'}>{u.good ? 'Good news' : 'Please check'}</Pill><Button to={u.link} label={`Look at it: ${u.text}`}>Look at it</Button></Line>)}</Rows>
+                                <Mut small>Compared with your eight weeks before. The app only counts, it does not know the reason.</Mut>
+                            </Card>
+                        )}
+                        {d.ask_feedback && (
+                            <Card title="Does the app help you?">
+                                <p>Four short questions. Your answer goes to the people who build it.</p>
+                                <Row><Button to="/help/feedback" kind="main">Give feedback</Button><Button busy={now === '/feedback/later'} onClick={() => send({ path: '/feedback/later' })}>Not now</Button></Row>
+                            </Card>
+                        )}
                         <Split side={
                             <>
                                 <Card title="Connections" action={<Link className="link" to="/connect">All</Link>}>

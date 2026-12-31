@@ -139,6 +139,7 @@ function GeneralForm({ values }: { values: Values }) {
                     <Field label="Support e-mail" type="email" {...g.at('support_email')} hint="Shown to workspaces that need help or want to pay" />
                     <Check label="Anyone can create an account" hint="When off, only invited people can join" value={g.value('registration_open')} onValue={(v) => g.set('registration_open', v)} />
                     <Check label="Super admins must use two-step sign-in" value={g.value('admin_2fa')} onValue={(v) => g.set('admin_2fa', v)} error={g.errors['growvia.admin_2fa']} />
+                    <Check label="Ask customers for feedback" hint="After two weeks, then at most every three months. The answers are under Business, Feedback" value={g.value('feedback_ask')} onValue={(v) => g.set('feedback_ask', v)} />
                     <Field label="Low stock starts at" type="number" min={0} {...g.at('low_stock_threshold')} required />
                     <Button submit kind="main" busy={g.busy}>Save</Button>
                 </Card>

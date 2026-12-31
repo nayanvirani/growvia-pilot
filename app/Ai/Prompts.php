@@ -217,10 +217,10 @@ class Prompts
 
     public function weekly(array $metrics): AiRequest
     {
-        return $this->make('weekly_report', 'Summarise the week for the shop owner in 2 or 3 sentences. Describe only numbers that are present and do not claim that one change caused another. Recommend at most four next actions.',
+        return $this->make('weekly_report', 'Summarise the week for the shop owner in 2 or 3 sentences. When unusual has entries, start with them and do not guess their cause. Describe only numbers that are present and do not claim that one change caused another. Recommend at most four next actions.',
             ['metrics' => $metrics], ['headline' => 'string', 'next_actions' => ['string']],
             fn () => [
-                'headline' => collect($metrics['compare'])->filter(fn ($p) => $p[0] || $p[1])->map(fn ($p, $label) => "{$label}: {$p[0]} this week, {$p[1]} the week before.")->implode(' ') ?: 'A quiet week without new activity.',
+                'headline' => implode(' ', $metrics['unusual'] ?? []).(empty($metrics['unusual']) ? '' : ' ').(collect($metrics['compare'])->filter(fn ($p) => $p[0] || $p[1])->map(fn ($p, $label) => "{$label}: {$p[0]} this week, {$p[1]} the week before.")->implode(' ') ?: 'A quiet week without new activity.'),
                 'next_actions' => array_values(array_filter([
                     $metrics['pending'] ? "Check {$metrics['pending']} item(s) waiting for approval" : null,
                     $metrics['weak_products'] ? "Improve {$metrics['weak_products']} weak listing(s)" : null,

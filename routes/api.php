@@ -244,6 +244,8 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['run', 'appr
     Route::controller(SupportController::class)->group(function () {
         Route::get('/requests', 'index');
         Route::post('/requests', 'store')->middleware('throttle:10,1');
+        Route::post('/feedback', 'feedback')->middleware('throttle:10,1');
+        Route::post('/feedback/later', 'feedbackLater');
         Route::get('/search', 'search');
     });
     Route::controller(ClientController::class)->prefix('clients')->middleware('can.do:workspace.manage')->group(function () {
@@ -291,6 +293,8 @@ Route::prefix('admin')->group(function () use ($twoFactor) {
         Route::controller(Admin\PlatformController::class)->group(function () {
             Route::get('/overview', 'overview');
             Route::get('/business', 'business');
+            Route::put('/business/costs', 'saveCost');
+            Route::get('/feedback', 'feedback');
             Route::get('/reliability', 'reliability');
             Route::get('/text-quality', 'texts');
             Route::get('/server', 'server');

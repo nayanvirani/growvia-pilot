@@ -36,6 +36,7 @@ class Settings
                 'growvia.support_email' => ['type' => 'email', 'label' => 'Support e-mail'],
                 'growvia.registration_open' => ['type' => 'bool', 'label' => 'Open registration'],
                 'growvia.admin_2fa' => ['type' => 'bool', 'label' => 'Two-step sign-in for super admins'],
+                'growvia.feedback_ask' => ['type' => 'bool', 'label' => 'Ask customers for feedback'],
                 'growvia.low_stock_threshold' => ['type' => 'int', 'label' => 'Low stock level', 'max' => 100000],
             ],
             'site' => [

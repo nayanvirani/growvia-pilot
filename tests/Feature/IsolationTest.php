@@ -82,8 +82,8 @@ class IsolationTest extends TestCase
     public function test_every_route_asks_for_a_workspace_and_every_change_for_a_right(): void
     {
         $open = ['DELETE api/account', 'POST api/agree', 'POST api/browser-errors', 'GET api/devices', 'POST api/devices/sign-out-others', 'POST api/forgot-password', 'GET api/invitations/{token}', 'POST api/invitations/{token}/accept', 'POST api/leave/{tenant}', 'GET api/legal/{kind}', 'POST api/login', 'POST api/login/code', 'POST api/logout', 'GET api/me', 'GET api/options', 'PUT api/password', 'PUT api/profile', 'POST api/register', 'POST api/reset-password', 'GET api/site', 'POST api/two-factor/confirm', 'POST api/two-factor/disable', 'POST api/two-factor/start', 'POST api/verify-email/again', 'POST api/workspaces'];
-        // Everyone in a workspace may mark messages as read, comment on a text and ask the support. The controllers decide who removes a comment or asks about payments, and only an owner with the password deletes the workspace.
-        $everyone = ['DELETE api/workspace', 'POST api/requests', 'POST api/alerts/read', 'POST api/news/{id}/read', 'POST api/content/{item}/comments', 'DELETE api/content/{item}/comments/{comment}'];
+        // Everyone in a workspace may mark messages as read, comment on a text, give feedback and ask the support. The controllers decide who removes a comment or asks about payments, and only an owner with the password deletes the workspace.
+        $everyone = ['DELETE api/workspace', 'POST api/requests', 'POST api/feedback', 'POST api/feedback/later', 'POST api/alerts/read', 'POST api/news/{id}/read', 'POST api/content/{item}/comments', 'DELETE api/content/{item}/comments/{comment}'];
         $rights = array_merge(...array_values(config('growvia.roles')));
         foreach ($this->routes(fn () => true, all: true) as $route) {
             $name = $route->methods()[0].' '.$route->uri();

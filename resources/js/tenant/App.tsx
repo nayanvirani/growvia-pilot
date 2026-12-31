@@ -40,7 +40,7 @@ const FRAMED = [
     ['/customers', page(customers, 'Customers')], ['/settings/clients', page(clients, 'Clients')],
     ['/campaigns', page(studio, 'Campaigns')], ['/campaigns/:id', page(studio, 'Campaign')],
     ['/automations', page(automations, 'Automations')], ['/automations/runs', page(automations, 'Runs')], ['/automations/:id', page(automations, 'Builder')],
-    ['/help', page(help, 'Help')], ['/help/ask', page(help, 'Ask')],
+    ['/help', page(help, 'Help')], ['/help/ask', page(help, 'Ask')], ['/help/feedback', page(() => import('./Feedback'), 'Feedback')],
     ['/connect', page(connect, 'Integrations')], ['/connect/:provider', page(connect, 'Connect')],
     ['/settings', page(settings, 'Workspace')], ['/settings/team', page(settings, 'Team')], ['/settings/plan', page(settings, 'Plan')], ['/settings/sign-in', page(settings, 'SignInSettings')], ['/settings/activity', page(settings, 'Activity')],
 ] as const;

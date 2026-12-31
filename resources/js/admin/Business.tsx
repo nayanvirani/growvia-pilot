@@ -1,12 +1,13 @@
 import { useState } from 'react';
-import { useGet } from '../lib/api';
+import { useGet, useSend } from '../lib/api';
+import { useForm } from '../lib/form';
 import { many, money, number } from '../lib/format';
-import { Bar, Bullets, Card, Grid, Line, Load, Mut, Page, Pill, Rows, Select, Split, Table, Tabs, Tile } from '../lib/ui';
+import { Bar, Bullets, Button, Card, Field, Grid, Line, Load, Mut, Page, Pill, Rows, Select, Split, Table, Tabs, Tile } from '../lib/ui';
 import { TABS } from './Errors';
 
 type Sums = Record<string, number> | [];
 type Month = { month: string; running: boolean; paying: number; mrr: Sums; new: number; returned: number; lost: number; churn: number | null; collected: Sums; ai_cost: number };
-type Data = { months: Month[]; mrr: Sums; paying: number; lost: number; churn: number | null; per_workspace: Sums; trials: { ended: number; paid: number; rate: number | null } };
+type Data = { months: Month[]; mrr: Sums; paying: number; lost: number; churn: number | null; per_workspace: Sums; costs: { month: string; currency: string; amount: number }[]; winning: { currency: string; spent: number; months: number; customers: number; each: number | null; payback: number | null }[]; trials: { ended: number; paid: number; rate: number | null } };
 
 const label = (m: string, long = false) => new Date(`${m}-01T00:00`).toLocaleDateString('en-GB', { month: 'short', ...(long ? { year: 'numeric' } : {}) });
 const sums = (s: Sums) => Object.entries(s).map(([c, v]) => money(v, c)).join(' and ') || money(0);
@@ -36,6 +37,7 @@ export function Business() {
                             <Card title="Month by month">
                                 <Table head={['Month', 'Recurring revenue', 'Paying', 'New', 'Came back', 'Lost', 'Collected', 'AI cost']} rows={[...d.months].reverse().map((m) => [`${label(m.month, true)}${m.running ? ', so far' : ''}`, sums(m.mrr), number(m.paying), number(m.new), number(m.returned), `${number(m.lost)}${m.churn ? ` (${m.churn}%)` : ''}`, sums(m.collected), dollars(m.ai_cost)])} />
                             </Card>
+                            <Winning d={d} />
                             <Card title="How it is counted">
                                 <Bullets items={['A payment for several months counts with its monthly share. Free cycles do not count.', 'A workspace is lost when it had a paid cycle at the end of last month and has none now. Days you still allow after a cycle do not count as paid.', 'Client workspaces are part of their agency and are not counted on their own.', 'Collected also includes AI credit top-ups. Currencies are never added together.', 'AI cost uses the prices you entered for each provider. Without prices it shows $0.']} />
                                 <Mut small>Correcting or voiding a payment changes past months too.</Mut>
@@ -45,6 +47,36 @@ export function Business() {
                 }}
             </Load>
         </Page>
+    );
+}
+
+/** Spending on new customers, typed by hand, next to what they bring. */
+function Winning({ d }: { d: Data }) {
+    const { send, busy, errors } = useSend();
+    const f = useForm({ month: d.months.at(-1)!.month, currency: 'INR', amount: '' }, errors);
+    const save = (body: { month: string; currency: string; amount: number }, say: string) => send({ method: 'PUT', path: '/business/costs', body, say });
+    return (
+        <Card title="Cost of a new customer">
+            <Mut>Add what you spent on ads, fairs or sales people in a month. The app then shows what one new customer costs you.</Mut>
+            {d.winning.length > 0 && (
+                <Grid min={210}>
+                    {d.winning.flatMap((w) => [
+                        <Tile key={`${w.currency}-a`} name={`One new customer, ${w.currency}`} value={w.each === null ? 'Not known' : money(w.each, w.currency)} text={`${money(w.spent, w.currency)} in ${many(w.months, 'month')} for ${many(w.customers, 'new customer')}`} />,
+                        <Tile key={`${w.currency}-b`} name="Earned back after" value={w.payback === null ? 'Not known' : many(w.payback, 'month')} text={w.payback === null ? 'Needs new and paying customers in this currency' : 'Of average payments, before AI and other costs'} />,
+                    ])}
+                </Grid>
+            )}
+            <form className="flex flex-col gap-3.5" onSubmit={f.submit((v) => save({ month: v.month, currency: v.currency.trim().toUpperCase(), amount: Number(v.amount) }, 'Saved'))}>
+                <Grid min={180}>
+                    <Select label="Month" options={[...d.months].reverse().map((m) => [m.month, label(m.month, true)])} {...f.at('month')} />
+                    <Field label="Amount spent" type="number" min={0} step="any" required {...f.at('amount')} />
+                    <Field label="Currency" hint="Three letters, such as INR" required {...f.at('currency')} />
+                </Grid>
+                <div><Button submit kind="main" busy={busy}>Save</Button></div>
+            </form>
+            {d.costs.length > 0 && <Table head={['Month', 'Spent', '']} keys={d.costs.map((c) => `${c.month}-${c.currency}`)} rows={d.costs.map((c) => [label(c.month, true), money(c.amount, c.currency), <Button disabled={busy} label={`Remove ${label(c.month, true)}, ${c.currency}`} onClick={() => save({ month: c.month, currency: c.currency, amount: 0 }, 'Removed')}>Remove</Button>])} />}
+            <Mut small>Counts the last six months that have an amount. A new amount for the same month and currency replaces the old one.</Mut>
+        </Card>
     );
 }
 

@@ -59,15 +59,39 @@ class Business
         }
         $last = end($rows);
         $current = $this->paying($payments, CarbonImmutable::today()->toDateString());
+        $perWorkspace = $current->groupBy('currency')->map(fn ($p) => round($p->sum('monthly') / $p->count(), 2));
         // Trials that ended in the last 90 days: how many of those workspaces have ever paid?
         $ended = Subscription::acrossTenants()->whereHas('tenant', fn ($q) => $q->whereNull('parent_id'))->whereBetween('trial_ends_at', [now()->subDays(90), now()])->pluck('tenant_id');
         $won = $ended->intersect($first->keys())->count();
 
         return [
             'months' => $rows, 'mrr' => $last['mrr'], 'paying' => $last['paying'], 'lost' => $last['lost'], 'churn' => $last['churn'],
-            'per_workspace' => $current->groupBy('currency')->map(fn ($p) => round($p->sum('monthly') / $p->count(), 2)),
+            'per_workspace' => $perWorkspace,
+            'costs' => DB::table('winning_costs')->where('month', '>=', $from->format('Y-m'))->orderByDesc('month')->orderBy('currency')->get(['month', 'currency', 'amount'])->each(fn ($c) => $c->amount = (float) $c->amount),
+            'winning' => $this->winning($rows, $perWorkspace),
             'trials' => ['ended' => $ended->count(), 'paid' => $won, 'rate' => $ended->count() ? round(100 * $won / $ended->count(), 1) : null],
         ];
+    }
+
+    /** What a super admin spent on ads, fairs or sales people in a month. 0 removes the entry. */
+    public function spent(string $month, string $currency, float $amount): void
+    {
+        $key = ['month' => $month, 'currency' => $currency];
+        $amount > 0 ? DB::table('winning_costs')->updateOrInsert($key, ['amount' => $amount, 'updated_at' => now()]) : DB::table('winning_costs')->where($key)->delete();
+    }
+
+    /** Cost of one new customer over the last six months that have a cost, and how many months of payments bring it back. */
+    private function winning(array $rows, Collection $perWorkspace): array
+    {
+        $new = array_column(array_slice($rows, -6), 'new', 'month');
+
+        return DB::table('winning_costs')->whereIn('month', array_keys($new))->get()->groupBy('currency')->map(function ($costs, $currency) use ($new, $perWorkspace) {
+            $customers = array_sum(array_intersect_key($new, array_flip($costs->pluck('month')->all())));
+            $each = $customers ? round($costs->sum('amount') / $customers, 2) : null;
+            $monthly = $perWorkspace[$currency] ?? 0;
+
+            return ['currency' => $currency, 'spent' => round($costs->sum('amount'), 2), 'months' => $costs->count(), 'customers' => $customers, 'each' => $each, 'payback' => $each !== null && $monthly > 0 ? round($each / $monthly, 1) : null];
+        })->values()->all();
     }
 
     /** Who has a paid cycle on this day, by workspace. When cycles overlap the last recorded payment counts, as in Billing. */

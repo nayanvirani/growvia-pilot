@@ -28,6 +28,7 @@ use App\Notifications\ApprovalsWaiting;
 use App\Notifications\WeeklyReport;
 use App\Reports\Metrics;
 use App\Reports\Progress;
+use App\Reports\Unusual;
 use App\Stores\Stores;
 use App\Support\UserError;
 use App\Tenancy\TenantContext;
@@ -98,7 +99,10 @@ class Tick extends Command
             }
             $selling = $in(Order::class)->where('placed_at', '>=', now()->subDays(28))->select('tenant_id');
             foreach (Tenant::whereIn('id', $selling)->with('plan')->get() as $tenant) {
-                rescue(fn () => $context->run($tenant, fn () => Stock::warn()));
+                rescue(fn () => $context->run($tenant, function () use ($tenant) {
+                    Stock::warn();
+                    Unusual::daily($tenant);
+                }));
             }
             foreach ($in(ChannelAccount::class)->where('status', 'connected')->where(fn ($q) => $q->whereNull('synced_at')->orWhere('synced_at', '<', now()->subHours(6)))->get(['id', 'tenant_id']) as $account) {
                 SyncChannel::dispatch($account->id, $account->tenant_id);

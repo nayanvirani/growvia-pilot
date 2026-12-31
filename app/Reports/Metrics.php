@@ -49,6 +49,7 @@ class Metrics
             'revenue' => self::revenue(7),
             'pending' => Approval::where('status', 'pending')->count(),
             'open_tasks' => Task::where('status', 'open')->count(),
+            'unusual' => array_column(Unusual::find(), 'text'),
             'weak_products' => Product::where('score', '<', 50)->count(),
         ];
         $summary = $this->ai->run($this->prompts->weekly($metrics))->data;

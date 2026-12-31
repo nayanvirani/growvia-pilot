@@ -15,6 +15,7 @@ return [
     'support_email' => null,
     'registration_open' => true,
     'admin_2fa' => false,
+    'feedback_ask' => true,
     // The page visitors see at the main address before they sign in.
     'site' => [
         'enabled' => true,

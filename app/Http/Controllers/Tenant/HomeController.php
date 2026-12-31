@@ -20,9 +20,11 @@ use App\Models\Store;
 use App\Models\Task;
 use App\Models\WorkflowRun;
 use App\Notifications\TaskAssigned;
+use App\Platform\Opinions;
 use App\Reports\Buyers;
 use App\Reports\Metrics;
 use App\Reports\Sales;
+use App\Reports\Unusual;
 use App\Support\Audit;
 use App\Support\Csv;
 use App\Tenancy\TenantContext;
@@ -36,11 +38,12 @@ class HomeController extends Controller
 {
     private const NEWS = ['id', 'title', 'body', 'link', 'tone', 'created_at'];
 
-    public function index(PlanLimits $limits)
+    public function index(Request $request, PlanLimits $limits, TenantContext $context)
     {
         $week = now()->subDays(7);
 
         return [
+            'unusual' => Unusual::last($context->tenant()), 'ask_feedback' => Opinions::due($context->tenant(), $request->user()),
             'products' => Metrics::counts(Product::class, ['total' => '1 = 1', 'weak' => 'score < 50']),
             'leads' => Metrics::counts(Lead::class, ['total' => "status <> 'suppressed'", 'qualified' => "status = 'qualified'"]),
             'content' => Metrics::counts(ContentItem::class, ['open' => "status IN ('draft', 'review', 'approved')", 'scheduled' => "status = 'scheduled'"]),

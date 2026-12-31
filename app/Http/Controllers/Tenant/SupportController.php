@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Campaign;
 use App\Models\Contact;
 use App\Models\ContentItem;
+use App\Models\Feedback;
 use App\Models\Lead;
 use App\Models\Payment;
 use App\Models\Plan;
@@ -13,6 +14,7 @@ use App\Models\Product;
 use App\Models\ResearchProject;
 use App\Models\SupportRequest;
 use App\Models\Workflow;
+use App\Platform\Opinions;
 use App\Platform\Support;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\Request;
@@ -62,6 +64,24 @@ class SupportController extends Controller
         });
 
         return response()->json($support->open($request->user(), ['kind' => $kind] + $data), 201);
+    }
+
+    /** Anyone in the workspace may say what they think. Client workspaces talk to their agency instead. */
+    public function feedback(Request $request)
+    {
+        abort_if($this->context->tenant()->parent_id !== null, 403, 'Your agency manages this workspace. Tell them directly.');
+        $data = $request->validate(['score' => 'required|integer|between:1,5', 'hours_saved' => 'nullable|integer|between:0,168', 'would_pay' => ['nullable', Rule::in(Opinions::PAY)], 'missing' => 'nullable|string|max:3000']);
+        Feedback::create($data + ['user_id' => $request->user()->id]);
+        $request->user()->update(['feedback_at' => now()]);
+
+        return response()->noContent(201);
+    }
+
+    public function feedbackLater(Request $request)
+    {
+        $request->user()->update(['feedback_at' => now()]);
+
+        return response()->noContent();
     }
 
     public function search(Request $request)

@@ -20,6 +20,7 @@ use App\Models\WorkspaceNote;
 use App\Platform\Backup;
 use App\Platform\Legal;
 use App\Platform\LiveCheck;
+use App\Platform\Opinions;
 use App\Platform\Providers;
 use App\Platform\Reliability;
 use App\Platform\Settings;
@@ -65,6 +66,20 @@ class PlatformController extends Controller
     public function business(Business $business)
     {
         return $business->figures();
+    }
+
+    public function saveCost(Request $request, Business $business)
+    {
+        $data = $request->validate(['month' => 'required|date_format:Y-m|before_or_equal:'.now()->format('Y-m'), 'currency' => 'required|string|size:3|alpha:ascii|uppercase', 'amount' => 'required|numeric|min:0|max:999999999']);
+        $business->spent($data['month'], $data['currency'], (float) $data['amount']);
+        AdminLog::record('winning_cost.saved', $data['month'], $data);
+
+        return $business->figures();
+    }
+
+    public function feedback(Request $request)
+    {
+        return Opinions::overview((int) ($request->validate(['days' => 'nullable|in:90,365'])['days'] ?? 90));
     }
 
     public function reliability(Request $request, Reliability $reliability)

@@ -19,7 +19,7 @@ class User extends Authenticatable implements MustVerifyEmail
 
     protected function casts(): array
     {
-        return ['email_verified_at' => 'datetime', 'password' => 'hashed'];
+        return ['email_verified_at' => 'datetime', 'feedback_at' => 'datetime', 'password' => 'hashed'];
     }
 
     public function tenants(): BelongsToMany
