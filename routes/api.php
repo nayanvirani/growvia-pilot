@@ -13,6 +13,7 @@ use App\Http\Controllers\Tenant\ContactController;
 use App\Http\Controllers\Tenant\HomeController;
 use App\Http\Controllers\Tenant\LeadController;
 use App\Http\Controllers\Tenant\ProductController;
+use App\Http\Controllers\Tenant\ProgressController;
 use App\Http\Controllers\Tenant\ResearchController;
 use App\Http\Controllers\Tenant\StudioController;
 use App\Http\Controllers\Tenant\SupportController;
@@ -81,6 +82,11 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['run', 'appr
         Route::post('/analytics/report', 'report')->middleware(['can.do:content.write', 'throttle:ai']);
         Route::get('/analytics/export', 'exportReports')->middleware('can.do:data.export');
     });
+    Route::controller(ProgressController::class)->prefix('progress')->group(function () {
+        Route::get('/', 'show');
+        Route::put('/', 'plan')->middleware('can.do:content.write');
+        Route::put('/{month}', 'month')->middleware('can.do:content.write')->where('month', '\d{4}-\d{2}');
+    });
     Route::controller(AgentController::class)->prefix('agent')->group(function () {
         Route::get('/', 'index');
         Route::get('/runs/{run}', 'show');
@@ -106,6 +112,7 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['run', 'appr
         Route::get('/', 'index');
         Route::get('/export', 'export')->middleware('can.do:data.export');
         Route::get('/restock', 'restock');
+        Route::get('/still', 'still');
         Route::get('/{product}', 'show');
         Route::put('/{product}/facts', 'facts')->middleware('can.do:content.write');
         Route::post('/improve', 'improveMany')->middleware(['can.do:content.write', 'throttle:ai']);

@@ -31,9 +31,9 @@ const FULL = [
     ['/start', page(start, 'Shop')], ['/start/building/:id', page(start, 'Building')], ['/start/result/:id', page(start, 'Result')], ['/start/accounts', page(start, 'Accounts')], ['/start/team', page(start, 'Team')],
 ] as const;
 const FRAMED = [
-    ['/', page(home, 'Home')], ['/tasks', page(home, 'Tasks')], ['/analytics', page(home, 'Analytics')], ['/approvals', page(home, 'Approvals')],
+    ['/', page(home, 'Home')], ['/tasks', page(home, 'Tasks')], ['/analytics', page(home, 'Analytics')], ['/analytics/progress', page(() => import('./Progress'), 'Progress')], ['/approvals', page(home, 'Approvals')],
     ['/agent', page(agent, 'Agent')], ['/agent/rules', page(agent, 'Rules')], ['/agent/plan/:id', page(agent, 'Plan')],
-    ['/products', page(products, 'Products')], ['/products/restock', page(products, 'Restock')], ['/products/:id', page(products, 'Product')],
+    ['/products', page(products, 'Products')], ['/products/restock', page(products, 'Restock')], ['/products/still', page(products, 'Still')], ['/products/:id', page(products, 'Product')],
     ['/research', page(research, 'Research')], ['/research/new', page(research, 'Ask')], ['/research/:id', page(research, 'Findings')],
     ['/leads', page(leads, 'Leads')], ['/leads/ideal', page(leads, 'Ideal')], ['/leads/find', page(leads, 'Find')], ['/leads/results', page(leads, 'Results')], ['/leads/:id', page(leads, 'Lead')],
     ['/studio', page(studio, 'Studio')], ['/studio/calendar', page(studio, 'Calendar')], ['/studio/brand', page(studio, 'Brand')], ['/studio/new', page(studio, 'Create')], ['/studio/:id', page(studio, 'Editor')],

@@ -36,6 +36,11 @@ class ProductController extends Controller
     }
 
     /** What to order again soon, at the speed it sells now. */
+    public function still()
+    {
+        return ['days' => Stock::STILL, 'page' => Stock::standingStill()->simplePaginate(50)];
+    }
+
     public function restock()
     {
         return ['soon' => Stock::SOON, 'enough' => Stock::ENOUGH, 'products' => array_map(fn ($p) => array_diff_key($p, ['warned_at' => 1]), array_slice(Stock::runningOut(), 0, 100))];

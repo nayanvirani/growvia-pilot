@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { download, search, useGet, useSend } from '../lib/api';
 import { useForm } from '../lib/form';
 import { day, many, money, number, when } from '../lib/format';
-import { Area, Bullets, Button, Card, Check, Field, Grid, How, Line, Load, Mut, Note, Page, Pager, Pill, Row, Rows, Select, Split, Table, type Paged } from '../lib/ui';
+import { Area, Bullets, Button, Card, Check, Field, Grid, How, Line, Load, Mut, Note, Page, Pager, Pill, Row, Rows, Select, Split, Table, Tabs, type Paged } from '../lib/ui';
 import { Undo } from './Home';
 import { useMe } from './me';
 import { Score, Status, useGoal } from './shared';
@@ -36,6 +36,7 @@ export function Products() {
             agent={goal.can && q.data?.page.total ? { text: 'The agent can rewrite the weakest listings for you. You check each one before it goes live.', action: 'Improve my weakest listings', busy: goal.busy, onClick: () => goal.ask('Improve my 5 weakest product listings') } : null}>
             <How steps={['Open a product with a low score. The page shows what is missing.', 'Press **Write a better listing** and check the text.', 'Approve it. Then your store is updated.', 'To improve several at once, tick them and let the agent write them.']} />
             {!!soon?.products.length && <Note tone="wait">{many(soon.products.length, 'product')} may run out within {soon.soon} days. <Link className="font-bold underline" to="/products/restock">See what to order again</Link></Note>}
+            <Link className="link w-fit" to="/products/still">See products that are not selling</Link>
             <Card>
                 <form onSubmit={(e) => { e.preventDefault(); set('search', words); }}>
                     <Grid min={170}>
@@ -71,6 +72,8 @@ export function Products() {
 
 type Soon = { soon: number; enough: number; products: { id: number; title: string; stock: number; units: number; days: number; left: number; order: number }[] };
 
+const LISTS = (soon: boolean): [string, string, boolean][] => [['Order again soon', '/products/restock', soon], ['Not selling', '/products/still', !soon]];
+
 /** What to order again soon, counted from the shop's own orders. */
 export function Restock() {
     const { can } = useMe();
@@ -79,6 +82,7 @@ export function Restock() {
     const [made, setMade] = useState<number[]>([]);
     return (
         <Page title="Order again soon" lead="Products that sell fast and have little stock left." back={['Products', '/products']}>
+            <Tabs items={LISTS(true)} />
             <Load q={q}>
                 {(d) => (
                     <Card>
@@ -88,6 +92,36 @@ export function Restock() {
                                 can('content.write') && (made.includes(p.id) ? <Pill tone="ok">Task made</Pill> : <Button disabled={busy} label={`Make a task to order ${p.title}`} onClick={() => send({ path: '/tasks', body: { title: `Order again: ${p.title}`.slice(0, 250), details: `About ${p.order} pieces are enough for ${d.enough} days. In stock now: ${p.stock}.` }, say: 'Task created', then: () => setMade([...made, p.id]) })}>Make a task</Button>),
                             ])} />
                         <Mut small>{`Counted from your orders of the last 4 weeks. “Order” is what you need for ${d.enough} days at the same speed. Seasons and offers can change it.`}</Mut>
+                    </Card>
+                )}
+            </Load>
+        </Page>
+    );
+}
+
+type StillData = { days: number; page: Paged<{ id: number; title: string; stock: number; price: string | null; currency: string | null; score: number; last_sold: string | null }> };
+
+/** In stock, but nobody bought it for a while. */
+export function Still() {
+    const { can } = useMe();
+    const [params, setParams] = useSearchParams();
+    const q = useGet<StillData>(`/products/still${search({ page: params.get('page') })}`);
+    const { send, busy } = useSend();
+    const [made, setMade] = useState<number[]>([]);
+    return (
+        <Page title="Not selling" lead="Products in stock that nobody bought for about two months." back={['Products', '/products']}>
+            <Tabs items={LISTS(false)} />
+            <Load q={q}>
+                {(d) => (
+                    <Card>
+                        <Table head={['Product', 'In stock', 'Worth', 'Last sold', 'Listing score', '']} empty={`Nothing to show. Products appear here when a connected shop reports stock and more than ${d.days} days of orders.`}
+                            rows={d.page.data.map((p) => [
+                                <Link className="link" to={`/products/${p.id}`}>{p.title}</Link>, number(p.stock), p.price === null ? '' : money(Number(p.price) * p.stock, p.currency), p.last_sold ? day(p.last_sold.slice(0, 10)) : 'No sale known', <Score n={p.score} />,
+                                can('content.write') && <Row><Button to={`/studio/new?product=${p.id}`} label={`Write a post about ${p.title}`}>Write a post</Button>{made.includes(p.id) ? <Pill tone="ok">Task made</Pill> : <Button disabled={busy} label={`Make a task for ${p.title}`} onClick={() => send({ path: '/tasks', body: { title: `Not selling: ${p.title}`.slice(0, 250), details: `No sale in ${d.days} days. In stock: ${p.stock}. Check the text, the photos and the price.` }, say: 'Task created', then: () => setMade([...made, p.id]) })}>Make a task</Button>}</Row>,
+                            ])} />
+                        <Pager page={d.page} go={(n) => setParams({ page: String(n) })} />
+                        {d.page.data.length > 0 && <><b>What you can try</b><Bullets items={['Low listing score: open the product and let the AI write a better text.', 'Good score: show it in a post or an e-mail, or take new photos.', 'Still no sale: compare your price with other shops, or offer it in a set.']} /></>}
+                        <Mut small>Worth is your price times the pieces in stock. Seasonal products can be on this list for good reason.</Mut>
                     </Card>
                 )}
             </Load>

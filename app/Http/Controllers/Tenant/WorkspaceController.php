@@ -25,7 +25,7 @@ use Illuminate\Validation\Rule;
 
 class WorkspaceController extends Controller
 {
-    private const EXPORTED = ['Store', 'Product', 'Order', 'OrderItem', 'BrandProfile', 'ResearchProject', 'Icp', 'Lead', 'LeadSource', 'LeadEvent', 'Suppression', 'Campaign', 'CampaignMetric', 'Payment', 'ContentItem', 'Task', 'Workflow', 'Approval', 'Report', 'AgentRun', 'AiUsage', 'Contact', 'CreditTopup', 'Picture', 'SupportRequest', 'ContentComment', 'ContentVersion'];
+    private const EXPORTED = ['Store', 'Product', 'Order', 'OrderItem', 'BrandProfile', 'ResearchProject', 'Icp', 'Lead', 'LeadSource', 'LeadEvent', 'Suppression', 'Campaign', 'CampaignMetric', 'Payment', 'ContentItem', 'Task', 'Workflow', 'Approval', 'Report', 'AgentRun', 'AiUsage', 'Contact', 'CreditTopup', 'Picture', 'SupportRequest', 'ContentComment', 'ContentVersion', 'MonthFigure'];
 
     public function __construct(private TenantContext $context) {}
 

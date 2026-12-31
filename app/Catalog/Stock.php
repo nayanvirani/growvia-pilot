@@ -5,10 +5,12 @@ namespace App\Catalog;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
+use App\Models\Store;
 use App\Support\Audit;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 
-/** Which products run out soon at the speed they sell now. Only for shops that report stock and orders. */
+/** Which products run out soon at the speed they sell now, and which do not sell at all. Only for shops that report stock and orders. */
 class Stock
 {
     /** Days of sales that are looked at, and the fewest needed to say anything. */
@@ -23,6 +25,9 @@ class Stock
     public const SOON = 14;
 
     public const ENOUGH = 30;
+
+    /** Days without a sale after which a product counts as not selling. */
+    public const STILL = 60;
 
     /** @return list<array> The most urgent first. */
     public static function runningOut(): array
@@ -50,6 +55,25 @@ class Stock
         usort($list, fn ($a, $b) => [$a['left'], -$a['units']] <=> [$b['left'], -$b['units']]);
 
         return $list;
+    }
+
+    /** Products in stock that nobody bought for a while, the most money first. */
+    public static function standingStill(): Builder
+    {
+        $since = CarbonImmutable::now()->subDays(self::STILL);
+        // Without orders from the whole time, or with an old copy of the shop, "not sold" would be a guess.
+        $shops = OrderItem::sold()->whereNotNull('product_ref')->groupBy('orders.store_id')->havingRaw('MIN(placed_at) <= ?', [$since])->select('orders.store_id')->toBase();
+        $last = OrderItem::sold()->whereColumn('orders.store_id', 'products.store_id')->whereColumn('product_ref', 'products.external_id');
+
+        return Product::whereIn('products.store_id', $shops)
+            ->whereIn('products.store_id', Store::where('status', 'connected')->where('last_synced_at', '>=', now()->subDays(3))->select('id'))
+            ->where('products.status', 'active')->where('stock', '>', 0)
+            // New products need time. Those that came with the first import can be older than they look here.
+            ->where(fn ($q) => $q->where('products.created_at', '<=', $since)->orWhereExists(fn ($s) => $s->from('sync_runs')->whereColumn('sync_runs.store_id', 'products.store_id')->where('resource', 'products')->where('initial', true)->whereColumn('sync_runs.finished_at', '>=', 'products.created_at')))
+            ->whereNotExists((clone $last)->where('placed_at', '>=', $since)->toBase())
+            ->select(['products.id', 'products.title', 'products.stock', 'products.price', 'products.currency', 'products.score'])
+            ->selectSub((clone $last)->selectRaw('MAX(placed_at)')->toBase(), 'last_sold')
+            ->orderByRaw('COALESCE(products.price, 0) * products.stock DESC')->orderBy('products.id');
     }
 
     /** One notice for everything new. The same product is not mentioned again for two weeks. */

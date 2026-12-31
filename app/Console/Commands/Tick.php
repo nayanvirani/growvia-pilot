@@ -27,6 +27,7 @@ use App\Models\WorkflowRun;
 use App\Notifications\ApprovalsWaiting;
 use App\Notifications\WeeklyReport;
 use App\Reports\Metrics;
+use App\Reports\Progress;
 use App\Stores\Stores;
 use App\Support\UserError;
 use App\Tenancy\TenantContext;
@@ -91,6 +92,9 @@ class Tick extends Command
             $dated = $in(Campaign::class)->whereIn('status', ['planning', 'active'])->where(fn ($q) => $q->whereNotNull('starts_on')->orWhereNotNull('ends_on'))->select('tenant_id');
             foreach (Tenant::whereIn('id', $dated)->with('plan')->get() as $tenant) {
                 rescue(fn () => $context->run($tenant, fn () => app(Campaigns::class)->due()));
+            }
+            foreach ((clone $usable)->whereNotNull('progress')->select('*')->get() as $tenant) {
+                rescue(fn () => $context->run($tenant, fn () => (new Progress($tenant))->monthly()));
             }
             $selling = $in(Order::class)->where('placed_at', '>=', now()->subDays(28))->select('tenant_id');
             foreach (Tenant::whereIn('id', $selling)->with('plan')->get() as $tenant) {
