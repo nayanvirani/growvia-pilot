@@ -7,6 +7,7 @@ import { day, forInput, fromInput, money, number, when } from '../lib/format';
 import { Area, Bar, Bullets, Button, Card, Check, CopyButton, CopyLine, Field, Grid, How, Line, Load, More, Mut, Note, Out, Page, Pill, Row, Rows, Select, Split, Table, Tabs, type Tone } from '../lib/ui';
 import { figures } from './Home';
 import { useMe } from './me';
+import { CAMPAIGN_TABS, CampaignTests } from './Tests';
 import { Status, useGoal } from './shared';
 import { FIGURES, LANGUAGES, PROVIDERS, REASONS, STATUS, TYPES, type Item, type Version } from './types';
 
@@ -450,6 +451,7 @@ export function Campaigns() {
     return (
         <Page title="Campaigns" lead="Group texts around one goal and see what it brought." actions={can('content.write') && <Button kind="main" onClick={() => setAdding(!adding)}>New campaign</Button>}
             agent={goal.can ? { text: 'Say what you want to reach. The agent plans the campaign and writes the texts.', action: 'Plan a campaign for me', busy: goal.busy, onClick: () => goal.ask('Plan one campaign for my best product and write the posts for it') } : null}>
+            <Tabs items={CAMPAIGN_TABS(0)} />
             <How steps={['Name one goal, one channel and the page people should land on.', 'Add texts for it.', 'Use the tracking link in your posts. The results then appear here.']} />
             {adding && (
                 <Card title="New campaign">
@@ -502,6 +504,7 @@ function CampaignPage({ c }: { c: FullCampaign }) {
                 <>
                     {!!c.plan?.length && <Card title="Plan"><Bullets items={c.plan} /></Card>}
                     <Card title="Texts">{c.content.length ? <Rows>{c.content.map((i) => <Line key={i.id} title={<Link className="link" to={`/studio/${i.id}`}>{i.title}</Link>} text={`${TYPES[i.type]}${i.scheduled_at ? `, ${when(i.scheduled_at)}` : ''}`}><Status of={i.status} /></Line>)}</Rows> : <Mut>None yet.</Mut>}</Card>
+                    <CampaignTests id={c.id} />
                 </>
             }>
                 <Card title="Results, last 30 days">

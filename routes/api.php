@@ -10,6 +10,7 @@ use App\Http\Controllers\Tenant\AutomationController;
 use App\Http\Controllers\Tenant\ClientController;
 use App\Http\Controllers\Tenant\ConnectController;
 use App\Http\Controllers\Tenant\ContactController;
+use App\Http\Controllers\Tenant\ExperimentController;
 use App\Http\Controllers\Tenant\HomeController;
 use App\Http\Controllers\Tenant\KeywordController;
 use App\Http\Controllers\Tenant\LeadController;
@@ -68,7 +69,7 @@ Route::post('/browser-errors', [Admin\ErrorController::class, 'browser'])->middl
 Route::post('/workspaces', [WorkspaceController::class, 'store'])->middleware(['auth:web', 'verified']);
 
 /* ---------- workspace ---------- */
-Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['run', 'approval', 'product', 'store', 'account', 'project', 'lead', 'icp', 'item', 'campaign', 'workflow', 'task', 'user', 'invitation', 'step', 'contact', 'client'])->group(function () {
+Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['run', 'approval', 'product', 'store', 'account', 'project', 'lead', 'icp', 'item', 'campaign', 'workflow', 'task', 'user', 'invitation', 'step', 'contact', 'client', 'experiment'])->group(function () {
     Route::controller(HomeController::class)->group(function () {
         Route::get('/home', 'index');
         Route::get('/notices', 'notices');
@@ -239,6 +240,16 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['run', 'appr
             Route::post('/{workflow}/run', 'run');
             Route::post('/runs/{run}/retry', 'retry');
             Route::delete('/{workflow}', 'destroy');
+        });
+    });
+    Route::controller(ExperimentController::class)->prefix('experiments')->group(function () {
+        Route::get('/', 'index');
+        Route::middleware('can.do:content.write')->group(function () {
+            Route::post('/', 'store');
+            Route::post('/suggest', 'suggest')->middleware('throttle:ai');
+            Route::post('/{experiment}/start', 'start');
+            Route::post('/{experiment}/finish', 'finish');
+            Route::delete('/{experiment}', 'destroy');
         });
     });
     Route::controller(SupportController::class)->group(function () {

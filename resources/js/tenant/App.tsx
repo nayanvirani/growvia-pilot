@@ -38,7 +38,7 @@ const FRAMED = [
     ['/leads', page(leads, 'Leads')], ['/leads/ideal', page(leads, 'Ideal')], ['/leads/find', page(leads, 'Find')], ['/leads/results', page(leads, 'Results')], ['/leads/:id', page(leads, 'Lead')],
     ['/studio', page(studio, 'Studio')], ['/studio/calendar', page(studio, 'Calendar')], ['/studio/brand', page(studio, 'Brand')], ['/studio/new', page(studio, 'Create')], ['/studio/:id', page(studio, 'Editor')],
     ['/customers', page(customers, 'Customers')], ['/settings/clients', page(clients, 'Clients')],
-    ['/campaigns', page(studio, 'Campaigns')], ['/campaigns/:id', page(studio, 'Campaign')],
+    ['/campaigns', page(studio, 'Campaigns')], ['/campaigns/tests', page(() => import('./Tests'), 'Tests')], ['/campaigns/:id', page(studio, 'Campaign')],
     ['/automations', page(automations, 'Automations')], ['/automations/runs', page(automations, 'Runs')], ['/automations/:id', page(automations, 'Builder')],
     ['/help', page(help, 'Help')], ['/help/ask', page(help, 'Ask')], ['/help/feedback', page(() => import('./Feedback'), 'Feedback')],
     ['/connect', page(connect, 'Integrations')], ['/connect/:provider', page(connect, 'Connect')],

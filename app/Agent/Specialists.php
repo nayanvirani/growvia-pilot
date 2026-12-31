@@ -9,6 +9,7 @@ use App\Ai\Writer;
 use App\Approvals\Approvals;
 use App\Billing\LimitReached;
 use App\Billing\PlanLimits;
+use App\Campaigns\Experiments;
 use App\Catalog\Catalog;
 use App\Catalog\Keywords;
 use App\Leads\DirectorySearch;
@@ -297,10 +298,11 @@ class Specialists
         foreach ($plans as $c) {
             $channel = in_array($c['channel'], ['Facebook', 'Pinterest', 'E-mail'], true) ? $c['channel'] : 'Facebook';
             $campaign = Campaign::firstOrCreate(['name' => mb_substr($c['name'], 0, 120)], ['channel' => $channel, 'objective' => $c['objective'], 'plan' => $c['steps'], 'status' => 'planning', 'landing_url' => $links, 'utm' => ['source' => Str::slug($channel), 'medium' => $channel === 'E-mail' ? 'email' : 'social', 'campaign' => Str::slug($c['name'])]]);
+            Experiments::add($c['tests'] ?? [], $campaign);
             ContentItem::whereIn('id', $this->run->state['content_ids'] ?? [])->whereNull('campaign_id')->where('channel', $channel)->update(['campaign_id' => $campaign->id]);
         }
 
-        return $plans ? [$this->many(count($plans), 'campaign').' with goals and tracking links', '/campaigns'] : throw new Skip('There was nothing to plan yet.');
+        return $plans ? [$this->many(count($plans), 'campaign').' with goals, tracking links and ideas to test', '/campaigns'] : throw new Skip('There was nothing to plan yet.');
     }
 
     private function automations(): array

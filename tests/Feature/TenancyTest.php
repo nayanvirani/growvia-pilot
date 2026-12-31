@@ -8,6 +8,7 @@ use App\Models\Campaign;
 use App\Models\ChannelAccount;
 use App\Models\Contact;
 use App\Models\ContentItem;
+use App\Models\Experiment;
 use App\Models\Icp;
 use App\Models\Invitation;
 use App\Models\Keyword;
@@ -57,7 +58,7 @@ class TenancyTest extends TestCase
                 'item' => ContentItem::create(['type' => 'email', 'title' => 'T'])->id, 'task' => Task::create(['title' => 'T'])->id, 'workflow' => $workflow->id,
                 'run' => WorkflowRun::create(['workflow_id' => $workflow->id, 'event_key' => 'k', 'steps' => []])->id, 'approval' => Approval::create(['action_type' => 'approve_content', 'title' => 'A', 'payload' => []])->id,
                 'invitation' => Invitation::create(['email' => 'x@example.com', 'role' => 'admin', 'token_hash' => 'h', 'expires_at' => now()->addDay()])->id,
-                'contact' => Contact::create(['email' => 'c@example.com'])->id, 'keyword' => Keyword::create(['word' => 'k'])->id,
+                'contact' => Contact::create(['email' => 'c@example.com'])->id, 'keyword' => Keyword::create(['word' => 'k'])->id, 'experiment' => Experiment::create(['idea' => 'E'])->id,
             ];
         });
         $item = $this->inTenant($theirs, fn () => ContentItem::find($ids['item']));
