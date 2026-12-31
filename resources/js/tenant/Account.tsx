@@ -1,9 +1,10 @@
-import { useEffect } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link, Navigate, Route, Routes, useParams, useSearchParams } from 'react-router-dom';
 import { appName, queries, useGet, useSend } from '../lib/api';
 import { useForm } from '../lib/form';
 import { Front, SignIn } from '../lib/front';
 import { Button, Field, Load, More, Mut, Note, Row } from '../lib/ui';
+import { Agree, LegalLinks } from './Public';
 import { ROLES } from './types';
 
 const refresh = () => void queries.resetQueries();
@@ -19,28 +20,36 @@ export const Account = ({ signedIn, email }: { signedIn: boolean; email?: string
     </Routes>
 );
 
-const useOptions = () => useGet<{ registration_open: boolean; trial_days: number }>('/options');
+const useOptions = () => useGet<{ registration_open: boolean; trial_days: number; legal: Record<string, number> }>('/options');
 
 function Login() {
     const options = useOptions();
     return (
         <SignIn title="Sign in to your workspace" lead="For shop owners and their teams." done={refresh} remember
-            links={<Row between><Link className="link" to="/forgot-password">Forgot your password?</Link>{options.data?.registration_open && <Link className="link" to="/register">Create an account</Link>}</Row>} />
+            links={<><Row between><Link className="link" to="/forgot-password">Forgot your password?</Link>{options.data?.registration_open && <Link className="link" to="/register">Create an account</Link>}</Row><LegalLinks versions={options.data?.legal} /></>} />
     );
+}
+
+/** The box to agree, when there is something to agree to, and the versions to send along. */
+function useAgree(versions: Record<string, number> = {}, error?: string): [number[], ReactNode] {
+    const [on, setOn] = useState(false);
+    return [on ? Object.values(versions) : [], Object.keys(versions).length > 0 && <Agree versions={versions} value={on} onValue={setOn} error={error} />];
 }
 
 function Register() {
     const options = useOptions();
     const { send, busy, errors } = useSend();
     const f = useForm({ name: '', workspace: '', email: '', password: '' }, errors);
+    const [agree, box] = useAgree(options.data?.legal, errors.agree);
     if (options.data && !options.data.registration_open) return <Front title="By invitation only" lead="New accounts are closed right now. Ask the owner of a workspace to invite you."><Link className="link" to="/login">Back to sign in</Link></Front>;
     return (
         <Front title="Create your account" lead={options.data ? `Starts a free ${options.data.trial_days}-day trial. No card needed.` : 'Starts a free trial. No card needed.'}>
-            <form className="flex flex-col gap-4.5" onSubmit={f.submit((body) => send({ path: '/register', body, then: refresh }))}>
+            <form className="flex flex-col gap-4.5" onSubmit={f.submit((body) => send({ path: '/register', body: { ...body, agree }, then: refresh }))}>
                 <Field label="Your name" {...f.at('name')} autoComplete="name" required autoFocus />
                 <Field label="Business name" {...f.at('workspace')} hint="This becomes your workspace. You can rename it later." required />
                 <Field label="E-mail" type="email" {...f.at('email')} autoComplete="username" required />
                 <Field label="Password" type="password" {...f.at('password')} hint="At least 8 characters with letters and numbers" autoComplete="new-password" required />
+                {box}
                 <Button submit kind="main" full busy={busy}>Create account</Button>
             </form>
             <p>Already have one? <Link className="link" to="/login">Sign in</Link></p>
@@ -82,6 +91,7 @@ function Invite({ signedIn, email }: { signedIn: boolean; email?: string }) {
     const q = useGet<{ email: string; role: string; workspace: string; brand: { name: string } | null; has_account: boolean }>(`/invitations/${token}`);
     const { send, busy, errors } = useSend();
     const f = useForm({ name: '', password: '' }, errors);
+    const [agree, box] = useAgree(useOptions().data?.legal, errors.agree);
     const go = () => { refresh(); location.assign('/'); };
     if (q.error) return <Front title="This invitation is no longer valid" lead="Ask the person who invited you for a new one."><Link className="link" to="/">Go to sign in</Link></Front>;
     return (
@@ -95,9 +105,10 @@ function Invite({ signedIn, email }: { signedIn: boolean; email?: string }) {
                     ) : i.has_account ? (
                         <><p>You already have an account at {appName}.</p><Button kind="main" full to={`/login?next=/invite/${token}`}>Sign in to join</Button></>
                     ) : (
-                        <form className="flex flex-col gap-4.5" onSubmit={f.submit((v) => send({ path: '/register', body: { ...v, email: i.email, invitation: token }, then: go }))}>
+                        <form className="flex flex-col gap-4.5" onSubmit={f.submit((v) => send({ path: '/register', body: { ...v, email: i.email, invitation: token, agree }, then: go }))}>
                             <Field label="Your name" {...f.at('name')} autoComplete="name" required autoFocus />
                             <Field label="Choose a password" type="password" {...f.at('password')} hint="At least 8 characters with letters and numbers" autoComplete="new-password" required />
+                            {box}
                             <Button submit kind="main" full busy={busy}>Join the workspace</Button>
                         </form>
                     )}

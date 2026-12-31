@@ -7,6 +7,7 @@ use App\Models\Invitation;
 use App\Models\User;
 use App\Notifications\ConfirmNewEmail;
 use App\Notifications\EmailChanged;
+use App\Platform\Legal;
 use App\Platform\ProviderPool;
 use App\Platform\SignIn;
 use App\Tenancy\Workspaces;
@@ -27,7 +28,7 @@ class AccountController extends Controller
     /** What the sign-in pages need to know before anyone is signed in. */
     public function options()
     {
-        return ['name' => config('app.name'), 'registration_open' => (bool) config('growvia.registration_open'), 'trial_days' => (int) config('growvia.billing.trial_days')];
+        return ['name' => config('app.name'), 'registration_open' => (bool) config('growvia.registration_open'), 'trial_days' => (int) config('growvia.billing.trial_days'), 'legal' => Legal::current()];
     }
 
     public function register(Request $request, Workspaces $workspaces)
@@ -35,13 +36,15 @@ class AccountController extends Controller
         $request->merge(['email' => mb_strtolower((string) $request->input('email'))]);
         $data = $request->validate([
             'name' => 'required|string|max:120', 'email' => 'required|email|max:190|unique:users', 'password' => ['required', PasswordRule::defaults()],
-            'workspace' => 'required_without:invitation|nullable|string|max:120', 'invitation' => 'nullable|string|max:100',
+            'workspace' => 'required_without:invitation|nullable|string|max:120', 'invitation' => 'nullable|string|max:100', 'agree' => 'array', 'agree.*' => 'integer',
         ]);
+        Legal::check($legal = Legal::current(), $data['agree'] ?? []);
         $invited = ! empty($data['invitation']);
         abort_if(! $invited && ! config('growvia.registration_open'), 403, 'New accounts are by invitation only.');
-        $user = DB::transaction(function () use ($data, $invited, $workspaces) {
+        $user = DB::transaction(function () use ($data, $invited, $workspaces, $legal) {
             $user = User::create(['name' => $data['name'], 'email' => $data['email'], 'password' => $data['password']]);
             $invited ? $workspaces->accept($user, $data['invitation']) : $workspaces->create($user, $data['workspace']);
+            Legal::agree($user, $legal);
 
             return $user;
         });
@@ -200,10 +203,22 @@ class AccountController extends Controller
         return $this->profile($request->user());
     }
 
+    /** The terms or the privacy policy changed, or were published after this account was made. */
+    public function agree(Request $request)
+    {
+        $seen = $request->validate(['agree' => 'array', 'agree.*' => 'integer'])['agree'] ?? [];
+        $missing = Legal::missing($request->user());
+        Legal::check($missing, $seen);
+        Legal::agree($request->user(), $missing);
+
+        return $this->profile($request->user());
+    }
+
     private function profile(User $user): array
     {
         return [
             'user' => $user->only(['id', 'name', 'email', 'pending_email']) + ['verified' => $user->hasVerifiedEmail(), 'two_factor' => $user->hasTwoFactor()],
+            'agree' => (object) Legal::missing($user),
             'tenants' => $user->tenants()->with('plan', 'parent.plan')->orderBy('name')->get()->map(fn ($t) => ['id' => $t->id, 'name' => $t->name, 'brand' => $t->brand(), 'client' => $t->parent_id !== null, 'timezone' => $t->timezone, 'plan' => $t->plan->name, 'suspended' => $t->status !== 'active', 'role' => $t->pivot->role, 'onboarded' => $t->onboarded_at !== null, 'abilities' => config('growvia.roles')[$t->pivot->role] ?? []])->all(),
         ];
     }

@@ -197,6 +197,14 @@ php artisan growvia:backup --check  # test the newest one
 
 `/admin/business/health` shows how often store updates, publishing, automations and the agent worked, how fast store messages were handled, and which features workspaces use.
 
+## Start page, terms and privacy policy
+
+Visitors see a start page with the plans at `/`. Its texts are under **Settings > Start page**. The terms and the privacy policy are published under **Settings > Terms and privacy** (`legal_texts`); a published text is never changed. `legal_acceptances` keeps who agreed to which version and when. After an important change everybody is asked once more when they open the app.
+
+## Failed jobs
+
+`/admin/business/jobs` lists background jobs that gave up. `App\Platform\FailedJobs` decides which may run again: only those that cannot do something twice. New jobs have to be added there.
+
 ## Errors
 
 `/admin/business/errors` lists errors of the app: pages, background jobs, commands and pages that crashed in a browser. `App\Platform\ErrorLog` keeps one row for each problem (`app_errors`), counts it, and opens it again if it happens after it was marked as solved. E-mail addresses, keys and database values are removed before saving. The log file in `storage/logs` still has every error in full. `UserError` is a message for the user and is not listed.

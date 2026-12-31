@@ -6,6 +6,7 @@ import { Button } from '../lib/ui';
 import { Account, Verify } from './Account';
 import { Frame } from './Frame';
 import { MeContext } from './me';
+import { AgreeAgain, Legal, Welcome } from './Public';
 import type { Me } from './types';
 
 /* Each area is its own file, loaded when it is first opened. */
@@ -48,15 +49,18 @@ export default function App() {
     const { pathname, search } = useLocation();
     const open = /^\/(login|register|forgot-password|reset-password|invite)(\/|$)/.test(pathname);
     const q = useGet<Me>('/me');
+    if (/^\/(terms|privacy)\/?$/.test(pathname)) return <Legal kind={pathname.split('/')[1]} />;
     if (q.isPending) return null;
     const signedIn = !!q.data && !q.error;
     if (!signedIn && !open) {
         if (q.error instanceof ApiError && q.error.status !== 401) return <Front title="This did not load" lead={q.error.message}><Button onClick={() => void q.refetch()}>Try again</Button></Front>;
+        if (pathname === '/') return <Welcome />;
         return <Navigate to={`/login${pathname === '/' ? '' : `?next=${encodeURIComponent(pathname + search)}`}`} replace />;
     }
     if (!signedIn || pathname.startsWith('/invite')) return <Account signedIn={signedIn} email={q.data?.user.email} />;
     if (open) return <Navigate to={safe(new URLSearchParams(search).get('next'))} replace />;
     if (!q.data!.user.verified) return <Verify email={q.data!.user.email} name={q.data!.user.name} />;
+    if (Object.keys(q.data!.agree).length) return <AgreeAgain versions={q.data!.agree} />;
     return (
         <MeContext value={q.data!}>
             <Suspense fallback={null}>

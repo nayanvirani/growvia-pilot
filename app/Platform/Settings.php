@@ -38,6 +38,11 @@ class Settings
                 'growvia.admin_2fa' => ['type' => 'bool', 'label' => 'Two-step sign-in for super admins'],
                 'growvia.low_stock_threshold' => ['type' => 'int', 'label' => 'Low stock level', 'max' => 100000],
             ],
+            'site' => [
+                'growvia.site.enabled' => ['type' => 'bool', 'label' => 'Public start page'],
+                'growvia.site.headline' => ['type' => 'text', 'label' => 'Headline', 'required' => true],
+                'growvia.site.intro' => ['type' => 'long', 'label' => 'Introduction'],
+            ],
             'billing' => [
                 'growvia.billing.trial_days' => ['type' => 'int', 'label' => 'Trial days', 'max' => 365],
                 'growvia.billing.trial_plan' => ['type' => 'plan', 'label' => 'Trial plan', 'required' => true],

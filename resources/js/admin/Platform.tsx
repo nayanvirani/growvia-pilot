@@ -11,7 +11,7 @@ import { STATUS, useGroup, useMe, useSettings, type SettingsData, type Values } 
 /* ---------- overview ---------- */
 type Data = {
     workspaces: Record<string, number>; collected: { currency: string; total: string; payments: number }[]; ai: { requests: number; cost: number }; requests: number; ending: { id: number; name: string; plan: string; status: string; period_end: string }[]; reminders: { id: number; workspace_id: number; name: string; text: string; remind_on: string }[]; resting: { kind: string; name: string; rest_reason: string | null; resting_until: string | null }[];
-    system: { main: boolean; agent: boolean; failed_jobs: number; errors: number; last_sync: string | null; backup: { on: boolean; at?: string; failed_at?: string | null; error?: string | null; checked_at?: string; check_error?: string | null } }; checklist: { server: boolean; two_factor: boolean; billing: boolean; mail: number; ai: number; agent: boolean; store: boolean; channel: boolean; workspace: boolean };
+    system: { main: boolean; agent: boolean; failed_jobs: number; errors: number; last_sync: string | null; backup: { on: boolean; at?: string; failed_at?: string | null; error?: string | null; checked_at?: string; check_error?: string | null } }; checklist: { server: boolean; two_factor: boolean; billing: boolean; mail: number; ai: number; agent: boolean; store: boolean; channel: boolean; workspace: boolean; legal: boolean };
 };
 
 const Figure = ({ label, n, text, to }: { label: string; n: string; text: string; to: string }) => <Link to={to} className="border-line hover:border-blue flex flex-col gap-0.5 rounded-xl border bg-white px-4.5 py-4"><span>{label}</span><span className="text-[30px] leading-tight font-bold">{n}</span><span className="text-mut text-sm">{text}</span></Link>;
@@ -28,6 +28,7 @@ export function Overview() {
                         ['Trial and how to pay', 'Your UPI or bank details for customers', c.billing, '/settings/billing', 'Set up'], ['E-mail providers', c.mail ? `${many(c.mail, 'provider')}${c.mail > 1 ? ', switching is on' : '. Add a second one as a backup'}` : 'For sign-up, passwords and reports', c.mail > 0, '/providers/mail', 'Set up'],
                         ['AI providers', c.ai ? `${many(c.ai, 'provider')}${c.ai > 1 ? ', switching is on' : '. Add a second one as a backup'}` : 'Until then simple templates are used', c.ai > 0, '/providers/ai', 'Set up'], ['AI agent', 'Needs an AI provider and web search', c.agent, '/providers/agent', 'Set up'],
                         ['First store provider', 'Shopify, Etsy or Alibaba.com. WooCommerce and CSV files work already', c.store, '/providers', 'Set up'], ['First marketing channel', 'Meta, Google, Pinterest or Mailchimp', c.channel, '/providers', 'Set up'], ['Test everything with a sample workspace', 'Sign up as a customer would', c.workspace, '/server', 'How to test'],
+                        ['Terms and privacy policy', 'People agree to them when they sign up', c.legal, '/settings/legal', 'Write'],
                     ];
                     const done = list.filter((x) => x[2]).length;
                     const next = list.findIndex((x) => !x[2]);
@@ -52,7 +53,7 @@ export function Overview() {
                                         <Rows>
                                             <Line title="Background jobs"><Pill tone={d.system.main ? 'ok' : 'bad'}>{d.system.main ? 'Running' : 'Stopped'}</Pill></Line>
                                             <Line title="AI agent worker"><Pill tone={d.system.agent ? 'ok' : 'bad'}>{d.system.agent ? 'Running' : 'Stopped'}</Pill></Line>
-                                            <Line title="Jobs that failed"><b>{number(d.system.failed_jobs)}</b></Line>
+                                            <Line title="Jobs that failed">{d.system.failed_jobs ? <Button to="/business/jobs" label="See failed jobs">{number(d.system.failed_jobs)}</Button> : <b>0</b>}</Line>
                                             <Line title="Last store update"><span>{when(d.system.last_sync) || 'None yet'}</span></Line>
                                             <Line title="Backup" text={d.system.backup.at ? `${when(d.system.backup.at)}${d.system.backup.checked_at && !d.system.backup.check_error ? ', restore tested' : ''}` : undefined}>{d.system.backup.failed_at || d.system.backup.check_error ? <Pill tone="bad">Problem</Pill> : !d.system.backup.on ? <Pill tone="wait">Off</Pill> : <Pill tone={d.system.backup.at ? 'ok' : 'info'}>{d.system.backup.at ? 'Good' : 'Tonight'}</Pill>}</Line>
                                         </Rows>
@@ -123,7 +124,7 @@ function PlanForm({ plan, close }: { plan?: PlanRow; close: () => void }) {
 }
 
 /* ---------- settings ---------- */
-const TABS: [string, string][] = [['General', '/settings'], ['Trial and billing', '/settings/billing'], ['Data and privacy', '/settings/privacy'], ['Backups', '/settings/backups']];
+export const TABS: [string, string][] = [['General', '/settings'], ['Start page', '/settings/site'], ['Terms and privacy', '/settings/legal'], ['Trial and billing', '/settings/billing'], ['Data and privacy', '/settings/privacy'], ['Backups', '/settings/backups']];
 const WithSettings = ({ children }: { children: (d: SettingsData) => React.ReactNode }) => <Load q={useSettings()}>{children}</Load>;
 
 export const General = () => <WithSettings>{(d) => <GeneralForm values={d.values.general} />}</WithSettings>;

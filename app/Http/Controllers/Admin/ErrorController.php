@@ -6,9 +6,10 @@ use App\Http\Controllers\Controller;
 use App\Models\AdminLog;
 use App\Models\AppError;
 use App\Platform\ErrorLog;
+use App\Platform\FailedJobs;
 use Illuminate\Http\Request;
 
-/** Errors of the app itself, so nobody has to read log files. */
+/** Errors of the app itself and background jobs that gave up, so nobody has to read log files. */
 class ErrorController extends Controller
 {
     public function index(Request $request)
@@ -23,6 +24,25 @@ class ErrorController extends Controller
     {
         $n = AppError::whereNull('solved_at')->when($error?->exists, fn ($q) => $q->whereKey($error->id))->update(['solved_at' => now()]);
         AdminLog::record('errors.solved', $error?->exists ? $error->type : "{$n} errors");
+
+        return response()->noContent();
+    }
+
+    public function jobs(FailedJobs $jobs)
+    {
+        return $jobs->page();
+    }
+
+    public function again(FailedJobs $jobs, ?int $id = null)
+    {
+        AdminLog::record('jobs.again', ($n = $jobs->again($id)).' jobs');
+
+        return ['again' => $n];
+    }
+
+    public function remove(FailedJobs $jobs, ?int $id = null)
+    {
+        AdminLog::record('jobs.removed', $jobs->remove($id).' jobs');
 
         return response()->noContent();
     }

@@ -15,6 +15,12 @@ return [
     'support_email' => null,
     'registration_open' => true,
     'admin_2fa' => false,
+    // The page visitors see at the main address before they sign in.
+    'site' => [
+        'enabled' => true,
+        'headline' => 'Better listings, posts and buyer leads for your online shop',
+        'intro' => 'An AI agent reads your shop, writes the texts and plans the work. You decide what goes live.',
+    ],
     'low_stock_threshold' => 5,
     'webhook_base_url' => null,
 

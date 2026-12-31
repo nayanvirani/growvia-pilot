@@ -18,6 +18,7 @@ use App\Models\SyncRun;
 use App\Models\Tenant;
 use App\Models\WorkspaceNote;
 use App\Platform\Backup;
+use App\Platform\Legal;
 use App\Platform\LiveCheck;
 use App\Platform\Providers;
 use App\Platform\Reliability;
@@ -55,7 +56,7 @@ class PlatformController extends Controller
             'checklist' => [
                 'server' => str_starts_with((string) config('app.url'), 'https://') && LiveCheck::alive('main') && LiveCheck::alive('agent'), 'two_factor' => $request->user('admin')->hasTwoFactor(), 'billing' => (bool) config('growvia.billing.instructions'),
                 'mail' => count($providers['mail'] ?? []), 'ai' => count($providers['ai'] ?? []), 'agent' => config('growvia.agent.enabled') && WebSearch::ready() && isset($providers['ai']),
-                'store' => array_any(['shopify', 'etsy', 'alibaba'], Providers::ready(...)), 'channel' => array_any(Providers::CHANNELS, Providers::ready(...)), 'workspace' => Tenant::whereNotNull('onboarded_at')->exists(),
+                'store' => array_any(['shopify', 'etsy', 'alibaba'], Providers::ready(...)), 'channel' => array_any(Providers::CHANNELS, Providers::ready(...)), 'workspace' => Tenant::whereNotNull('onboarded_at')->exists(), 'legal' => count(Legal::current()) === count(Legal::KINDS),
             ],
         ];
     }

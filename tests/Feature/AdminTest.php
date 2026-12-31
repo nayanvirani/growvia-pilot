@@ -64,7 +64,7 @@ class AdminTest extends TestCase
             if (! str_starts_with($route->uri(), 'api/admin/') || str_contains($route->uri(), 'admin/login')) {
                 continue;
             }
-            $uri = '/'.preg_replace(['/\{kind\}/', '/\{what\}/', '/\{\w+\??\}/'], ['ai', 'search', '1'], $route->uri());
+            $uri = '/'.preg_replace(['/\{kind\}/', '/\{what\}/', '/\{\w+\??\}/'], [str_contains($route->uri(), '/legal/') ? 'terms' : 'ai', 'search', '1'], $route->uri());
             $this->assertSame(401, $this->browser()->as($owner, $tenant)->json($route->methods()[0], $uri)->status(), $uri);
             $checked++;
         }

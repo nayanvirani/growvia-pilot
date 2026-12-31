@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useGet } from '../lib/api';
 import { many, money, number } from '../lib/format';
 import { Bar, Bullets, Card, Grid, Line, Load, Mut, Page, Pill, Rows, Select, Split, Table, Tabs, Tile } from '../lib/ui';
+import { TABS } from './Errors';
 
 type Sums = Record<string, number> | [];
 type Month = { month: string; running: boolean; paying: number; mrr: Sums; new: number; returned: number; lost: number; churn: number | null; collected: Sums; ai_cost: number };
@@ -11,7 +12,6 @@ const label = (m: string, long = false) => new Date(`${m}-01T00:00`).toLocaleDat
 const sums = (s: Sums) => Object.entries(s).map(([c, v]) => money(v, c)).join(' and ') || money(0);
 const dollars = (n: number) => `$${n.toFixed(2)}`;
 
-const TABS: [string, string][] = [['Money', '/business'], ['Use and health', '/business/health'], ['Errors', '/business/errors']];
 
 export function Business() {
     const q = useGet<Data>('/business');

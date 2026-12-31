@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Admin;
 use App\Http\Controllers\OAuthController;
+use App\Http\Controllers\PublicController;
 use App\Http\Controllers\Tenant\AccountController;
 use App\Http\Controllers\Tenant\AgentController;
 use App\Http\Controllers\Tenant\ApprovalController;
@@ -17,6 +18,7 @@ use App\Http\Controllers\Tenant\StudioController;
 use App\Http\Controllers\Tenant\SupportController;
 use App\Http\Controllers\Tenant\WorkspaceController;
 use App\Http\Controllers\TwoFactorController;
+use App\Platform\Legal;
 use Illuminate\Support\Facades\Route;
 
 $twoFactor = function () {
@@ -26,6 +28,12 @@ $twoFactor = function () {
         Route::post('/disable', 'disable');
     });
 };
+
+/* ---------- visitors ---------- */
+Route::controller(PublicController::class)->middleware('throttle:60,1')->group(function () {
+    Route::get('/site', 'site');
+    Route::get('/legal/{kind}', 'legal')->whereIn('kind', Legal::KINDS);
+});
 
 /* ---------- workspace accounts ---------- */
 Route::controller(AccountController::class)->group(function () {
@@ -45,6 +53,7 @@ Route::controller(AccountController::class)->group(function () {
         Route::put('/profile', 'update')->middleware('throttle:auth');
         Route::post('/verify-email/again', 'resend')->middleware('throttle:3,1');
         Route::post('/invitations/{token}/accept', 'accept');
+        Route::post('/agree', 'agree');
     });
 });
 Route::middleware('auth:web')->group($twoFactor);
@@ -280,6 +289,14 @@ Route::prefix('admin')->group(function () use ($twoFactor) {
             Route::get('/errors', 'index');
             Route::post('/errors/solve/{error?}', 'solve')->whereNumber('error');
             Route::post('/browser-errors', 'browser')->middleware('throttle:10,1');
+            Route::get('/failed-jobs', 'jobs');
+            Route::post('/failed-jobs/again/{id?}', 'again')->whereNumber('id');
+            Route::delete('/failed-jobs/{id?}', 'remove')->whereNumber('id');
+        });
+        Route::controller(Admin\LegalController::class)->prefix('legal')->group(function () {
+            Route::get('/', 'index');
+            Route::get('/{text}', 'version')->whereNumber('text');
+            Route::post('/{kind}', 'publish')->whereIn('kind', Legal::KINDS);
         });
         Route::get('/requests', [Admin\RequestController::class, 'index']);
         Route::post('/requests/{id}/answer', [Admin\RequestController::class, 'answer'])->whereNumber('id');
