@@ -6,11 +6,12 @@ import { day, many, money, number, when } from '../lib/format';
 import { Area, Bullets, Button, Card, Check, Field, Grid, How, Line, Load, Mut, Note, Page, Pager, Pill, Row, Rows, Select, Split, Table, Tabs, type Paged } from '../lib/ui';
 import { Undo } from './Home';
 import { useMe } from './me';
+import { PriceCard, type PriceCheck, type Rules } from './Prices';
 import { Score, Status, useGoal } from './shared';
 import { PROVIDERS, TYPES } from './types';
 
 type Product = { id: number; title: string; sku: string | null; price: string | null; currency: string | null; stock: number | null; score: number; images: string[] | null; store: { id: number; name: string; platform: string; status?: string } };
-type Full = Product & { facts: string[] | null; not_true: string[] | null; description: string | null; meta_title: string | null; meta_description: string | null; url: string | null; specs: { name?: string; value?: string }[] | null; variants: number; options: { title: string; sku: string | null; price: string | number | null; stock: number | null }[] | null; updated_at: string; checks: { label: string; passed: boolean; points: number }[]; drafts: { id: number; type: string; title: string; status: string; meta: { positioning?: string } | null; created_at: string }[]; last_change: { id: number; executed_at: string; can_undo: boolean; reviewer: { name: string } | null } | null };
+type Full = Product & { unit_cost: string | null; prices: { ready: boolean; rules: Rules; check: PriceCheck | null }; facts: string[] | null; not_true: string[] | null; description: string | null; meta_title: string | null; meta_description: string | null; url: string | null; specs: { name?: string; value?: string }[] | null; variants: number; options: { title: string; sku: string | null; price: string | number | null; stock: number | null }[] | null; updated_at: string; checks: { label: string; passed: boolean; points: number }[]; drafts: { id: number; type: string; title: string; status: string; meta: { positioning?: string } | null; created_at: string }[]; last_change: { id: number; executed_at: string; can_undo: boolean; reviewer: { name: string } | null } | null };
 
 /** As many as one request to the agent may hold. */
 const MOST = 25;
@@ -36,7 +37,7 @@ export function Products() {
             agent={goal.can && q.data?.page.total ? { text: 'The agent can rewrite the weakest listings for you. You check each one before it goes live.', action: 'Improve my weakest listings', busy: goal.busy, onClick: () => goal.ask('Improve my 5 weakest product listings') } : null}>
             <How steps={['Open a product with a low score. The page shows what is missing.', 'Press **Write a better listing** and check the text.', 'Approve it. Then your store is updated.', 'To improve several at once, tick them and let the agent write them.']} />
             {!!soon?.products.length && <Note tone="wait">{many(soon.products.length, 'product')} may run out within {soon.soon} days. <Link className="font-bold underline" to="/products/restock">See what to order again</Link></Note>}
-            <Link className="link w-fit" to="/products/still">See products that are not selling</Link>
+            <Row><Link className="link" to="/products/still">See products that are not selling</Link><Link className="link" to="/products/prices">Check your prices</Link></Row>
             <Card>
                 <form onSubmit={(e) => { e.preventDefault(); set('search', words); }}>
                     <Grid min={170}>
@@ -120,7 +121,7 @@ export function Still() {
                                 can('content.write') && <Row><Button to={`/studio/new?product=${p.id}`} label={`Write a post about ${p.title}`}>Write a post</Button>{made.includes(p.id) ? <Pill tone="ok">Task made</Pill> : <Button disabled={busy} label={`Make a task for ${p.title}`} onClick={() => send({ path: '/tasks', body: { title: `Not selling: ${p.title}`.slice(0, 250), details: `No sale in ${d.days} days. In stock: ${p.stock}. Check the text, the photos and the price.` }, say: 'Task created', then: () => setMade([...made, p.id]) })}>Make a task</Button>}</Row>,
                             ])} />
                         <Pager page={d.page} go={(n) => setParams({ page: String(n) })} />
-                        {d.page.data.length > 0 && <><b>What you can try</b><Bullets items={['Low listing score: open the product and let the AI write a better text.', 'Good score: show it in a post or an e-mail, or take new photos.', 'Still no sale: compare your price with other shops, or offer it in a set.']} /></>}
+                        {d.page.data.length > 0 && <><b>What you can try</b><Bullets items={['Low listing score: open the product and let the AI write a better text.', 'Good score: show it in a post or an e-mail, or take new photos.', 'Still no sale: compare your price with other shops, or offer it in a set. The price check on the product page shows which discount you can afford.']} /></>}
                         <Mut small>Worth is your price times the pieces in stock. Seasonal products can be on this list for good reason.</Mut>
                     </Card>
                 )}
@@ -175,6 +176,7 @@ export function Product() {
                                 <Card title={<>Why the score is <Score n={p.score} /></>}>
                                     <Rows>{p.checks.map((c) => <Line key={c.label} title={c.label} text={c.passed ? undefined : `Worth ${c.points} points`}><Pill tone={c.passed ? 'ok' : 'bad'}>{c.passed ? 'Good' : 'Missing'}</Pill></Line>)}</Rows>
                                 </Card>
+                                <PriceCard p={p} />
                                 <Card title="Texts for this product">
                                     {p.drafts.length ? <Rows>{p.drafts.map((d) => <Line key={d.id} title={<Link className="link" to={`/studio/${d.id}`}>{d.title}</Link>} text={`${TYPES[d.type]}, ${when(d.created_at)}`}><Status of={d.status} /></Line>)}</Rows> : <Mut>None yet.</Mut>}
                                     {can('content.write') && <Button to={`/studio/new?product=${p.id}`}>Make a post about it</Button>}

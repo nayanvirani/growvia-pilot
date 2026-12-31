@@ -16,6 +16,7 @@ export type Item = {
     id: number; type: string; channel: string | null; title: string; body: string | null; status: string; scheduled_at: string | null; published_at: string | null; external_url: string | null; campaign_id: number | null; product_id: number | null;
     meta: Record<string, any> | null; warnings: string[] | null; questions: Question[] | null; destination: { manual?: boolean; account_id?: number; target?: string; target_name?: string } | null;
     product?: { id: number; title: string; url: string | null; images: string[] | null } | null; campaign?: { id: number; name: string } | null;
+    prompt_version: string | null; rating: { good: boolean; reasons: string[] | null; note: string | null } | null;
     pictures: Picture[]; can_make_pictures: boolean; picture_credits: number; ai_picture: boolean;
     comments: { id: number; text: string; user_id: number | null; by: string | null; created_at: string }[]; versions: Version[];
     provider: string | null; places: { account_id: number; provider: string; target: string; name: string; default: boolean }[]; open_approval: { id: number; status: string; needs: string | null; error: string | null } | null;
@@ -23,6 +24,8 @@ export type Item = {
 
 /** Kept the same as Prompts::LANGUAGES on the server. */
 export const LANGUAGES = ['English', 'Hindi', 'Gujarati', 'Marathi', 'Bengali', 'Tamil', 'Telugu', 'German', 'French', 'Spanish', 'Italian', 'Dutch', 'Portuguese', 'Polish', 'Swedish', 'Danish', 'Turkish', 'Arabic', 'Japanese', 'Korean', 'Chinese'];
+/** Kept the same as Ratings::REASONS on the server. */
+export const REASONS: Record<string, string> = { fact: 'It said something that is not true', long: 'It was too long', short: 'It was too short', tone: 'It did not sound like us', general: 'It was too general' };
 export const TYPES: Record<string, string> = { listing: 'Product text', translated_listing: 'Translated product text', social_caption: 'Social post', pin: 'Pin', email: 'E-mail', blog_outline: 'Blog outline', ad_copy: 'Ad copy', creative_brief: 'Photo brief', outreach: 'Message to a buyer' };
 export const PROVIDERS: Record<string, string> = { shopify: 'Shopify', woocommerce: 'WooCommerce', etsy: 'Etsy', alibaba: 'Alibaba.com', csv: 'CSV file', web: 'Read from your website', meta: 'Facebook', google: 'Google', pinterest: 'Pinterest', mailchimp: 'Mailchimp' };
 export const STATUS: Record<string, [string, Tone]> = {

@@ -12,7 +12,7 @@ class Product extends Model
 
     protected function casts(): array
     {
-        return ['images' => 'array', 'specs' => 'array', 'options' => 'array', 'facts' => 'array', 'not_true' => 'array', 'price' => 'decimal:2', 'stock_warned_at' => 'datetime'];
+        return ['images' => 'array', 'specs' => 'array', 'options' => 'array', 'facts' => 'array', 'not_true' => 'array', 'price' => 'decimal:2', 'unit_cost' => 'decimal:2', 'stock_warned_at' => 'datetime'];
     }
 
     public function store(): BelongsTo

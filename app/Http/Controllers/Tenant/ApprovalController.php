@@ -7,6 +7,7 @@ use App\Catalog\Facts;
 use App\Http\Controllers\Controller;
 use App\Models\Approval;
 use App\Studio\Comments;
+use App\Studio\Ratings;
 use Illuminate\Http\Request;
 
 class ApprovalController extends Controller
@@ -37,6 +38,9 @@ class ApprovalController extends Controller
         $decided = $this->approvals->decide($approval, $data['approve'], $data['note'] ?? null);
         if (! $data['approve'] && ! empty($data['note']) && $item = $approval->contentItem) {
             $comments->add($item, $request->user(), $data['note']); // The writer sees the reason next to the text.
+            if ($item->prompt_version) {
+                Ratings::rate($item, $request->user(), false, [], $data['note']); // The AI does better next time.
+            }
         }
 
         return $decided;

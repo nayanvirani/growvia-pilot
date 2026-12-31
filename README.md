@@ -166,6 +166,12 @@ Announcements (super admin, Requests > Announcements) show at the top of every p
 - `App\Reports\Progress` compares the month before a customer started with the months since (`month_figures`, `tenants.progress`). Typed figures count before counted ones, and a figure that does not cover the whole month stays unknown instead of 0.
 - A research question with `repeat_at` runs again each month and saves what is different in `changes`. A workspace can repeat 5 questions.
 
+## Prices and ratings
+
+- `App\Catalog\Prices` works out what stays of a price after cost (`products.unit_cost`), fees, shipping and tax (`tenants.pricing`). It only advises: nothing changes a price in a shop, and costs never go to an AI.
+- `App\Studio\Ratings` keeps what people think of the AI's texts (`text_ratings`), including the reason of a rejection. The newest 8 remarks go into new requests as `team_remarks`. The team can take a remark out under Brand voice.
+- Super admins see counts over all workspaces under Business, Text quality (`App\Platform\TextQuality`), never a text or a remark.
+
 ## Agencies
 
 A plan with client workspaces lets its owner add one workspace per client under Settings, Clients. Clients follow the agency's plan and cycle and share its limits, while their data stays apart. If the plan also allows an own brand, clients see the agency's name and logo in the app and in e-mails. The sign-in page and password e-mails keep the platform's name.

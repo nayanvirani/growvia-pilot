@@ -8,7 +8,7 @@ import { Area, Bar, Bullets, Button, Card, Check, CopyButton, CopyLine, Field, G
 import { figures } from './Home';
 import { useMe } from './me';
 import { Status, useGoal } from './shared';
-import { FIGURES, LANGUAGES, PROVIDERS, STATUS, TYPES, type Item, type Version } from './types';
+import { FIGURES, LANGUAGES, PROVIDERS, REASONS, STATUS, TYPES, type Item, type Version } from './types';
 
 type Small = { id: number; type: string; channel: string | null; title: string; status: string; scheduled_at: string | null; published_at: string | null; campaign_id: number | null; product_id: number | null };
 const TABS: [string, string][] = [['Texts', '/studio'], ['Calendar', '/studio/calendar'], ['Brand voice', '/studio/brand']];
@@ -130,6 +130,10 @@ function BrandForm({ b }: { b: Record<string, any> }) {
                 </fieldset>
                 {can('content.write') && <Button submit kind="main" busy={busy}>Save</Button>}
             </form>
+            <Card title="What the AI learned from your team">
+                <Mut>These remarks come from texts you rejected or rated as not good. New texts avoid the same problems.</Mut>
+                {b.remarks.length ? <Rows>{b.remarks.map((r: { id: number; text: string; created_at: string }) => <Line key={r.id} title={<span className="font-normal break-words">{r.text}</span>} text={when(r.created_at)}>{can('content.write') && <Button disabled={busy} label={`Do not use this remark: ${r.text.slice(0, 40)}`} onClick={() => send({ method: 'DELETE', path: `/brand/remarks/${r.id}`, say: 'The AI no longer uses it' })}>Do not use</Button>}</Line>)}</Rows> : <Mut small>Nothing yet. Open a text and press “Not good” to say what should be better.</Mut>}
+            </Card>
         </Page>
     );
 }
@@ -275,10 +279,32 @@ function EditorForm({ i }: { i: Item }) {
                     </Card>
                 )}
                 {!outreach && (i.translations.length > 0 || (['approved', 'scheduled', 'published'].includes(i.status) && can('content.write'))) && <Translate i={i} />}
+                {i.prompt_version && can('content.write') && <Rate key={i.prompt_version + String(i.rating?.good)} i={i} />}
                 <Comments i={i} />
                 {i.versions.length > 0 && <Versions i={i} locked={locked} changed={changed} />}
             </Split>
         </Page>
+    );
+}
+
+/** What the writer's customers think of the text. The AI avoids the same problem next time. */
+function Rate({ i }: { i: Item }) {
+    const { send, busy, errors } = useSend();
+    const [open, setOpen] = useState(false);
+    const [why, setWhy] = useState<string[]>(i.rating?.reasons ?? []);
+    const [note, setNote] = useState(i.rating?.note ?? '');
+    const path = `/content/${i.id}/rating`;
+    return (
+        <Card title="Did the AI do well?">
+            {i.rating && !open && <Mut>You said: {i.rating.good ? 'good' : 'not good'}. Thank you.</Mut>}
+            {open ? (
+                <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); send({ path, body: { good: false, reasons: why, note: note || null }, say: 'Thank you. The next texts avoid it.', then: () => setOpen(false) }); }}>
+                    {Object.entries(REASONS).map(([k, t]) => <Check key={k} label={t} value={why.includes(k)} onValue={(on) => setWhy(on ? [...why, k] : why.filter((x) => x !== k))} />)}
+                    <Field label="What should be better? (optional)" value={note} onValue={setNote} error={errors.note} placeholder="Do not start with a question" />
+                    <Row><Button submit kind="main" busy={busy}>Send</Button><Button onClick={() => setOpen(false)}>Cancel</Button></Row>
+                </form>
+            ) : <Row><Button disabled={busy} onClick={() => send({ path, body: { good: true }, say: 'Thank you' })}>Good</Button><Button onClick={() => setOpen(true)}>Not good</Button></Row>}
+        </Card>
     );
 }
 

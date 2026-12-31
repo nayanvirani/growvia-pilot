@@ -23,6 +23,7 @@ use App\Platform\LiveCheck;
 use App\Platform\Providers;
 use App\Platform\Reliability;
 use App\Platform\Settings;
+use App\Platform\TextQuality;
 use App\Support\UserError;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -69,6 +70,11 @@ class PlatformController extends Controller
     public function reliability(Request $request, Reliability $reliability)
     {
         return $reliability->figures((int) ($request->validate(['days' => 'nullable|in:7,30'])['days'] ?? 7));
+    }
+
+    public function texts(Request $request, TextQuality $quality)
+    {
+        return $quality->figures((int) ($request->validate(['days' => 'nullable|in:30,90'])['days'] ?? 30));
     }
 
     public function server(LiveCheck $check)

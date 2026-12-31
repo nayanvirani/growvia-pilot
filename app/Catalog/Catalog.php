@@ -116,6 +116,8 @@ class Catalog
                 foreach (Approval::where('action_type', 'publish_product')->whereIn('status', ['pending', 'waiting'])->where('payload->product_id', $old->id)->get() as $approval) {
                     $approval->update(['payload' => ['product_id' => $match->id] + $approval->payload]);
                 }
+                // What people entered moves along, unless the product in the shop already has it.
+                $match->refresh()->fill(array_filter($old->refresh()->only(['facts', 'not_true', 'unit_cost']), fn ($v, $k) => $v !== null && $match->{$k} === null, ARRAY_FILTER_USE_BOTH))->save();
                 $old->delete();
             }
             if (! $web->products()->exists()) {

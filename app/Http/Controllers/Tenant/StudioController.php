@@ -18,8 +18,10 @@ use App\Models\ContentItem;
 use App\Models\ContentVersion;
 use App\Models\Product;
 use App\Models\ResearchProject;
+use App\Models\TextRating;
 use App\Pictures\Pictures;
 use App\Studio\Comments;
+use App\Studio\Ratings;
 use App\Studio\Versions;
 use App\Support\UserError;
 use App\Tenancy\TenantContext;
@@ -91,6 +93,7 @@ class StudioController extends Controller
         return $item->load('product:id,title,url,images', 'campaign:id,name')->toArray() + [
             'open_approval' => Approval::where('content_item_id', $item->id)->whereIn('status', ['pending', 'waiting', 'approved', 'failed'])->latest('id')->first(['id', 'status', 'needs', 'error', 'note']),
             'translations' => ContentItem::where('parent_id', $item->id)->latest('id')->get(['id', 'title', 'status', 'meta'])->filter(fn ($t) => isset($t->meta['language']))->map(fn ($t) => $t->only(['id', 'title', 'status']) + ['language' => $t->meta['language']])->values(),
+            'rating' => $item->prompt_version ? Ratings::mine($item, request()->user())?->only(['good', 'reasons', 'note']) : null,
             'comments' => Comments::of($item), 'versions' => Versions::of($item),
             'provider' => $wanted, 'pictures' => $this->pictures->of($item), 'can_make_pictures' => Pictures::ready(), 'picture_credits' => (int) config('growvia.ai.picture_credits'), 'ai_picture' => Pictures::isAi($item->meta['image_url'] ?? null),
             'places' => $wanted ? ChannelAccount::where('status', 'connected')->whereIn('provider', $item->type === 'email' ? ['mailchimp'] : ['meta', 'pinterest'])->get()->flatMap(fn ($a) => array_map(fn ($t) => ['account_id' => $a->id, 'provider' => $a->provider, 'target' => $t['id'], 'name' => $t['name'], 'default' => ($a->selected['publish'] ?? null) === $t['id']], $a->options['publish'] ?? []))->values() : [],
@@ -251,9 +254,27 @@ class StudioController extends Controller
         return response()->noContent();
     }
 
+    public function rate(Request $request, ContentItem $item)
+    {
+        $data = $request->validate(['good' => 'required|boolean', 'reasons' => 'nullable|array', 'reasons.*' => ['distinct', Rule::in(array_keys(Ratings::REASONS))], 'note' => 'nullable|string|max:300']);
+        if (! $item->prompt_version) {
+            throw new UserError('The AI did not write this text.');
+        }
+        Ratings::rate($item, $request->user(), $data['good'], $data['reasons'] ?? [], $data['note'] ?? null);
+
+        return $this->show($item);
+    }
+
+    public function forgetRemark(TextRating $rating)
+    {
+        Ratings::forget($rating);
+
+        return $this->brand();
+    }
+
     public function brand()
     {
-        return BrandProfile::firstOrCreate();
+        return BrandProfile::firstOrCreate()->toArray() + ['remarks' => Ratings::remarks()];
     }
 
     public function saveBrand(Request $request)

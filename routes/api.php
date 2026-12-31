@@ -12,6 +12,7 @@ use App\Http\Controllers\Tenant\ConnectController;
 use App\Http\Controllers\Tenant\ContactController;
 use App\Http\Controllers\Tenant\HomeController;
 use App\Http\Controllers\Tenant\LeadController;
+use App\Http\Controllers\Tenant\PriceController;
 use App\Http\Controllers\Tenant\ProductController;
 use App\Http\Controllers\Tenant\ProgressController;
 use App\Http\Controllers\Tenant\ResearchController;
@@ -118,6 +119,11 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['run', 'appr
         Route::post('/improve', 'improveMany')->middleware(['can.do:content.write', 'throttle:ai']);
         Route::post('/{product}/improve', 'improve')->middleware(['can.do:content.write', 'throttle:ai']);
     });
+    Route::controller(PriceController::class)->prefix('prices')->group(function () {
+        Route::get('/', 'index');
+        Route::put('/rules', 'rules')->middleware('can.do:content.write');
+        Route::put('/costs', 'costs')->middleware('can.do:content.write');
+    });
     Route::controller(ConnectController::class)->prefix('connect')->group(function () {
         Route::get('/', 'index');
         Route::get('/csv/template', 'template');
@@ -203,7 +209,9 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['run', 'appr
             Route::post('/content/{item}/versions/{version}/restore', 'restore')->whereNumber('version');
             Route::post('/content/{item}/posted', 'posted');
             Route::delete('/content/{item}', 'destroy');
+            Route::post('/content/{item}/rating', 'rate')->middleware('throttle:30,1');
             Route::put('/brand', 'saveBrand');
+            Route::delete('/brand/remarks/{rating}', 'forgetRemark')->whereNumber('rating');
             Route::post('/campaigns', 'saveCampaign');
             Route::put('/campaigns/{campaign}', 'saveCampaign');
             Route::post('/campaigns/{campaign}/copy', 'copyCampaign');
@@ -277,6 +285,7 @@ Route::prefix('admin')->group(function () use ($twoFactor) {
             Route::get('/overview', 'overview');
             Route::get('/business', 'business');
             Route::get('/reliability', 'reliability');
+            Route::get('/text-quality', 'texts');
             Route::get('/server', 'server');
             Route::get('/settings', 'settings');
             Route::put('/settings/{group}', 'saveSettings');

@@ -6,7 +6,7 @@ import { Button, Card, Code, CopyButton, How, Line, Load, More, Mut, Page, Pager
 
 type Problem = { id: number; kind: string; type: string; message: string; place: string | null; page: string | null; trace: string | null; times: number; first_at: string; last_at: string; solved_at: string | null; tenant: { name: string } | null };
 const KIND: Record<string, string> = { web: 'On a page', job: 'In the background', command: 'In a planned job', browser: 'In a browser' };
-export const TABS: [string, string][] = [['Money', '/business'], ['Use and health', '/business/health'], ['Errors', '/business/errors'], ['Failed jobs', '/business/jobs']];
+export const TABS: [string, string][] = [['Money', '/business'], ['Use and health', '/business/health'], ['Text quality', '/business/texts'], ['Errors', '/business/errors'], ['Failed jobs', '/business/jobs']];
 
 const report = (e: Problem) => [`${e.type}: ${e.message}`, `Where: ${KIND[e.kind] ?? e.kind}${e.page ? `, ${e.page}` : ''}`, e.place && `Code: ${e.place}`, `Times: ${e.times}, first ${e.first_at}, last ${e.last_at}`, e.trace && `\n${e.trace}`].filter(Boolean).join('\n');
 

@@ -7,6 +7,7 @@ use App\Ai\Writer;
 use App\Approvals\Approvals;
 use App\Catalog\Catalog;
 use App\Catalog\Facts;
+use App\Catalog\Prices;
 use App\Catalog\Stock;
 use App\Http\Controllers\Controller;
 use App\Models\Approval;
@@ -15,6 +16,7 @@ use App\Models\Product;
 use App\Models\Store;
 use App\Support\Audit;
 use App\Support\Csv;
+use App\Tenancy\TenantContext;
 use Illuminate\Http\Request;
 
 class ProductController extends Controller
@@ -35,21 +37,23 @@ class ProductController extends Controller
         ];
     }
 
-    /** What to order again soon, at the speed it sells now. */
+    /** What is in stock and nobody buys. */
     public function still()
     {
         return ['days' => Stock::STILL, 'page' => Stock::standingStill()->simplePaginate(50)];
     }
 
+    /** What to order again soon, at the speed it sells now. */
     public function restock()
     {
         return ['soon' => Stock::SOON, 'enough' => Stock::ENOUGH, 'products' => array_map(fn ($p) => array_diff_key($p, ['warned_at' => 1]), array_slice(Stock::runningOut(), 0, 100))];
     }
 
-    public function show(Product $product)
+    public function show(Product $product, TenantContext $context)
     {
         return $product->load('store:id,name,platform,status')->toArray() + [
             'checks' => Catalog::score($product)['checks'],
+            'prices' => ['ready' => $context->tenant()->pricing !== null, 'rules' => $rules = Prices::rules($context->tenant()), 'check' => Prices::check($product, $rules)],
             'drafts' => ContentItem::where('product_id', $product->id)->latest('id')->limit(10)->get(['id', 'type', 'title', 'status', 'meta', 'created_at']),
             'last_change' => Approval::with('reviewer:id,name')->where('action_type', 'publish_product')->where('status', 'executed')->whereNull('undone_at')->where('payload->product_id', $product->id)->latest('executed_at')->latest('id')->first()?->only(['id', 'executed_at', 'can_undo', 'reviewer']),
         ];
