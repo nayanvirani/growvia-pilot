@@ -53,14 +53,17 @@ class Tick extends Command
         }
         $usable = Tenant::where('status', 'active')->whereIn('id', Subscription::acrossTenants()->where('status', '!=', 'expired')->select('tenant_id'))->select('id');
         $in = fn (string $model) => $model::acrossTenants()->whereIn('tenant_id', clone $usable);
+        // Reading shops and results goes on below even when somebody stopped everything else.
+        $moving = (clone $usable)->whereNull('stopped_at')->when(config('growvia.stopped'), fn ($q) => $q->whereRaw('1 = 0'));
+        $on = fn (string $model) => $model::acrossTenants()->whereIn('tenant_id', clone $moving);
 
         // Runs paused with their automation have no resume_at and go on when it is switched on again.
-        foreach ($in(WorkflowRun::class)->where('status', 'waiting')->where('resume_at', '<=', now())->oldest('resume_at')->limit(500)->get(['id', 'tenant_id', 'resume_at']) as $run) {
+        foreach ($on(WorkflowRun::class)->where('status', 'waiting')->where('resume_at', '<=', now())->oldest('resume_at')->limit(500)->get(['id', 'tenant_id', 'resume_at']) as $run) {
             if ($this->first("run:{$run->id}:{$run->resume_at->getTimestamp()}")) {
                 RunWorkflow::dispatch($run->id, $run->tenant_id);
             }
         }
-        foreach ($in(Workflow::class)->with('tenant')->where('status', 'active')->where('trigger', 'schedule')->where('next_run_at', '<=', now())->get() as $workflow) {
+        foreach ($on(Workflow::class)->with('tenant')->where('status', 'active')->where('trigger', 'schedule')->where('next_run_at', '<=', now())->get() as $workflow) {
             rescue(fn () => $context->run($workflow->tenant, function () use ($workflow, $engine) {
                 $due = $workflow->next_run_at;
                 $workflow->update(['next_run_at' => WorkflowEngine::nextRun($workflow->trigger_config ?? [], $workflow->tenant->timezone)]);
@@ -68,12 +71,18 @@ class Tick extends Command
             }));
         }
 
-        rescue(fn () => $this->agents($context, $agent, clone $usable));
+        rescue(fn () => $this->agents($context, $agent, clone $moving));
 
         // Approved with a place and a time: publish now.
-        $due = $in(ContentItem::class)->where('status', 'scheduled')->where('scheduled_at', '<=', now())->select('id');
+        $due = $on(ContentItem::class)->where('status', 'scheduled')->where('scheduled_at', '<=', now())->select('id');
         foreach (Approval::acrossTenants()->where('action_type', 'publish_channel')->where('status', 'approved')->whereIn('content_item_id', clone $due)->oldest('id')->limit(200)->get(['id', 'tenant_id']) as $approval) {
             if ($this->first("approval:{$approval->id}")) {
+                ExecuteApproval::dispatch($approval->id, $approval->tenant_id);
+            }
+        }
+        // Approved while everything was stopped: its turn is now.
+        foreach ($on(Approval::class)->where('status', 'approved')->whereNotNull('held_at')->oldest('id')->limit(200)->get(['id', 'tenant_id']) as $approval) {
+            if ($this->first("held:{$approval->id}")) {
                 ExecuteApproval::dispatch($approval->id, $approval->tenant_id);
             }
         }
@@ -86,13 +95,13 @@ class Tick extends Command
             }));
         }
 
-        foreach ($in(ResearchProject::class)->where('repeat_at', '<=', now())->limit(50)->get() as $project) {
+        foreach ($on(ResearchProject::class)->where('repeat_at', '<=', now())->limit(50)->get() as $project) {
             // The next date comes first, so a failure is not repeated every minute.
             ResearchProject::acrossTenants()->whereKey($project->id)->update(['repeat_at' => now()->addMonthNoOverflow()]);
             RepeatResearch::dispatch($project->id, $project->tenant_id);
         }
 
-        $this->reports(clone $usable);
+        $this->reports(clone $moving);
 
         if ($this->option('sync')) {
             rescue(fn () => Watch::mail());
@@ -141,9 +150,9 @@ class Tick extends Command
             });
         }
         // Start waiting runs when a place is free, and pick up runs whose worker was stopped half way.
-        $stuck = AgentRun::acrossTenants()->where('status', 'running')->where('updated_at', '<', now()->subMinutes(10))->get(['id', 'tenant_id', 'state'])->reject(fn ($r) => ! empty($r->state['resume_at']) && CarbonImmutable::parse($r->state['resume_at'])->addMinutes(5)->isFuture());
+        $stuck = AgentRun::acrossTenants()->whereIn('tenant_id', clone $usable)->where('status', 'running')->where('updated_at', '<', now()->subMinutes(10))->get(['id', 'tenant_id', 'state'])->reject(fn ($r) => ! empty($r->state['resume_at']) && CarbonImmutable::parse($r->state['resume_at'])->addMinutes(5)->isFuture());
         $free = max(0, (int) config('growvia.agent.max_parallel') - AgentRun::acrossTenants()->where('status', 'running')->count());
-        $queued = $free ? AgentRun::acrossTenants()->where('status', 'queued')->where('updated_at', '<', now()->subMinute())->oldest('id')->limit($free)->get(['id', 'tenant_id']) : collect();
+        $queued = $free ? AgentRun::acrossTenants()->whereIn('tenant_id', clone $usable)->where('status', 'queued')->where('updated_at', '<', now()->subMinute())->oldest('id')->limit($free)->get(['id', 'tenant_id']) : collect();
         foreach ($stuck->concat($queued) as $run) {
             RunAgent::dispatch($run->id, $run->tenant_id);
         }
@@ -153,7 +162,7 @@ class Tick extends Command
     private function reminders(TenantContext $context, $usable): void
     {
         $old = now()->subDay();
-        $waiting = Approval::acrossTenants()->where('status', 'pending')->where('created_at', '<=', $old)->groupBy('tenant_id')->selectRaw('tenant_id, MAX(created_at) as newest')->toBase()->pluck('newest', 'tenant_id');
+        $waiting = Approval::acrossTenants()->open()->where('created_at', '<=', $old)->groupBy('tenant_id')->selectRaw('tenant_id, MAX(created_at) as newest')->toBase()->pluck('newest', 'tenant_id');
         foreach (Tenant::whereIn('id', $usable)->whereIn('id', $waiting->keys())->where('approval_reminder', true)->with('parent.plan')->get() as $tenant) {
             rescue(function () use ($tenant, $waiting, $context) {
                 $last = $tenant->approvals_reminded_at;
@@ -164,8 +173,8 @@ class Tick extends Command
                 }
                 $tenant->update(['approvals_reminded_at' => now()]); // First, so a failure is not repeated every hour.
                 $context->run($tenant, function () use ($tenant) {
-                    $open = Approval::where('status', 'pending');
-                    Notification::send($tenant->managers()->get(), (new ApprovalsWaiting($tenant->name, (clone $open)->count(), $open->oldest('id')->limit(5)->pluck('title')->all()))->brandedFor($tenant));
+                    $open = Approval::open();
+                    Notification::send($tenant->reviewers()->get(), (new ApprovalsWaiting($tenant->name, (clone $open)->count(), $open->oldest('id')->limit(5)->pluck('title')->all()))->brandedFor($tenant));
                 });
             });
         }

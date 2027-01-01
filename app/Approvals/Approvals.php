@@ -2,7 +2,9 @@
 
 namespace App\Approvals;
 
+use App\Catalog\Prices;
 use App\Channels\Channels;
+use App\Guard\Rules;
 use App\Jobs\ExecuteApproval;
 use App\Models\Approval;
 use App\Models\ChannelAccount;
@@ -12,6 +14,7 @@ use App\Models\Product;
 use App\Models\Suppression;
 use App\Models\Task;
 use App\Pictures\Pictures;
+use App\Platform\Features;
 use App\Platform\Providers;
 use App\Stores\ConnectorException;
 use App\Stores\Stores;
@@ -19,6 +22,7 @@ use App\Support\Audit;
 use App\Support\UserError;
 use App\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -28,9 +32,9 @@ use Illuminate\Support\Facades\DB;
  */
 class Approvals
 {
-    public function __construct(private Stores $stores, private Channels $channels, private TenantContext $context) {}
+    public function __construct(private Stores $stores, private Channels $channels, private TenantContext $context, private Rules $rules) {}
 
-    public function request(ContentItem $item, ?int $userId = null): Approval
+    public function request(ContentItem $item, ?int $userId = null, ?string $reason = null): Approval
     {
         if ($open = Approval::where('content_item_id', $item->id)->where('status', 'pending')->first()) {
             return $open;
@@ -47,11 +51,80 @@ class Approvals
             isset(Channels::FOR_TYPE[$item->type]) && ! $manual => $this->channelRequest($item),
             default => ['approve_content', "Text: {$item->title}", null, ['type' => $item->type, 'title' => $item->title, 'body' => self::withFaqs($item)]],
         };
-        $approval = Approval::create(['content_item_id' => $item->id, 'requested_by' => $userId, 'action_type' => $action, 'title' => mb_substr($title, 0, 250), 'needs' => $needs, 'payload' => $payload + ['publish_at' => $item->scheduled_at?->toIso8601String()]]);
+        $approval = new Approval(['content_item_id' => $item->id, 'requested_by' => $userId, 'action_type' => $action, 'title' => mb_substr($title, 0, 250), 'needs' => $needs, 'reason' => $reason, 'payload' => $payload + ['publish_at' => $item->scheduled_at?->toIso8601String()]]);
+        $approval->risk = $action === 'approve_content' ? 1 : Rules::WORK[Rules::kind($approval)];
+        $approval->save();
+        $approval->refresh(); // Brings the defaults of the table, such as the status.
         $item->update(['status' => 'review']);
         Audit::log('approval.requested', $approval->title);
 
         return $approval;
+    }
+
+    /**
+     * For work of the agent and of automations. The owner's rules decide: a person is asked, it is done at once,
+     * or it stays a draft because the AI never does this here.
+     */
+    public function offer(ContentItem $item, ?string $reason = null, bool $ask = false): ?Approval
+    {
+        $item->loadMissing('product.store');
+        $approval = DB::transaction(function () use ($item, $reason) {
+            $approval = $this->request($item, null, $reason);
+            if ($this->rules->may(Rules::kind($approval)) !== 'never') {
+                return $approval;
+            }
+            $approval->delete();
+            $item->update(['status' => 'draft']);
+
+            return null;
+        });
+        if ($approval && ! $ask && $approval->status === 'pending' && $approval->action_type !== 'approve_content' && $this->rules->alone($approval, $item)) {
+            $this->decide($approval, true, 'Done by your rules for the AI agent', byRule: true);
+        }
+
+        return $approval;
+    }
+
+    /** Only Shopify and WooCommerce let an app change a price, and only without variants it is clear which one is meant. */
+    public function price(Product $product, float $new, ?int $userId = null, ?string $reason = null): Approval
+    {
+        $product->loadMissing('store');
+        if (! Features::on('prices', $this->context->tenant())) {
+            throw new UserError('Changing prices from here is not part of your plan right now.');
+        }
+        if (! in_array($product->store->platform, ['shopify', 'woocommerce'], true) || $product->store->status === 'disconnected') {
+            throw new UserError('Prices can be changed from here in Shopify and WooCommerce. Change this one in your shop.');
+        }
+        if ($product->variants > 1 || $product->options) {
+            throw new UserError('This product has variants with their own prices. Change them in your shop.');
+        }
+        $new = round($new, 2);
+        if ($new <= 0 || (float) $product->price <= 0 || $new === round((float) $product->price, 2)) {
+            throw new UserError('Enter a new price that is different from the one now.');
+        }
+        $this->rules->assertPrice($product, $new);
+        if (Approval::where('action_type', 'change_price')->whereIn('status', ['pending', 'approved', 'waiting', 'executing'])->where('payload->product_id', $product->id)->exists()) {
+            throw new UserError('A new price for this product is already waiting. Decide that one first.');
+        }
+        $left = fn (float $price) => Prices::check($product->replicate()->fill(['price' => $price]), Prices::rules($this->context->tenant()))['margin'] ?? null;
+        $approval = Approval::create(['requested_by' => $userId, 'action_type' => 'change_price', 'risk' => Rules::WORK['prices'], 'needs' => 'store', 'title' => mb_substr("Change the price: {$product->title}", 0, 250), 'reason' => $reason,
+            'payload' => ['product_id' => $product->id, 'currency' => $product->currency, 'before' => (string) $product->price, 'after' => number_format($new, 2, '.', ''), 'margin_before' => $left((float) $product->price), 'margin_after' => $left($new)]]);
+        $approval->refresh();
+        Audit::log('approval.requested', $approval->title);
+        if ($userId === null && $this->rules->alone($approval)) {
+            $this->decide($approval, true, 'Done by your rules for the AI agent', byRule: true);
+        }
+
+        return $approval;
+    }
+
+    /** Puts a decision off until tomorrow morning. */
+    public function later(Approval $approval): void
+    {
+        $until = now($this->context->tenant()->timezone)->addDay()->setTime(8, 0)->utc();
+        if (! Approval::whereKey($approval->id)->where('status', 'pending')->update(['later_until' => $until])) {
+            throw new UserError('This was already decided.');
+        }
     }
 
     /** What goes on the product page: the description and, unless switched off, the questions below it. */
@@ -91,14 +164,14 @@ class Approvals
         return $approval;
     }
 
-    /** Decides everything that is open. Items with unconfirmed facts are left for a person to read. */
+    /** Decides what is open. Work with a high risk and unconfirmed facts are left for a person to read. */
     public function decideAll(bool $approve): array
     {
         $count = 0;
         $left = 0;
-        Approval::with('contentItem')->where('status', 'pending')->chunkById(100, function ($items) use ($approve, &$count, &$left) {
+        Approval::with('contentItem')->open()->chunkById(100, function ($items) use ($approve, &$count, &$left) {
             foreach ($items as $approval) {
-                if ($approve && $approval->contentItem?->openQuestions()) {
+                if ($approve && ($approval->risk > 2 || $approval->contentItem?->openQuestions())) {
                     $left++;
 
                     continue;
@@ -118,7 +191,7 @@ class Approvals
         if (! $approval) {
             return;
         }
-        if ($approval->action_type === 'restore_product') {
+        if (isset($approval->payload['undoes'])) {
             Approval::whereKey($approval->payload['undoes'])->update(['undone_at' => null]);
         }
         $approval->update(['status' => 'failed', 'error' => $approval->status === 'approved' ? 'This was interrupted before it started. Try again.' : 'This was interrupted, so it may already have gone out. Look there first, and try again only if it did not.']);
@@ -127,7 +200,7 @@ class Approvals
 
     public function retry(Approval $approval): void
     {
-        if ($approval->action_type === 'restore_product') {
+        if (isset($approval->payload['undoes'])) {
             throw new UserError('Press Undo on the original change to try again.');
         }
         if (! Approval::whereKey($approval->id)->where('status', 'failed')->update(['status' => 'approved', 'error' => null])) {
@@ -147,19 +220,20 @@ class Approvals
             throw new UserError('This cannot be undone.');
         }
         $id = $approval->payload['product_id'];
-        $newer = Approval::where('action_type', 'publish_product')->where('status', 'executed')->whereNull('undone_at')->where('payload->product_id', $id)
+        $price = $approval->action_type === 'change_price';
+        $newer = Approval::where('action_type', $approval->action_type)->where('status', 'executed')->whereNull('undone_at')->where('payload->product_id', $id)
             ->where(fn ($q) => $q->where('executed_at', '>', $approval->executed_at)->orWhere(fn ($w) => $w->where('executed_at', $approval->executed_at)->where('id', '>', $approval->id)))->exists();
         if ($newer) {
-            throw new UserError('This listing was changed again later. Undo the newest change first.');
+            throw new UserError(($price ? 'This price' : 'This listing').' was changed again later. Undo the newest change first.');
         }
 
-        return DB::transaction(function () use ($approval, $id) {
+        return DB::transaction(function () use ($approval, $id, $price) {
             if (! Approval::whereKey($approval->id)->whereNull('undone_at')->update(['undone_at' => now()])) {
                 throw new UserError('This is already being undone.');
             }
             $undo = Approval::create([
-                'action_type' => 'restore_product', 'title' => mb_substr('Put back the old text: '.(Product::find($id)?->title ?? $approval->title), 0, 250), 'requested_by' => Audit::userId(), 'reviewed_by' => Audit::userId(), 'reviewed_at' => now(), 'status' => 'approved',
-                'payload' => ['product_id' => $id, 'undoes' => $approval->id, 'before' => $approval->payload['changes'], 'changes' => array_map(Stores::plain(...), $approval->original)],
+                'action_type' => $price ? 'change_price' : 'restore_product', 'risk' => 3, 'title' => mb_substr(($price ? 'Put back the old price: ' : 'Put back the old text: ').(Product::find($id)?->title ?? $approval->title), 0, 250), 'requested_by' => Audit::userId(), 'reviewed_by' => Audit::userId(), 'reviewed_at' => now(), 'status' => 'approved',
+                'payload' => $price ? ['undoes' => $approval->id, 'before' => $approval->payload['after'], 'after' => $approval->payload['before'], 'margin_before' => $approval->payload['margin_after'], 'margin_after' => $approval->payload['margin_before']] + $approval->payload : ['product_id' => $id, 'undoes' => $approval->id, 'before' => $approval->payload['changes'], 'changes' => array_map(Stores::plain(...), $approval->original)],
             ]);
             Audit::log('approval.undone', $approval->title);
             ExecuteApproval::dispatch($undo->id, $undo->tenant_id)->afterCommit();
@@ -186,7 +260,11 @@ class Approvals
                 throw new UserError('This is going out right now, so it cannot be moved.');
             }
             foreach ($open as $approval) {
-                $approval->update(['payload' => ['publish_at' => $at->utc()->toIso8601String()] + $approval->payload]);
+                $missed = $approval->status === 'failed' && ($approval->payload['missed'] ?? false);
+                $approval->update(['payload' => ['publish_at' => $at->utc()->toIso8601String(), 'missed' => false, 'moved' => null] + $approval->payload] + ($missed ? ['status' => 'approved', 'error' => null] : []));
+                if ($missed) {
+                    ExecuteApproval::dispatch($approval->id, $approval->tenant_id)->afterCommit();
+                }
             }
             // An approved text without a date only needed one to be on the plan. One that waits for an account goes on waiting.
             $item->update(['scheduled_at' => $at, 'due_notified_at' => null] + ($item->status === 'approved' && $open->isEmpty() ? ['status' => 'scheduled'] : []));
@@ -246,6 +324,11 @@ class Approvals
     {
         $at = $approval->action_type === 'publish_channel' && ! empty($approval->payload['publish_at']) ? CarbonImmutable::parse($approval->payload['publish_at']) : null;
         if ($approval->status === 'approved') {
+            if (! $at?->isFuture() && $this->rules->stopped()) {
+                Approval::whereKey($approval->id)->where('status', 'approved')->update(['held_at' => now()]);
+
+                return; // The scheduler brings it back after the next start.
+            }
             if ($this->missing($approval)) {
                 Approval::whereKey($approval->id)->where('status', 'approved')->update(['status' => 'waiting']);
                 $approval->contentItem?->update(['status' => 'approved']);
@@ -259,7 +342,7 @@ class Approvals
             }
         }
         // Claim first, so a duplicate job can never repeat an outside action.
-        if (! Approval::whereKey($approval->id)->where('status', 'approved')->update(['status' => 'executing'])) {
+        if (! $this->claim($approval, $at)) {
             return;
         }
         // The date may have been moved between reading and claiming.
@@ -274,6 +357,7 @@ class Approvals
             match ($approval->action_type) {
                 'publish_product' => $this->publishProduct($approval),
                 'restore_product' => $this->restoreProduct($approval),
+                'change_price' => $this->changePrice($approval),
                 'send_outreach' => $this->prepareOutreach($approval),
                 'publish_channel' => $this->publishChannel($approval, $at),
                 'approve_content' => $approval->contentItem?->update(['status' => $approval->contentItem->scheduled_at?->isFuture() ? 'scheduled' : 'approved']),
@@ -282,14 +366,14 @@ class Approvals
             Audit::log('approval.executed', $approval->title);
         } catch (\Throwable $e) {
             // The connection was refused before anything went out, so it can wait until the owner connects again.
-            if ($e instanceof ConnectorException && $e->type === 'revoked' && in_array($approval->action_type, ['publish_product', 'publish_channel'], true)) {
+            if ($e instanceof ConnectorException && $e->type === 'revoked' && ! isset($approval->payload['undoes']) && in_array($approval->action_type, ['publish_product', 'publish_channel', 'change_price'], true)) {
                 Approval::whereKey($approval->id)->update(['status' => 'waiting']);
                 $approval->contentItem?->update(['status' => 'approved']);
 
                 return;
             }
             $known = $e instanceof UserError;
-            if ($approval->action_type === 'restore_product') {
+            if (isset($approval->payload['undoes'])) {
                 Approval::whereKey($approval->payload['undoes'])->update(['undone_at' => null]);
             }
             Approval::whereKey($approval->id)->update(['status' => 'failed', 'error' => $known ? $e->getMessage() : 'Something went wrong on our side. Try again later.']);
@@ -300,10 +384,32 @@ class Approvals
         }
     }
 
+    /** Posts and e-mails are claimed one after the other, so two at the same moment cannot pass a limit together. */
+    private function claim(Approval $approval, ?CarbonImmutable $at): bool
+    {
+        $take = fn () => (bool) Approval::whereKey($approval->id)->where('status', 'approved')->update(['status' => 'executing', 'held_at' => null]);
+        if ($approval->action_type !== 'publish_channel') {
+            return $take();
+        }
+
+        return Cache::lock("publish:{$approval->tenant_id}", 20)->block(15, function () use ($approval, $at, $take) {
+            $slot = $this->rules->slot($approval);
+            // A post whose day passed long ago is refused further on, not moved again.
+            if ($slot->isFuture() && ! $at?->lt(now()->subDay())) {
+                $approval->update(['held_at' => null, 'payload' => ['publish_at' => $slot->utc()->toIso8601String(), 'moved' => 'Moved because of your limits or quiet hours.'] + $approval->payload]);
+                $approval->contentItem?->update(['status' => 'scheduled', 'scheduled_at' => $slot->utc()]);
+
+                return false;
+            }
+
+            return $take();
+        });
+    }
+
     private function missing(Approval $approval): bool
     {
         return match ($approval->action_type) {
-            'publish_product' => ($store = Product::with('store')->find($approval->payload['product_id'])?->store) && ($store->platform === 'web' || $store->status === 'needs_reconnect'),
+            'publish_product', 'change_price' => ($store = Product::with('store')->find($approval->payload['product_id'])?->store) && ($store->platform === 'web' || $store->status === 'needs_reconnect'),
             'publish_channel' => empty($approval->payload['account_id']) || ChannelAccount::find($approval->payload['account_id'])?->status !== 'connected',
             default => false,
         };
@@ -335,6 +441,25 @@ class Approvals
         }
         $this->stores->publish($product, $approval->payload['changes']);
         $approval->contentItem?->update(['status' => 'published', 'published_at' => now()]);
+    }
+
+    private function changePrice(Approval $approval): void
+    {
+        $product = Product::with('store.integration')->find($approval->payload['product_id']) ?? throw new UserError('The product no longer exists.');
+        [$before, $after] = [(float) $approval->payload['before'], (float) $approval->payload['after']];
+        $now = $this->stores->price($product);
+        if (abs($now - $after) >= 0.005) { // Equal means that an earlier try got through.
+            if (abs($now - $before) >= 0.005) {
+                throw new UserError('The price in your store is not the one this was made for. Somebody may have changed it, so nothing was changed.');
+            }
+            // The owner may have set stricter limits since this was asked. Putting an old price back is always allowed.
+            if (! isset($approval->payload['undoes'])) {
+                $this->rules->assertPrice($product->fill(['price' => $now]), $after);
+            }
+            $this->stores->setPrice($product, $after);
+        }
+        $approval->update(['original' => isset($approval->payload['undoes']) ? null : ['price' => $approval->payload['before']]]);
+        $product->update(['price' => $after]);
     }
 
     private function restoreProduct(Approval $approval): void

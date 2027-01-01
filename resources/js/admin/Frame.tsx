@@ -1,4 +1,4 @@
-import { Building2, ChartNoAxesColumn, CreditCard, House, Inbox, Layers, LogOut, Menu, Plug, Settings, UserCog, Users, X, type LucideIcon } from 'lucide-react';
+import { Building2, ChartNoAxesColumn, CreditCard, House, Inbox, Layers, LogOut, Menu, Plug, Settings, Sparkles, UserCog, Users, X, type LucideIcon } from 'lucide-react';
 import { Suspense, useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { appName, useSend } from '../lib/api';
@@ -9,7 +9,7 @@ import { useMe } from './shared';
 const NAV: [string, [string, LucideIcon, string][]][] = [
     ['', [['Overview', House, '/']]],
     ['Customers', [['Workspaces', Building2, '/workspaces'], ['Requests', Inbox, '/requests'], ['Payments', CreditCard, '/payments']]],
-    ['Platform', [['Business', ChartNoAxesColumn, '/business'], ['Plans', Layers, '/plans']]],
+    ['Platform', [['Business', ChartNoAxesColumn, '/business'], ['Plans', Layers, '/plans'], ['AI team and features', Sparkles, '/features']]],
     ['Set up', [['Providers', Plug, '/providers'], ['Settings', Settings, '/settings'], ['People', Users, '/people']]],
 ];
 const PHONE: [string, LucideIcon, string][] = [['Overview', House, '/'], ['Workspaces', Building2, '/workspaces'], ['Requests', Inbox, '/requests'], ['Providers', Plug, '/providers']];

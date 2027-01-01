@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Admin;
 
 use App\Ai\WebSearch;
 use App\Billing\Business;
+use App\Billing\Costs;
+use App\Guard\Stop;
 use App\Http\Controllers\Controller;
 use App\Leads\DirectorySearch;
 use App\Models\AdminLog;
@@ -18,6 +20,7 @@ use App\Models\SyncRun;
 use App\Models\Tenant;
 use App\Models\WorkspaceNote;
 use App\Platform\Backup;
+use App\Platform\Features;
 use App\Platform\Legal;
 use App\Platform\LiveCheck;
 use App\Platform\Opinions;
@@ -27,11 +30,14 @@ use App\Platform\Reliability;
 use App\Platform\Settings;
 use App\Platform\TextQuality;
 use App\Platform\Watch;
+use App\Support\Csv;
 use App\Support\UserError;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 /** Overview, settings, plans and the activity log. */
@@ -79,6 +85,58 @@ class PlatformController extends Controller
         AdminLog::record('winning_cost.saved', $data['month'], $data);
 
         return $business->figures();
+    }
+
+    public function costs(Request $request, Costs $costs)
+    {
+        return $costs->figures($this->month($request));
+    }
+
+    public function exportCosts(Request $request, Costs $costs)
+    {
+        $month = $this->month($request);
+
+        return Csv::download("costs-{$month}.csv", ['workspace', 'plan', 'currency', 'income', 'ai_cost_usd', 'ai_cost_inr', 'left_inr'], $costs->figures($month)['rows']->map(fn ($r) => [$r['name'], $r['plan'], $r['currency'], $r['income'], $r['usd'], $r['cost'], $r['left']]));
+    }
+
+    private function month(Request $request): string
+    {
+        return $request->validate(['month' => 'nullable|date_format:Y-m|before_or_equal:'.now()->format('Y-m')])['month'] ?? now()->format('Y-m');
+    }
+
+    /** Parts of the app, who has them, and customers with their own choice. */
+    public function features()
+    {
+        return [
+            'features' => collect(Features::LIST)->map(fn ($f, $key) => ['key' => $key, 'name' => $f[0], 'about' => $f[1], 'who' => config("growvia.features.{$key}")])->values(),
+            'plans' => Plan::orderBy('sort')->get(['slug', 'name']),
+            'chosen' => Tenant::whereNull('parent_id')->whereNotNull('features')->orderBy('name')->get(['id', 'name', 'features'])->filter(fn ($t) => $t->features)->values(),
+            'customers' => Tenant::whereNull('parent_id')->orderBy('name')->get(['id', 'name']), 'stopped' => (bool) config('growvia.stopped'),
+        ];
+    }
+
+    /** Gives one customer a part, takes it away, or lets the general choice count again. */
+    public function customerFeature(Request $request, Tenant $tenant)
+    {
+        $data = $request->validate(['feature' => ['required', Rule::in(array_keys(Features::LIST))], 'on' => 'present|nullable|boolean']);
+        abort_if($tenant->parent_id, 404);
+        $own = $tenant->features ?? [];
+        $data['on'] === null ? Arr::forget($own, $data['feature']) : $own[$data['feature']] = (bool) $data['on'];
+        $tenant->update(['features' => $own ?: null]);
+        AdminLog::record('features.changed', $tenant->name, ['feature' => Features::LIST[$data['feature']][0], 'for this customer' => match ($data['on']) {
+            null => 'like everyone', default => $data['on'] ? 'on' : 'off'
+        }]);
+
+        return $this->features();
+    }
+
+    public function stopAll(Request $request, Stop $stop)
+    {
+        $on = $request->validate(['stop' => 'required|boolean'])['stop'];
+        $on ? $stop->stopAll() : $stop->startAll();
+        AdminLog::record($on ? 'ai.stopped' : 'ai.started');
+
+        return $this->features();
     }
 
     public function feedback(Request $request)

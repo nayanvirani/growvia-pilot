@@ -25,11 +25,7 @@ class Business
 
     public function figures(int $months = 12): array
     {
-        $payments = Payment::acrossTenants()->whereNull('voided_at')->where('amount', '>', 0)->orderBy('id')->toBase()->get(['tenant_id', 'amount', 'currency', 'cycle_start', 'cycle_end', 'paid_on'])
-            ->each(function ($p) {
-                [$p->cycle_start, $p->cycle_end, $p->paid_on] = [substr($p->cycle_start, 0, 10), substr($p->cycle_end, 0, 10), substr($p->paid_on, 0, 10)];
-                $p->monthly = (float) $p->amount / max(1 / 31, CarbonImmutable::parse($p->cycle_start)->diffInMonths(CarbonImmutable::parse($p->cycle_end)->addDay()));
-            });
+        $payments = $this->payments();
         $first = $payments->groupBy('tenant_id')->map(fn ($p) => $p->min('cycle_start'));
         $topups = CreditTopup::acrossTenants()->whereNull('voided_at')->toBase()->get(['amount', 'currency', 'paid_on']);
         $from = CarbonImmutable::now()->startOfMonth()->subMonths($months - 1);
@@ -71,6 +67,21 @@ class Business
             'winning' => $this->winning($rows, $perWorkspace),
             'trials' => ['ended' => $ended->count(), 'paid' => $won, 'rate' => $ended->count() ? round(100 * $won / $ended->count(), 1) : null],
         ];
+    }
+
+    /** Each workspace with a paid cycle on this day and its monthly share. */
+    public function incomeOn(string $day): Collection
+    {
+        return $this->paying($this->payments(), $day);
+    }
+
+    private function payments(): Collection
+    {
+        return Payment::acrossTenants()->whereNull('voided_at')->where('amount', '>', 0)->orderBy('id')->toBase()->get(['tenant_id', 'amount', 'currency', 'cycle_start', 'cycle_end', 'paid_on'])
+            ->each(function ($p) {
+                [$p->cycle_start, $p->cycle_end, $p->paid_on] = [substr($p->cycle_start, 0, 10), substr($p->cycle_end, 0, 10), substr($p->paid_on, 0, 10)];
+                $p->monthly = (float) $p->amount / max(1 / 31, CarbonImmutable::parse($p->cycle_start)->diffInMonths(CarbonImmutable::parse($p->cycle_end)->addDay()));
+            });
     }
 
     /** What a super admin spent on ads, fairs or sales people in a month. 0 removes the entry. */

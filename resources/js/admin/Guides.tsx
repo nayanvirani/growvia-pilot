@@ -170,7 +170,6 @@ function AgentForm({ values, d }: { values: Values; d: SettingsData }) {
                             <Field label="AI credits for one full setup, at most" type="number" min={5} {...g.at('agent.max_credits')} required />
                             <Field label="Cost for one full setup, at most, USD" type="number" min={0} step="0.01" {...g.at('agent.max_cost')} required />
                             <Field label="Setups at the same time" type="number" min={1} {...g.at('agent.max_parallel')} hint="Others wait in line" required />
-                            <Check label="Paid AI first for posts and messages" hint="Better texts, but it costs more" value={g.value('agent.quality_first')} onValue={(v) => g.set('agent.quality_first', v)} />
                         </Card>
                         <Card title="Rules for every workspace">
                             <Bullets items={['Never publish, send or spend without the approval the tenant chose', 'Show the source of every fact', 'Never invent companies, contacts or numbers', 'Mark guesses as guesses']} />

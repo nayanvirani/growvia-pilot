@@ -140,7 +140,7 @@ class Prompts
 
         return $this->make('content', 'Write '.self::CONTENT_TYPES[$type].($channel ? " for {$channel}" : '').'.'.($source ? ' Rework approved_text for this channel: keep its message and its facts, add no new ones, and change length, opening and form so it does not read like a copy.' : ' Follow the brief and the brand voice.').$this->in($language).' image_idea says in one sentence which photo fits. In to_confirm list any fact you used that the data does not clearly state.',
             ['brief' => $brief, 'team_remarks' => self::remarks(), 'tried' => Experiments::tried(), 'approved_text' => $source?->only(['title', 'body']), 'product' => $product ? $product->only(['title', 'description', 'price', 'currency', 'url']) + self::known($product) : null, 'campaign' => $campaign?->only(['name', 'objective', 'channel', 'landing_url'])],
-            self::contentShape(), fn () => $this->draft($type, $source && $source->body ? Str::limit($source->body, 600) : $brief, $subject, $product->url ?? $campaign->landing_url ?? null), quality: true);
+            self::contentShape(), fn () => $this->draft($type, $source && $source->body ? Str::limit($source->body, 600) : $brief, $subject, $product->url ?? $campaign->landing_url ?? null));
     }
 
     /** A picture request is plain text. It carries the idea and the look of the shop, never prices or people's names. */
@@ -161,7 +161,7 @@ class Prompts
         return $this->make('content_plan', "Plan content for the next two weeks: {$posts} social posts (type social_caption or pin) and {$emails} e-mails (type email). Each one is about a different product or question buyers have. Without products, write about the business itself and use only what it says about itself.{$this->in()} product_id must be one of the listed ids, or 0. In to_confirm list any fact you used that the data does not clearly state.",
             ['products' => $products, 'ideas_from_research' => $ideas, 'team_remarks' => self::remarks(), 'tried' => Experiments::tried()],
             ['items' => [['type' => 'string', 'product_id' => 'integer'] + self::contentShape()]],
-            fn () => ['items' => $this->simplePlan($products, $posts, $emails)], quality: true);
+            fn () => ['items' => $this->simplePlan($products, $posts, $emails)]);
     }
 
     /** Plain texts for when no AI answers: about the products, or without any about the business itself. They claim nothing the owner did not say. */
@@ -186,7 +186,7 @@ class Prompts
             ['our_business' => $name, 'offer' => $offer, 'company' => $lead->only(['company', 'country', 'business_type', 'description']), 'evidence' => $lead->sources->map(fn ($s) => ['url' => $s->source_url, 'evidence' => array_intersect_key($s->evidence ?? [], array_flip(['title', 'description', 'excerpt']))])->all()],
             ['subject' => 'string', 'body' => 'string'],
             fn () => ['subject' => "{$name} and {$lead->company}", 'body' => "Hello {$lead->company} team,\n\nI am writing from {$name}. {$offer}\n\nWould a short conversation be useful? If this is not relevant, reply \"no\" and we will not contact you again.\n\nRegards,\n{$name}"],
-            personal: true, quality: true);
+            personal: true);
     }
 
     /** For a company that did not answer. */
@@ -198,7 +198,7 @@ class Prompts
             ['our_business' => $name, 'wish' => $wish, 'company' => $lead->only(['company', 'country', 'business_type']), 'earlier_message' => $earlier->only(['title', 'body'])],
             ['subject' => 'string', 'body' => 'string'],
             fn () => ['subject' => "Re: {$earlier->title}", 'body' => "Hello {$lead->company} team,\n\nI wrote to you a little while ago and wanted to ask if my message reached you.".($wish !== '' ? " {$wish}" : '')."\n\nIf it is not relevant, reply \"no\" and we will not contact you again.\n\nRegards,\n{$name}"],
-            personal: true, quality: true);
+            personal: true);
     }
 
     public function campaigns(array $products, array $markets, int $count): AiRequest
@@ -274,7 +274,7 @@ class Prompts
         return $this->make('translate', "Translate text into {$language} for buyers who speak it. It should read as if a native speaker wrote it for a shop, not word for word. Keep every fact, number, price, unit, size, product name, brand name and link exactly as it is, and add nothing. meta_title has at most 60 characters and meta_description at most 155. Leave a field empty when it is empty in text.",
             ['text' => ['title' => $item->title, 'body' => $item->body] + $meta],
             ['title' => 'string', 'body' => 'string', 'meta_title' => 'string', 'meta_description' => 'string', 'hashtags' => ['string'], 'faqs' => [['question' => 'string', 'answer' => 'string']]],
-            fn () => throw new UserError('Translating needs an AI provider, and none is ready right now. Try again later.'), quality: true);
+            fn () => throw new UserError('Translating needs an AI provider, and none is ready right now. Try again later.'));
     }
 
     /** Which language to write in: the one asked for, or the usual one of the shop. */
@@ -326,13 +326,13 @@ class Prompts
         ];
     }
 
-    private function make(string $task, string $instruction, array $data, array $shape, Closure $template, bool $personal = false, bool $quality = false): AiRequest
+    private function make(string $task, string $instruction, array $data, array $shape, Closure $template, bool $personal = false): AiRequest
     {
         $tenant = $this->context->tenant();
         $data += ['business' => array_intersect_key($tenant->profile ?? [], array_flip(['business_type', 'products', 'countries', 'language'])) + ['name' => $tenant->name], 'brand_voice' => $this->brand()?->only(['tone', 'audience', 'approved_claims', 'banned_phrases'])];
         // JSON_HEX_TAG keeps text copied from websites from closing the data block.
         $json = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE);
 
-        return new AiRequest($task, self::RULES, "<data>\n{$json}\n</data>\n\n{$instruction}", Schema::from($shape), $template, $personal, $quality);
+        return new AiRequest($task, self::RULES, "<data>\n{$json}\n</data>\n\n{$instruction}", Schema::from($shape), $template, $personal);
     }
 }

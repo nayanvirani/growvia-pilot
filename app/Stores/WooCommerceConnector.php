@@ -11,7 +11,7 @@ use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
 use Illuminate\Http\Request;
 
-class WooCommerceConnector implements Connector
+class WooCommerceConnector implements Connector, PriceWriter
 {
     private const PER_PAGE = 50;
 
@@ -62,6 +62,24 @@ class WooCommerceConnector implements Connector
     public function restoreListing(Integration $integration, Product $product, array $listing): void
     {
         $this->request($integration, 'put', 'products/'.rawurlencode($product->external_id), ['name' => $listing['title'], 'description' => $listing['description']]);
+    }
+
+    public function readPrice(Integration $integration, Product $product): float
+    {
+        $p = $this->request($integration, 'get', 'products/'.rawurlencode($product->external_id), ['_fields' => 'id,type,price,regular_price,sale_price'])->json();
+        if (! in_array($p['type'] ?? 'simple', ['simple', 'external'], true)) {
+            throw new ConnectorException('This product has variants with their own prices. Change them in your shop.', 'validation');
+        }
+        if (($p['sale_price'] ?? '') !== '') {
+            throw new ConnectorException('This product has a sale price. Change it in your shop, so that the sale stays right.', 'validation');
+        }
+
+        return (float) ($p['regular_price'] ?? $p['price'] ?? 0);
+    }
+
+    public function writePrice(Integration $integration, Product $product, string $price): void
+    {
+        $this->request($integration, 'put', 'products/'.rawurlencode($product->external_id), ['regular_price' => $price]);
     }
 
     public function registerWebhooks(Integration $integration, string $url): void

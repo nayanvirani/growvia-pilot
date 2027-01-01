@@ -11,6 +11,7 @@ use App\Http\Controllers\Tenant\ClientController;
 use App\Http\Controllers\Tenant\ConnectController;
 use App\Http\Controllers\Tenant\ContactController;
 use App\Http\Controllers\Tenant\ExperimentController;
+use App\Http\Controllers\Tenant\GuardController;
 use App\Http\Controllers\Tenant\HomeController;
 use App\Http\Controllers\Tenant\KeywordController;
 use App\Http\Controllers\Tenant\LeadController;
@@ -103,6 +104,11 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['run', 'appr
         });
         Route::put('/rules', 'rules')->middleware('can.do:workspace.manage');
     });
+    Route::controller(GuardController::class)->prefix('guard')->group(function () {
+        Route::get('/', 'show');
+        Route::post('/stop', 'stop')->middleware('can.do:workspace.manage');
+        Route::post('/start', 'start')->middleware('can.do:workspace.manage');
+    });
     Route::controller(ApprovalController::class)->prefix('approvals')->group(function () {
         Route::get('/', 'index');
         Route::middleware('can.do:approvals.review')->group(function () {
@@ -110,6 +116,7 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['run', 'appr
             Route::post('/{approval}', 'decide');
             Route::post('/{approval}/retry', 'retry');
             Route::post('/{approval}/undo', 'undo');
+            Route::post('/{approval}/later', 'later');
         });
     });
     Route::controller(ProductController::class)->prefix('products')->group(function () {
@@ -126,6 +133,7 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['run', 'appr
         Route::get('/', 'index');
         Route::put('/rules', 'rules')->middleware('can.do:content.write');
         Route::put('/costs', 'costs')->middleware('can.do:content.write');
+        Route::post('/{product}', 'change')->middleware(['can.do:content.write', 'feature:prices']);
     });
     Route::controller(ConnectController::class)->prefix('connect')->group(function () {
         Route::get('/', 'index');
@@ -307,6 +315,11 @@ Route::prefix('admin')->group(function () use ($twoFactor) {
             Route::get('/overview', 'overview');
             Route::get('/business', 'business');
             Route::put('/business/costs', 'saveCost');
+            Route::get('/costs', 'costs');
+            Route::get('/costs/export', 'exportCosts');
+            Route::get('/features', 'features');
+            Route::put('/features/{tenant}', 'customerFeature');
+            Route::post('/stop', 'stopAll');
             Route::get('/feedback', 'feedback');
             Route::get('/reliability', 'reliability');
             Route::get('/text-quality', 'texts');

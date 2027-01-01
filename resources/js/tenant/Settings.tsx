@@ -76,7 +76,7 @@ function WorkspaceForm({ w }: { w: WorkspaceData }) {
 }
 
 const CAN: [string, string][] = [['content.write', 'Write texts'], ['approvals.review', 'Approve'], ['stores.manage', 'Connect accounts'], ['members.manage', 'Manage team'], ['data.export', 'Export'], ['workspace.manage', 'See payments']];
-const ABILITIES: Record<string, string[]> = { owner: CAN.map(([k]) => k), admin: CAN.map(([k]) => k), marketer: ['content.write', 'data.export'], analyst: ['data.export'], readonly: [] };
+const ABILITIES: Record<string, string[]> = { owner: CAN.map(([k]) => k), admin: CAN.map(([k]) => k), approver: ['approvals.review'], marketer: ['content.write', 'data.export'], analyst: ['data.export'], readonly: [] };
 
 export function Team() {
     const { can, user, workspace } = useMe();

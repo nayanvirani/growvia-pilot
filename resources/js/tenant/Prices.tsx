@@ -64,7 +64,7 @@ export function Prices() {
     const write = can('content.write');
     const set = (v: Record<string, string>) => setParams(Object.fromEntries(Object.entries({ show, search: params.get('search') ?? '', ...v }).filter(([, x]) => x)));
     return (
-        <Page title="Price check" lead="See what stays for you after cost, fees, shipping and tax. The app never changes a price." back={['Products', '/products']}
+        <Page title="Price check" lead="See what stays for you after cost, fees, shipping and tax. A new price only reaches your shop after approval." back={['Products', '/products']}
             actions={write && q.data?.ready && !edit && <Button onClick={() => setEdit(true)}>Change fees and goal</Button>}>
             <Load q={q}>
                 {(d) => !d.ready && !write ? <Card><Mut>Nobody has entered your fees yet.</Mut></Card> : !d.ready ? (
@@ -91,13 +91,27 @@ export function Prices() {
     );
 }
 
+/** A new price for one product. It goes to approval, and the limits of the owner count. */
+function NewPrice({ id, start, currency }: { id: number; start: string; currency: string | null }) {
+    const { send, busy, errors } = useSend();
+    const [price, setPrice] = useState(start);
+    return (
+        <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); send({ path: `/prices/${id}`, body: { price }, say: 'Sent. It waits under Approvals.' }); }}>
+            <Field label={`New price${currency ? `, ${currency}` : ''}`} type="number" min={0.01} step="any" value={price} onValue={setPrice} error={errors.price} hint="Goes to your shop after approval" required />
+            <Button submit busy={busy}>Ask for approval</Button>
+        </form>
+    );
+}
+
 /** On the page of one product. */
-export function PriceCard({ p }: { p: { price: string | null; currency: string | null; unit_cost: string | null; prices: { ready: boolean; rules: Rules; check: PriceCheck | null } } }) {
+export function PriceCard({ p }: { p: { id: number; variants?: number | null; store?: { platform: string } | null; price: string | null; currency: string | null; unit_cost: string | null; prices: { ready: boolean; rules: Rules; check: PriceCheck | null } } }) {
     const { ready, rules, check: c } = p.prices;
+    const { can, has } = useMe();
+    const change = can('content.write') && has('prices') && ['shopify', 'woocommerce'].includes(p.store?.platform ?? '') && !(Number(p.variants) > 1) && Number(p.price) > 0;
     const m = (v: number | null) => (v === null ? 'Not possible' : money(v, p.currency));
     if (!ready || !c) {
         const why = !ready ? 'Enter your fees and what this product costs you to see what stays for you.' : p.currency !== rules.currency ? `Your fees are in ${rules.currency}, so this product cannot be checked.` : Number(p.price) > 0 ? 'Enter what this product costs you.' : 'This product has no price.';
-        return <Card title="Price check"><Mut>{why}</Mut><Button to="/products/prices">Open the price check</Button></Card>;
+        return <Card title="Price check"><Mut>{why}</Mut><Button to="/products/prices">Open the price check</Button>{change && <NewPrice key={p.price} id={p.id} start={p.price ?? ''} currency={p.currency} />}</Card>;
     }
     return (
         <Card title="Price check" action={verdict(c, rules)}>
@@ -105,7 +119,8 @@ export function PriceCard({ p }: { p: { price: string | null; currency: string |
             <Table head={['Limit', 'Price']} rows={[['Lowest price without a loss', m(c.lowest)], [`Price for your goal of ${number(rules.margin)}%`, m(c.wanted)]]} />
             <b>If you give a discount</b>
             <Bullets items={c.discounts.map((d) => `${d.percent}% off, ${money(d.price, p.currency)}: ${d.left < 0 ? `you lose ${m(-d.left)} a piece.` : d.more === null ? 'nothing stays.' : `${m(d.left)} stays. You must sell ${number(d.more)}% more pieces to earn the same.`}`)} />
-            <Mut small>This is arithmetic, not a forecast. Change the price in your shop if you agree.</Mut>
+            <Mut small>This is arithmetic, not a forecast.</Mut>
+            {change ? <NewPrice key={p.price} id={p.id} start={String(c.wanted !== null && c.margin < rules.margin ? c.wanted : p.price)} currency={p.currency} /> : <Mut small>Change the price in your shop if you agree.</Mut>}
             <Button to="/products/prices">Costs and fees</Button>
         </Card>
     );

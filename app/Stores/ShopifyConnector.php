@@ -11,7 +11,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 
-class ShopifyConnector implements Connector
+class ShopifyConnector implements Connector, PriceWriter
 {
     private int $pageSize = 50;
 
@@ -128,6 +128,26 @@ class ShopifyConnector implements Connector
     public function restoreListing(Integration $integration, Product $product, array $listing): void
     {
         $this->update($integration, ['id' => $product->external_id, 'title' => $listing['title'], 'descriptionHtml' => $listing['description'], 'seo' => ['title' => $listing['meta_title'], 'description' => $listing['meta_description']]]);
+    }
+
+    public function readPrice(Integration $integration, Product $product): float
+    {
+        return (float) $this->onlyVariant($integration, $product)['price'];
+    }
+
+    public function writePrice(Integration $integration, Product $product, string $price): void
+    {
+        $result = $this->graphql($integration, 'mutation($productId: ID!, $variants: [ProductVariantsBulkInput!]!) { productVariantsBulkUpdate(productId: $productId, variants: $variants) { userErrors { field message } } }',
+            ['productId' => $product->external_id, 'variants' => [['id' => $this->onlyVariant($integration, $product)['id'], 'price' => $price]]]);
+        $this->assertNoUserErrors($result['productVariantsBulkUpdate']);
+    }
+
+    private function onlyVariant(Integration $integration, Product $product): array
+    {
+        $p = $this->graphql($integration, 'query($id: ID!) { product(id: $id) { variants(first: 2) { nodes { id price } } } }', ['id' => $product->external_id])['product']
+            ?? throw new ConnectorException('This product is no longer in your store.', 'validation');
+
+        return count($p['variants']['nodes']) === 1 ? $p['variants']['nodes'][0] : throw new ConnectorException('This product has variants with their own prices. Change them in your shop.', 'validation');
     }
 
     private function update(Integration $integration, array $input): void

@@ -7,16 +7,16 @@ export type Guide = { name: string; about: string; lead: string; kind: 'store' |
 export const GUIDES: Record<string, Guide> = {
     shopify: {
         name: 'Shopify', kind: 'store', about: 'Sign in and approve. 2 minutes.', lead: 'About 2 minutes. You need the store owner’s sign-in, or staff access to apps.', need: ['Your store address, for example my-shop.myshopify.com'],
-        approve: 'Shopify opens and lists the permissions. Check the store name, then press **Install**.', after: 'Products load first, then orders. A large catalogue can take several minutes.', may: ['Read products and orders', 'Update a listing, only after you approve it here'],
+        approve: 'Shopify opens and lists the permissions. Check the store name, then press **Install**.', after: 'Products load first, then orders. A large catalogue can take several minutes.', may: ['Read products and orders', 'Change a listing or a price, only after approval or inside your own rules'],
         fix: ['**Wrong store opened:** sign out of Shopify and start again.', '**Permission missing:** ask the store owner to approve the app.'],
     },
     woocommerce: {
         name: 'WooCommerce', kind: 'store', about: 'Uses a key from WordPress. 5 minutes.', lead: 'About 5 minutes. You need administrator access to WordPress.', need: ['Your shop address, starting with https://', 'A WordPress administrator account'], after: 'We test the key first. If it works, your products start loading.',
-        may: ['Read products and orders', 'Update a listing, only after you approve it here'], fix: ['**Not found:** permalinks are set to Plain, or the address is wrong.', '**Not allowed:** the key has no Read/Write permission.', '**No answer:** a security plugin or firewall may block the connection.'],
+        may: ['Read products and orders', 'Change a listing or a price, only after approval or inside your own rules'], fix: ['**Not found:** permalinks are set to Plain, or the address is wrong.', '**Not allowed:** the key has no Read/Write permission.', '**No answer:** a security plugin or firewall may block the connection.'],
     },
     etsy: {
         name: 'Etsy', kind: 'store', about: 'Sign in and approve. 2 minutes.', lead: 'About 2 minutes. Sign in as the shop owner.', need: ['Your Etsy e-mail and password. You enter them at Etsy, never here'], approve: 'Check that the right shop is shown, then allow access.', after: 'Active listings and orders load. They update once an hour.',
-        may: ['Read your shop, listings and orders', 'Update a listing, only after you approve it here'], fix: ['**No shop found:** this Etsy account has no open shop.', '**Title refused:** Etsy allows at most 140 characters.'],
+        may: ['Read your shop, listings and orders', 'Update a listing, only after approval or inside your own rules'], fix: ['**No shop found:** this Etsy account has no open shop.', '**Title refused:** Etsy allows at most 140 characters.'],
     },
     alibaba: {
         name: 'Alibaba.com', kind: 'store', about: 'Products only. Sign in as a seller.', lead: 'For suppliers. It brings in products, not orders.', need: ['Your Alibaba.com seller account'], approve: 'Sign in as the seller and allow access.', after: 'Your products load and update once an hour.', may: ['Read your products'],
@@ -28,7 +28,7 @@ export const GUIDES: Record<string, Guide> = {
     },
     meta: {
         name: 'Facebook and Meta ads', kind: 'channel', about: 'Publish posts and read ad results.', lead: 'Publish to your Page and see ad results.', need: ['A Facebook account with access to your Page', 'Access to the ad account, if you want ad results'], approve: 'Tick your Page and, if you use ads, the ad account. Leave the permissions on.', after: '',
-        pick: 'Choose the Page and the ad account', may: ['Publish a post, only after you approve it', 'Read ad results. It never changes ads or budgets'], fix: ['**Your Page is missing:** connect again and tick it.', '**Facebook says the app is not available:** your provider is still waiting for Meta’s review.'], make: 'social_caption',
+        pick: 'Choose the Page and the ad account', may: ['Publish a post, only after approval or inside your own rules', 'Read ad results. It never changes ads or budgets'], fix: ['**Your Page is missing:** connect again and tick it.', '**Facebook says the app is not available:** your provider is still waiting for Meta’s review.'], make: 'social_caption',
     },
     google: {
         name: 'Google', kind: 'channel', about: 'Read Analytics and Ads results.', lead: 'See Analytics and Ads results next to your campaigns.', need: ['The Google account that can open your Analytics property', 'Access to Google Ads, if you use it'],
@@ -36,12 +36,12 @@ export const GUIDES: Record<string, Guide> = {
         fix: ['**No properties listed:** this Google account has no access. Ask for Viewer access.', '**A campaign has no results:** use the tracking link from the campaign page.'],
     },
     pinterest: {
-        name: 'Pinterest', kind: 'channel', about: 'Publish Pins to your boards.', lead: 'Publish Pins to your own boards.', need: ['A Pinterest business account', 'At least one board'], approve: 'Allow access to boards and Pins.', after: '', pick: 'Choose your usual board', may: ['See your boards', 'Create a Pin, only after you approve it'],
+        name: 'Pinterest', kind: 'channel', about: 'Publish Pins to your boards.', lead: 'Publish Pins to your own boards.', need: ['A Pinterest business account', 'At least one board'], approve: 'Allow access to boards and Pins.', after: '', pick: 'Choose your usual board', may: ['See your boards', 'Create a Pin, only after approval or inside your own rules'],
         fix: ['**No boards listed:** create one at Pinterest, then press Refresh.', '**Others cannot see the Pin:** your provider still has trial access.'], make: 'pin',
     },
     mailchimp: {
         name: 'Mailchimp', kind: 'channel', about: 'Send e-mail campaigns.', lead: 'Send approved e-mails to people who signed up.', need: ['A Mailchimp account', 'An audience of people who agreed to get e-mail'], approve: 'Sign in and allow access.', after: '', pick: 'Choose your audience',
-        may: ['See your audiences', 'Send a campaign, only after you approve it', 'Read opens and clicks'], fix: ['**Sending refused:** verify your sender address in Mailchimp first.'], make: 'email',
+        may: ['See your audiences', 'Send a campaign, only after approval or inside your own rules', 'Read opens and clicks'], fix: ['**Sending refused:** verify your sender address in Mailchimp first.'], make: 'email',
     },
 };
 

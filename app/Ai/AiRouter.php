@@ -30,6 +30,9 @@ class AiRouter
 
     public function run(AiRequest $request): AiResult
     {
+        if (config('growvia.stopped')) {
+            throw new AiException('Your provider has paused all AI work for a moment. Try again later.');
+        }
         $usage = $this->limits->spend(1, ['user_id' => Audit::userId(), 'agent_run_id' => $this->agentRunId, 'task' => $request->task, 'prompt_version' => Prompts::version()]);
         try {
             $result = $this->answer($request);
@@ -55,9 +58,11 @@ class AiRouter
             }
             $providers = $providers->reject(fn ($p) => $p->config['trains'] ?? false)->values();
         }
-        if ($request->quality && config('growvia.agent.quality_first')) {
-            $providers = $providers->sortBy(fn ($p) => ($p->config['price_out'] ?? 0) > 0 ? 0 : 1)->values();
-        }
+        $price = fn ($p) => (float) ($p->config['price_out'] ?? 0);
+        $providers = match (config("growvia.ai.route.{$request->level()}")) {
+            'cheap' => $providers->sortBy($price)->values(), 'strong' => $providers->sortByDesc($price)->values(),
+            'paid' => $providers->sortBy(fn ($p) => $price($p) > 0 ? 0 : 1)->values(), default => $providers,
+        };
         $answer = $this->first($providers->all(), fn ($p) => $this->client($p)->generate($request, $p->name, $p->config), fn (AiResult $r) => $r->cost);
         if ($answer) {
             return $answer;

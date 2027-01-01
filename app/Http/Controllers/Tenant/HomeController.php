@@ -50,8 +50,8 @@ class HomeController extends Controller
             'content' => Metrics::counts(ContentItem::class, ['open' => "status IN ('draft', 'review', 'approved')", 'scheduled' => "status = 'scheduled'"]),
             'runs' => Metrics::counts(WorkflowRun::class, ['total' => 'created_at >= ?', 'failed' => "status = 'failed' AND created_at >= ?"], [$week, $week]),
             'tasks' => Metrics::counts(Task::class, ['open' => "status = 'open'", 'due' => "status = 'open' AND due_on <= ?"], [now()->toDateString()]),
-            'pending' => Approval::where('status', 'pending')->count(),
-            'approvals' => Approval::where('status', 'pending')->latest('id')->limit(4)->get(['id', 'title', 'action_type']),
+            'pending' => Approval::open()->count(),
+            'approvals' => Approval::open()->orderByDesc('risk')->latest('id')->limit(4)->get(['id', 'title', 'action_type']),
             'weakest' => Product::where('score', '<', 80)->orderBy('score')->limit(4)->get(['id', 'title', 'score', 'images']),
             'connections' => [
                 ...Store::where('status', '!=', 'disconnected')->get(['id', 'name', 'platform', 'status', 'last_synced_at'])->map(fn ($s) => $s->only(['name', 'status']) + ['kind' => $s->platform, 'at' => $s->last_synced_at]),
@@ -70,7 +70,8 @@ class HomeController extends Controller
         return [
             'plan' => $sub->notice() + ['managed' => $context->tenant()->parent_id !== null],
             'broken' => Trouble::broken(),
-            'pending' => Approval::where('status', 'pending')->count(), 'unread' => Alert::whereNull('read_at')->count(),
+            'stopped' => $context->tenant()->stopped_at ? ['at' => $context->tenant()->stopped_at, 'by' => $context->tenant()->stopped_by] : null, 'provider_stopped' => (bool) config('growvia.stopped'),
+            'pending' => Approval::open()->count(), 'unread' => Alert::whereNull('read_at')->count(),
             'items' => Alert::latest('id')->limit(15)->get(['id', 'level', 'message', 'link', 'read_at', 'created_at']),
             'news' => Announcement::visibleTo($context->tenant())->whereDoesntHave('readers', fn ($q) => $q->whereKey(auth()->id()))->latest('id')->limit(3)->get(self::NEWS),
             'working' => config('queue.default') === 'sync' || (int) Cache::get('worker:main', 0) > now()->subMinutes(5)->getTimestamp(),

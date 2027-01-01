@@ -1,10 +1,10 @@
 import type { Tone } from '../lib/ui';
 
 export type Brand = { name: string; logo_url?: string; support_email?: string };
-export type Workspace = { id: number; name: string; timezone: string; plan: string; suspended: boolean; client: boolean; brand: Brand | null; role: string; onboarded: boolean; abilities: string[] };
+export type Workspace = { id: number; name: string; timezone: string; plan: string; suspended: boolean; client: boolean; brand: Brand | null; role: string; onboarded: boolean; abilities: string[]; features: string[] };
 export type Me = { user: { id: number; name: string; email: string; pending_email: string | null; verified: boolean; two_factor: boolean }; agree: Record<string, number>; tenants: Workspace[] };
 export type PlanState = { status: string; period_end: string; read_only_at: string; trial: boolean; ending: boolean; claimed: boolean };
-export type Notices = { plan: PlanState & { managed: boolean }; broken: { name: string; provider: string }[]; pending: number; unread: number; items: { id: number; level: string; message: string; link: string | null; read_at: string | null; created_at: string }[]; working: boolean; to_connect: number; news: NewsItem[] };
+export type Notices = { plan: PlanState & { managed: boolean }; broken: { name: string; provider: string }[]; stopped: { at: string; by: string | null } | null; provider_stopped: boolean; pending: number; unread: number; items: { id: number; level: string; message: string; link: string | null; read_at: string | null; created_at: string }[]; working: boolean; to_connect: number; news: NewsItem[] };
 export type NewsItem = { id: number; title: string; body: string; link: string | null; tone: string; created_at: string };
 export type Usage = { key: string; label: string; used: number; limit: number; extra?: number }[];
 export type AgentStep = { key: string; title: string; about: string; status: 'todo' | 'now' | 'done' | 'skipped' | 'failed'; note: string | null; link: string | null; started?: string };
@@ -40,6 +40,6 @@ export const STATUS: Record<string, [string, Tone]> = {
     planning: ['Planning', 'off'], active: ['Active', 'ok'], finished: ['Finished', 'off'], complete: ['Finished', 'ok'],
     trialing: ['Trial', 'info'], past_due: ['Payment overdue', 'wait'], expired: ['Read-only', 'bad'], suspended: ['Suspended', 'bad'],
 };
-export const ROLES: Record<string, string> = { owner: 'Owner', admin: 'Admin', marketer: 'Marketer', analyst: 'Analyst', readonly: 'Read-only' };
+export const ROLES: Record<string, string> = { owner: 'Owner', admin: 'Admin', approver: 'Approver', marketer: 'Marketer', analyst: 'Analyst', readonly: 'Read-only' };
 export const scoreTone = (n: number): Tone => (n >= 80 ? 'ok' : n >= 50 ? 'wait' : 'bad');
 export const FIGURES: Record<string, string> = { meta_ads: 'Meta ads', google_ads: 'Google Ads', google_analytics: 'Google Analytics', mailchimp: 'Mailchimp', pinterest: 'Pinterest' };

@@ -8,6 +8,7 @@ import { Mut, Note, Pill } from '../lib/ui';
 import { useMe } from './me';
 import { Search } from './Search';
 import { News } from './News';
+import { StopButton, StopNotice } from './Guard';
 import type { Notices } from './types';
 
 const NAV: [string, [string, LucideIcon, string][]][] = [
@@ -64,6 +65,7 @@ export function Frame() {
             <div className="min-w-0 flex-1 pb-20 md:pb-0">
                 <Header notices={notices} openMenu={() => setMenu(true)} />
                 <main id="main" className="mx-auto flex max-w-[1240px] flex-col gap-5 px-4 py-6 md:px-8 md:py-7">
+                    <StopNotice notices={notices} />
                     <PlanNotice notices={notices} zone={workspace.timezone} />
                     <BrokenNotice broken={notices?.broken} />
                     <News items={notices?.news ?? []} />
@@ -119,6 +121,7 @@ function Header({ notices, openMenu }: { notices?: Notices; openMenu: () => void
                 <div className="min-w-0 truncate"><b>{workspace.name}</b> <span className="text-mut hidden sm:inline">{workspace.client ? '' : `${workspace.plan} plan`}</span></div>
             </div>
             <div ref={box} className="relative flex items-center gap-1 md:gap-3">
+                <StopButton notices={notices} />
                 <Search pages={NAV.flatMap(([, items]) => items).filter(([, , to]) => to !== '/customers' || can('content.write')).map(([label, , to]): [string, string] => [label, to]).concat([['Help', '/help']])} />
                 <Link to="/help" aria-label="Help" className="hidden min-h-11 items-center gap-1.5 font-semibold sm:flex"><CircleHelp size={18} aria-hidden />Help</Link>
                 <button aria-label={`Notices, ${notices?.unread ?? 0} unread`} aria-expanded={open === 'bell'} className="relative flex size-11 items-center justify-center" onClick={bell}>

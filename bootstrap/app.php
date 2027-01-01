@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Middleware\RequireAbility;
+use App\Http\Middleware\RequireFeature;
 use App\Http\Middleware\ResolveTenant;
 use App\Http\Middleware\SecurityHeaders;
 use App\Http\Middleware\SuperAdmin;
@@ -23,7 +24,7 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->append(SecurityHeaders::class);
-        $middleware->alias(['tenant' => ResolveTenant::class, 'can.do' => RequireAbility::class, 'super' => SuperAdmin::class]);
+        $middleware->alias(['tenant' => ResolveTenant::class, 'can.do' => RequireAbility::class, 'feature' => RequireFeature::class, 'super' => SuperAdmin::class]);
         // The tenant must be known before route models are looked up.
         $middleware->prependToPriorityList(SubstituteBindings::class, ResolveTenant::class);
         $middleware->preventRequestForgery(except: ['webhooks/*']);

@@ -7,6 +7,7 @@ return [
     'roles' => [
         'owner' => ['*'],
         'admin' => ['workspace.manage', 'members.manage', 'stores.manage', 'content.write', 'workflows.manage', 'approvals.review', 'data.export', 'audit.view'],
+        'approver' => ['approvals.review'],
         'marketer' => ['content.write', 'workflows.manage', 'data.export'],
         'analyst' => ['data.export'],
         'readonly' => [],
@@ -25,12 +26,19 @@ return [
     'low_stock_threshold' => 5,
     'webhook_base_url' => null,
 
-    'billing' => ['trial_days' => 14, 'trial_plan' => 'growth', 'grace_days' => 7, 'reminder_days' => 7, 'instructions' => null, 'receipt_from' => null],
+    // Stops the AI work of every customer at once.
+    'stopped' => false,
+    // Who has which part of the app. See App\Platform\Features.
+    'features' => ['alone' => 'all', 'prices' => 'all'],
+
+    'billing' => ['trial_days' => 14, 'trial_plan' => 'growth', 'grace_days' => 7, 'reminder_days' => 7, 'instructions' => null, 'receipt_from' => null, 'usd_rate' => 0],
 
     'ai' => [
         // When every provider is resting: "wait" or "template".
         'when_resting' => 'wait',
         'protect_personal' => true,
+        // Which provider goes first for each kind of work: order, cheap, paid or strong.
+        'route' => ['simple' => 'order', 'texts' => 'order', 'plans' => 'order'],
         'picture_credits' => 5,
     ],
 
@@ -45,7 +53,8 @@ return [
         'max_credits' => 40,
         'max_cost' => 0.5,
         'max_parallel' => 3,
-        'quality_first' => false,
+        'max_steps' => 6,
+        'max_minutes' => 30,
         // off, ai (the AI provider's own search), brave, tavily or searxng
         'search' => 'off',
         'search_url' => null,

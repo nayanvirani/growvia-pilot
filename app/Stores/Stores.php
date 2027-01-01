@@ -146,6 +146,24 @@ class Stores
             ? ['description' => $connector->shownDescription($product->store->integration, $product)] + $original : $original;
     }
 
+    /** The price the shop asks right now. */
+    public function price(Product $product): float
+    {
+        return $this->priced($product)->readPrice($product->store->integration, $product);
+    }
+
+    public function setPrice(Product $product, float $price): void
+    {
+        $this->priced($product)->writePrice($product->store->integration, $product, number_format($price, 2, '.', ''));
+    }
+
+    private function priced(Product $product): PriceWriter
+    {
+        $connector = $this->writable($product);
+
+        return $connector instanceof PriceWriter ? $connector : throw new ConnectorException('Prices of this shop cannot be changed from here.', 'validation');
+    }
+
     /** Puts back a text that was read with original(). */
     public function restore(Product $product, array $listing): void
     {

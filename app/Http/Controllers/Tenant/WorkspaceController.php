@@ -79,7 +79,7 @@ class WorkspaceController extends Controller
 
     public function invite(Request $request, PlanLimits $limits)
     {
-        $data = $request->validate(['email' => 'required|email|max:190', 'role' => ['required', Rule::in(['admin', 'marketer', 'analyst', 'readonly'])]]);
+        $data = $request->validate(['email' => 'required|email|max:190', 'role' => ['required', Rule::in(['admin', 'approver', 'marketer', 'analyst', 'readonly'])]]);
         $data['email'] = mb_strtolower($data['email']);
         $tenant = $this->context->tenant();
         if ($tenant->users()->where('email', $data['email'])->exists()) {
@@ -89,7 +89,7 @@ class WorkspaceController extends Controller
         $token = Str::random(48);
         $limits->within('members', fn () => Invitation::create($data + ['token_hash' => hash('sha256', $token), 'invited_by' => $request->user()->id, 'expires_at' => now()->addDays(7)]));
         $url = url("/invite/{$token}");
-        Notification::route('mail', $data['email'])->notify((new WorkspaceInvitation($tenant->name, $data['role'] === 'readonly' ? 'a viewer' : $data['role'], $url))->brandedFor($tenant));
+        Notification::route('mail', $data['email'])->notify((new WorkspaceInvitation($tenant->name, ['readonly' => 'a viewer', 'approver' => 'somebody who approves'][$data['role']] ?? $data['role'], $url))->brandedFor($tenant));
         Audit::log('member.invited', $data['email'], ['role' => $data['role']]);
 
         // Shown once, so it can also be shared by hand.

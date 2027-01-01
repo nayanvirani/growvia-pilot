@@ -6,6 +6,7 @@ use App\Ai\AiException;
 use App\Ai\Writer;
 use App\Approvals\Approvals;
 use App\Billing\Billing;
+use App\Guard\Rules;
 use App\Jobs\RunWorkflow;
 use App\Models\Campaign;
 use App\Models\ContentItem;
@@ -43,7 +44,7 @@ class WorkflowEngine
         'monday-report' => ['name' => 'Monday report', 'about' => 'Every Monday at 09:00, create the weekly report', 'trigger' => 'schedule', 'trigger_config' => ['frequency' => 'weekly', 'weekday' => 1, 'time' => '09:00'], 'steps' => [['type' => 'action', 'action' => 'create_report']]],
     ];
 
-    public function __construct(private TenantContext $context, private Billing $billing) {}
+    public function __construct(private TenantContext $context, private Billing $billing, private Rules $guard) {}
 
     public function fire(string $trigger, array $context, string $key): void
     {
@@ -66,7 +67,7 @@ class WorkflowEngine
 
     public function start(Workflow $workflow, array $context, string $key): ?WorkflowRun
     {
-        if (! $this->billing->current($this->context->tenant())->usable()) {
+        if (! $this->billing->current($this->context->tenant())->usable() || $this->guard->stopped()) {
             return null;
         }
         try {
@@ -96,6 +97,11 @@ class WorkflowEngine
         while ($run->step < count($run->steps)) {
             if ($run->workflow->status === 'paused' && $run->workflow->trigger !== 'manual') {
                 $run->update(['status' => 'waiting', 'resume_at' => null]);
+
+                return;
+            }
+            if ($this->guard->stopped()) {
+                $run->update(['status' => 'waiting', 'resume_at' => now()]); // Goes on at this step after the next start.
 
                 return;
             }
@@ -179,23 +185,32 @@ class WorkflowEngine
 
                 return ['done', 'Notice shown', []];
             case 'draft_listing':
+                $this->assertMay('drafts');
                 $item = app(Writer::class)->listing($this->product($context));
 
                 return ['done', 'Better listing written', ['content_item_id' => $item->id]];
             case 'draft_content':
+                $this->assertMay('drafts');
                 $item = app(Writer::class)->content($step['content_type'] ?? 'social_caption', null, $text ?: 'Introduce this product', isset($context['product_id']) ? $this->product($context) : null);
 
                 return ['done', 'Draft written', ['content_item_id' => $item->id]];
             case 'ask_approval':
-                app(Approvals::class)->request(ContentItem::find($context['content_item_id'] ?? 0) ?? throw new UserError('There is no draft to approve. Add a step that writes one first.'));
+                $item = ContentItem::find($context['content_item_id'] ?? 0) ?? throw new UserError('There is no draft to approve. Add a step that writes one first.');
 
-                return ['done', 'Approval requested', []];
+                return ['done', app(Approvals::class)->offer($item, 'Your automation wrote this.', ask: true) ? 'Approval requested' : 'Kept as a draft, because your rules say the AI never does this', []];
             case 'create_report':
                 app(Metrics::class)->weekly();
 
                 return ['done', 'Report created', []];
         }
         throw new UserError('This step is not known.');
+    }
+
+    private function assertMay(string $kind): void
+    {
+        if ($this->guard->may($kind) === 'never') {
+            throw new UserError('Your rules say that the AI never does this. An owner or admin can change that under AI Agent, What it may do.');
+        }
     }
 
     /** @return array{0: string, 1: string} */

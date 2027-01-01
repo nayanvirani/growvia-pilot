@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Tenant;
 
 use App\Contacts\Contacts;
+use App\Guard\Rules;
 use App\Http\Controllers\Controller;
 use App\Jobs\SendContacts;
 use App\Models\ChannelAccount;
@@ -97,6 +98,7 @@ class ContactController extends Controller
     /** People decide this themselves with a confirmation; the agent and automations cannot start it. */
     public function send(Request $request)
     {
+        app(Rules::class)->assertRunning();
         $data = $request->validate(['account_id' => 'required|integer', 'audience' => 'required|string|max:100', 'confirmed' => 'accepted']);
         $account = ChannelAccount::where('provider', 'mailchimp')->where('status', 'connected')->findOrFail($data['account_id']);
         $list = array_find($account->options['publish'] ?? [], fn ($l) => $l['id'] === $data['audience']) ?? throw new UserError('Choose an audience.');

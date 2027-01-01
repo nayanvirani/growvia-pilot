@@ -12,6 +12,8 @@ use App\Billing\PlanLimits;
 use App\Campaigns\Experiments;
 use App\Catalog\Catalog;
 use App\Catalog\Keywords;
+use App\Catalog\Prices;
+use App\Guard\Rules;
 use App\Leads\DirectorySearch;
 use App\Leads\Leads;
 use App\Models\AgentRun;
@@ -46,7 +48,7 @@ class Specialists
 
     private array $rules;
 
-    public function __construct(private TenantContext $context, private Agent $agent, private AiRouter $ai, private Prompts $prompts, private Writer $writer, private Approvals $approvals, private PlanLimits $limits) {}
+    public function __construct(private TenantContext $context, private Agent $agent, private AiRouter $ai, private Prompts $prompts, private Writer $writer, private Approvals $approvals, private PlanLimits $limits, private Rules $guard) {}
 
     /** @return array{0: string, 1: ?string} */
     public function run(AgentRun $run, string $key, array $args): array
@@ -54,8 +56,12 @@ class Specialists
         [$this->run, $this->tenant] = [$run, $this->context->tenant()];
         $this->rules = Agent::rules($this->tenant);
 
+        if (! in_array($key, ['business', 'brand', 'market', 'automations'], true) && $this->guard->may(Agent::kindOf($key)) === 'never') {
+            throw new Skip('Your rules say that I never do this. An owner or admin can change that under “What it may do”.');
+        }
+
         return match ($key) {
-            'business' => $this->business(), 'brand' => $this->brand(), 'market' => $this->market(), 'keywords' => $this->keywords(), 'competitors' => $this->competitors(),
+            'prices' => $this->prices($args), 'business' => $this->business(), 'brand' => $this->brand(), 'market' => $this->market(), 'keywords' => $this->keywords(), 'competitors' => $this->competitors(),
             'listings' => $this->listings($args), 'buyers' => $this->buyers($args), 'outreach' => $this->outreach($args), 'content' => $this->content($args), 'campaigns' => $this->campaigns($args),
             'automations' => $this->automations(), 'research' => $this->research($args), 'task' => $this->task($args), 'results' => $this->results(),
         };
@@ -153,7 +159,7 @@ class Specialists
                 break;
             }
             $item = $this->writer->listing($product);
-            $this->approvals->request($item);
+            $this->approvals->offer($item, $this->weak($product));
             $before += $product->score;
             $after += Catalog::score($product->replicate()->fill(['title' => $item->title, 'description' => $item->body, 'meta_title' => $item->meta['meta_title'], 'meta_description' => $item->meta['meta_description']]))['score'];
             $done++;
@@ -167,7 +173,45 @@ class Specialists
             $note .= '. '.(count($chosen) - $done).' left out: '.($done < $products->count() ? 'the limit for AI credits was reached' : 'they already have a new text or a draft');
         }
 
-        return [$note, '/approvals?show=listings'];
+        return [$note, $this->guard->may('listings') === 'never' ? '/studio' : '/approvals?show=listings'];
+    }
+
+    /** What is wrong with a listing now, in words for the reviewer. */
+    private function weak(Product $product): string
+    {
+        $open = array_column(array_filter(Catalog::score($product)['checks'], fn ($c) => ! $c['passed']), 'label');
+
+        return "The listing scores {$product->score} of 100.".($open ? ' Missing: '.lcfirst(implode(', ', array_slice($open, 0, 4))).'.' : '');
+    }
+
+    /** Arithmetic only: no price and no cost goes to an AI. Steps stay inside the owner's limit. */
+    private function prices(array $args): array
+    {
+        if ($this->tenant->pricing === null) {
+            throw new Skip('I do not know your fees yet. Enter them under Products, Price check.');
+        }
+        $rules = Prices::rules($this->tenant);
+        $limit = $this->rules['limits']['price_change'];
+        $done = 0;
+        foreach (Prices::list($rules)->where('margin', '<', $rules['margin'])->whereHas('store', fn ($q) => $q->whereIn('platform', ['shopify', 'woocommerce'])->where('status', 'connected'))->limit(50)->pluck('id') as $id) {
+            $product = Product::with('store')->find($id);
+            $check = Prices::check($product, $rules);
+            // Rounded down to whole units, so the step never passes the limit.
+            $new = min($check['wanted'] ?? INF, floor((float) $product->price * (1 + $limit / 100)));
+            if ($new === INF || $new <= (float) $product->price) {
+                continue;
+            }
+            try {
+                $this->approvals->price($product, $new, null, "Only {$check['margin']}% stays for you now. Your goal is {$rules['margin']}%.");
+            } catch (UserError) {
+                continue; // It has variants, already waits, or even this price would stay below the lowest margin.
+            }
+            if (++$done >= min(10, max(1, (int) ($args['count'] ?? 5)))) {
+                break;
+            }
+        }
+
+        return $done ? [$this->many($done, 'new price').' to check', '/approvals?show=prices'] : throw new Skip('I found no price that I can improve inside your limits.');
     }
 
     private function buyers(array $args): array
@@ -239,7 +283,7 @@ class Specialists
             if (! $this->mayGoOn($written)) {
                 break;
             }
-            $this->approvals->request($this->writer->outreach($lead, $offer));
+            $this->approvals->offer($this->writer->outreach($lead, $offer), $lead->fit_score ? "This company fits your ideal customer with {$lead->fit_score} of 100." : null);
             $written++;
         }
 
@@ -267,8 +311,7 @@ class Specialists
         foreach ($items as $item) {
             $product = $byId[$item->product_id] ?? null;
             $item->update(['scheduled_at' => $day->utc(), 'meta' => $item->meta + array_filter(['image_url' => $product?->images[0] ?? null, 'link' => $product?->url ?? $this->tenant->shop_url])]);
-            $approval = $this->approvals->request($item);
-            $this->autopost($item, $approval);
+            $this->approvals->offer($item, $product ? "Shows {$product->title}. No other post is planned for {$day->format('j M')}." : "No other post is planned for {$day->format('j M')}.");
             $scheduled[] = $day;
             $day = $this->weekday($day->addDay());
         }
@@ -276,14 +319,6 @@ class Specialists
         $mails = count(array_filter($items, fn ($i) => $i->type === 'email'));
 
         return [implode(' and ', array_filter([$this->many(count($items) - $mails, 'post'), $mails ? $this->many($mails, 'e-mail') : null])).", from {$scheduled[0]->format('j M')} to ".end($scheduled)->format('j M'), '/studio/calendar'];
-    }
-
-    /** Only when the owner allowed it, to the place they chose, one a day, and never with an open doubt. */
-    private function autopost(ContentItem $item, $approval): void
-    {
-        if ($this->rules['mode'] === 'autopost' && $approval->action_type === 'publish_channel' && in_array($approval->needs, ['meta', 'pinterest'], true) && ! empty($approval->payload['account_id']) && ! $item->warnings && ! $item->openQuestions()) {
-            $this->approvals->decide($approval, true, 'Published by your rule for the AI agent', byRule: true);
-        }
     }
 
     private function campaigns(array $args): array
@@ -403,6 +438,7 @@ class Specialists
     /** The cap protects the owner's credits and the platform's cost. Work already done is kept. */
     private function mayGoOn(int $done): bool
     {
+        $this->guard->assertRunning();
         $spent = $this->agent->spent($this->run);
         $cost = (float) config('growvia.agent.max_cost');
         if ($spent['credits'] < $this->run->max_credits && ($cost <= 0 || $spent['cost'] < $cost) && $this->limits->left('ai_credits') > 0) {

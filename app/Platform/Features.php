@@ -1,0 +1,39 @@
+<?php
+
+namespace App\Platform;
+
+use App\Models\Tenant;
+
+/** Parts of the app a super admin can switch off, or give only to some plans or chosen customers. */
+class Features
+{
+    /** Key => name and what customers lose without it. */
+    public const LIST = [
+        'alone' => ['Work alone within limits', 'The agent may publish and change things without asking, inside the limits of the owner'],
+        'prices' => ['Price changes', 'Changing a price in Shopify or WooCommerce after approval'],
+    ];
+
+    /** Who has it: all, off, chosen or "plans:" with their short names. */
+    public const PATTERN = '/^(all|off|chosen|plans:[a-z0-9-]+(,[a-z0-9-]+)*)$/';
+
+    public static function on(string $key, Tenant $tenant): bool
+    {
+        $who = config("growvia.features.{$key}", 'all');
+        $root = $tenant->root()->loadMissing('plan'); // An agency and its clients have the same parts.
+        $own = $root->features[$key] ?? null;
+
+        return match (true) {
+            $who === 'off' => false,
+            $own !== null => (bool) $own,
+            $who === 'chosen' => false,
+            str_starts_with($who, 'plans:') => in_array($root->plan->slug, explode(',', substr($who, 6)), true),
+            default => true,
+        };
+    }
+
+    /** @return list<string> */
+    public static function of(Tenant $tenant): array
+    {
+        return array_values(array_filter(array_keys(self::LIST), fn ($key) => self::on($key, $tenant)));
+    }
+}

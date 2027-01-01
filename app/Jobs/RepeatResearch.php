@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Agent\Specialists;
+use App\Guard\Rules;
 use App\Models\ResearchProject;
 use App\Support\Audit;
 use App\Support\UserError;
@@ -12,6 +13,9 @@ class RepeatResearch extends TenantJob
     protected function process(): void
     {
         if (! $project = ResearchProject::whereNotNull('repeat_at')->find($this->recordId)) {
+            return;
+        }
+        if (app(Rules::class)->stopped() || app(Rules::class)->may('research') === 'never') {
             return;
         }
         try {

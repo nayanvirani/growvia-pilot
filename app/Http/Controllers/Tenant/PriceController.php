@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Tenant;
 
+use App\Approvals\Approvals;
 use App\Catalog\Prices;
 use App\Http\Controllers\Controller;
 use App\Models\Product;
@@ -10,7 +11,7 @@ use App\Tenancy\TenantContext;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
-/** Checks prices against cost and fees. It only advises: prices are changed in the shop. */
+/** Checks prices against cost and fees. A new price goes to approval first. */
 class PriceController extends Controller
 {
     public function __construct(private TenantContext $context) {}
@@ -40,6 +41,13 @@ class PriceController extends Controller
         Audit::log('prices.rules_changed');
 
         return response()->noContent();
+    }
+
+    public function change(Request $request, Approvals $approvals, Product $product)
+    {
+        $price = $request->validate(['price' => 'required|numeric|between:0.01,99999999'])['price'];
+
+        return response()->json($approvals->price($product, (float) $price, $request->user()->id)->only(['id']), 201);
     }
 
     public function costs(Request $request)

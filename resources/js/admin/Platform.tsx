@@ -169,6 +169,7 @@ function BillingForm({ values, plans }: { values: Values; plans: PlanRow[] }) {
                     <Card title="When a cycle ends">
                         <Field label="Remind owners this many days before" type="number" min={0} {...g.at('billing.reminder_days')} required />
                         <Field label="Keep working after the end, in days" type="number" min={0} {...g.at('billing.grace_days')} hint="After this the workspace is read-only" required />
+                        <Field label="Rupees for one US dollar" type="number" min={0} step="any" {...g.at('billing.usd_rate')} hint="AI providers bill in dollars. Used under Business, Costs. 0 means not entered" required />
                     </Card>
                 </Grid>
                 <Card title="How to pay"><Area label="Shown to every workspace on its plan page" rows={5} {...g.at('billing.instructions')} placeholder={'UPI: your UPI ID\nBank: account number, IFSC\nSend the reference to your support e-mail'} hint="You collect the money yourself and then record it under Workspaces." /></Card>

@@ -6,6 +6,8 @@ use App\Ai\AiException;
 use App\Ai\AiRouter;
 use App\Ai\Prompts;
 use App\Billing\Billing;
+use App\Guard\Rules;
+use App\Guard\Stopped;
 use App\Jobs\RunAgent;
 use App\Leads\DirectorySearch;
 use App\Models\AgentRun;
@@ -48,20 +50,28 @@ class Agent
         'outreach' => 'Write messages to the best matching companies already found. text: what we offer, count: at most 10',
         'research' => 'Answer a market question from public pages. text: the question, country',
         'listings' => 'Rewrite the weakest product listings. count: at most 10',
+        'prices' => 'Suggest a better price for products that earn too little. count: at most 10',
         'content' => 'Write social posts. text: what they are about, count: at most 7',
         'campaigns' => 'Plan one campaign. text: its goal',
         'task' => 'Remind the owner to do something. text: the task, count: days from now',
     ];
 
-    public const RULES = ['mode' => 'prepare', 'schedule' => 'weekly', 'max_credits' => 100, 'sources' => ['shop' => true, 'web' => true, 'directory' => true]];
+    public const RULES = ['mode' => 'prepare', 'schedule' => 'weekly', 'max_credits' => 100, 'sources' => ['shop' => true, 'web' => true, 'directory' => true], 'work' => Rules::DEFAULTS, 'limits' => Rules::LIMITS];
 
     private const OPEN = ['queued', 'running', 'paused'];
 
-    public function __construct(private TenantContext $context, private AiRouter $ai, private Prompts $prompts, private Billing $billing) {}
+    public function __construct(private TenantContext $context, private AiRouter $ai, private Prompts $prompts, private Billing $billing, private Rules $guard) {}
 
     public static function rules(Tenant $tenant): array
     {
-        return array_replace_recursive(self::RULES, $tenant->agent ?? []);
+        $own = $tenant->agent ?? [];
+        $rules = array_replace_recursive(self::RULES, $own);
+        // Chosen before there was a rule for each kind of work: then it meant posts only.
+        if (! isset($own['work']) && $rules['mode'] === 'autopost') {
+            $rules['work']['posts'] = 'do';
+        }
+
+        return $rules;
     }
 
     /** @param array{url?: ?string, about?: ?string} $input */
@@ -79,7 +89,7 @@ class Agent
         $tenant = $this->context->tenant();
         $plan = $this->ai->run($this->prompts->goal($goal, self::TOOLS, ['directory_categories' => array_map(fn ($c) => $c[0], DirectorySearch::CATEGORIES), 'profile' => $tenant->profile, 'ideal_customers' => Icp::limit(5)->pluck('name')->all(), 'target_countries' => $tenant->profile['countries'] ?? []]))->data;
         $steps = [];
-        foreach (array_slice($plan['steps'], 0, 6) as $s) {
+        foreach (array_slice($plan['steps'], 0, (int) config('growvia.agent.max_steps')) as $s) {
             if (isset(self::TOOLS[$s['tool']])) {
                 $steps[] = ['key' => $s['tool'], 'title' => mb_substr($s['title'], 0, 200), 'about' => $s['why'], 'args' => array_filter(array_diff_key($s, ['tool' => 1, 'title' => 1, 'why' => 1])), 'status' => 'todo', 'note' => null, 'link' => null];
             }
@@ -111,13 +121,34 @@ class Agent
             $make('listings', 'Listings', 'Improves the weakest listings', ['count' => 5]),
             $make('content', 'Content', 'Plans the next posts', ['count' => 3]),
             $make('buyers', 'Buyers', 'Looks for new companies', ['count' => 10]),
+            ...($this->context->tenant()->pricing ? [$make('prices', 'Prices', 'Checks what stays for you and suggests better prices', ['count' => 3])] : []),
         ];
         $steps[] = $make('results', 'Results', 'Reads your numbers and picks the next actions');
+        $steps = array_values(array_filter($steps, fn ($s) => $this->guard->may(self::kindOf($s['key'])) !== 'never'));
+        if (! $steps) {
+            return null;
+        }
         if ($this->used() >= $rules['max_credits']) {
             return null; // The owner's own monthly limit is reached.
         }
 
+        // One kind of work that needs a yes first makes the whole plan wait for the owner.
+        if (array_any($steps, fn ($s) => in_array(self::kindOf($s['key']), ['research', 'drafts'], true) && $this->guard->may(self::kindOf($s['key'])) === 'ask')) {
+            $this->assertOn();
+            AgentRun::where('kind', 'weekly')->where('status', 'draft')->delete();
+            $run = AgentRun::create(['kind' => 'weekly', 'title' => 'New ideas for this week', 'steps' => $steps, 'state' => [], 'status' => 'draft', 'max_credits' => (int) config('growvia.agent.max_credits')]);
+            Audit::alert('Your AI agent has a plan for this week. Look at it and press Start.', 'info', "/agent/plan/{$run->id}");
+
+            return $run;
+        }
+
         return $this->start('weekly', 'New ideas for this week', $steps, []);
+    }
+
+    /** Which rule a step belongs to. Learning about the shop is always allowed: nothing works without it. */
+    public static function kindOf(string $step): string
+    {
+        return in_array($step, ['listings', 'content', 'outreach'], true) ? 'drafts' : ($step === 'prices' ? 'prices' : 'research');
     }
 
     /** Starts a plan the owner has looked at. */
@@ -126,6 +157,7 @@ class Agent
         if ($run->status !== 'draft') {
             throw new UserError('This plan was already started.');
         }
+        $this->assertOn();
         $this->assertFree();
         $run->update(['status' => 'queued', 'state' => ['answer' => $answer] + ($run->state ?? [])]);
         $this->queue($run);
@@ -140,6 +172,7 @@ class Agent
 
     public function resume(AgentRun $run): void
     {
+        $this->guard->assertRunning();
         if (AgentRun::whereKey($run->id)->where('status', 'paused')->update(['status' => 'queued'])) {
             $this->queue($run);
         }
@@ -157,10 +190,11 @@ class Agent
         if (in_array($run->status, self::OPEN, true) || ! in_array($steps[$index]['status'] ?? '', ['failed', 'skipped'], true)) {
             throw new UserError('This step cannot be started again right now.');
         }
+        $this->assertOn();
         $this->assertFree();
         $steps[$index] = ['status' => 'todo', 'note' => null] + $steps[$index];
         // The cap counts per start, so a retry can finish its work.
-        $run->update(['steps' => $steps, 'status' => 'queued', 'finished_at' => null, 'max_credits' => $this->spent($run)['credits'] + (int) config('growvia.agent.max_credits')]);
+        $run->update(['steps' => $steps, 'state' => ['worked' => 0] + ($run->state ?? []), 'status' => 'queued', 'finished_at' => null, 'max_credits' => $this->spent($run)['credits'] + (int) config('growvia.agent.max_credits')]);
         $this->queue($run);
     }
 
@@ -186,6 +220,11 @@ class Agent
     private function step(AgentRun $run): bool
     {
         $run->refresh();
+        if (in_array($run->status, ['queued', 'running'], true) && $this->guard->stopped()) {
+            $run->update(['status' => 'queued']); // Keeps its place. The scheduler goes on after the next start.
+
+            return false;
+        }
         if ($run->status === 'queued' && ! $this->claim($run)) {
             return false; // Enough others are running. The scheduler starts it when a place is free.
         }
@@ -204,6 +243,14 @@ class Agent
 
             return false;
         }
+        if (($run->state['worked'] ?? 0) >= 60 * (int) config('growvia.agent.max_minutes')) {
+            $steps = array_map(fn ($s) => in_array($s['status'], ['todo', 'now'], true) ? ['status' => 'skipped', 'note' => 'This took longer than one job may. Press Try again to go on.'] + $s : $s, $run->steps);
+            $run->update(['steps' => $steps]);
+            $this->finish($run);
+
+            return false;
+        }
+        $began = microtime(true);
         $this->mark($run, $index, ['status' => 'now', 'started' => now()->toIso8601String()]);
         $this->ai->agentRunId = $run->id;
         $step = $run->steps[$index];
@@ -218,6 +265,11 @@ class Agent
                 return false;
             }
             $result = ['status' => 'failed', 'note' => $e->getMessage()];
+        } catch (Stopped) {
+            $this->mark($run, $index, ['status' => 'todo']);
+            AgentRun::whereKey($run->id)->where('status', 'running')->update(['status' => 'queued']);
+
+            return false;
         } catch (Skip $e) {
             $result = ['status' => 'skipped', 'note' => $e->getMessage()];
         } catch (UserError $e) {
@@ -228,7 +280,7 @@ class Agent
         } finally {
             $this->ai->agentRunId = null;
         }
-        $this->mark($run, $index, $result, ['resume_at' => null]);
+        $this->mark($run, $index, $result, ['resume_at' => null, 'worked' => (int) round(($run->state['worked'] ?? 0) + microtime(true) - $began)]);
         if (array_any($run->steps, fn ($s) => $s['status'] === 'todo') || $run->status !== 'running') {
             return in_array($run->status, ['running', 'queued'], true);
         }
@@ -281,6 +333,7 @@ class Agent
         if (! config('growvia.agent.enabled')) {
             throw new UserError('The AI agent is switched off by your provider.');
         }
+        $this->guard->assertRunning();
     }
 
     private function assertFree(): void

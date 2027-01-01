@@ -6,6 +6,7 @@ import { useForm } from '../lib/form';
 import { day, many, money, number, sentence, when } from '../lib/format';
 import { Area, Bar, Bullets, Button, Card, Check, CopyButton, Field, Grid, How, Line, Load, Mut, Note, Out, Page, Pager, Pill, Row, Rows, Select, Split, Table, Tabs, type Paged } from '../lib/ui';
 
+import { RISK } from './Agent';
 import { useMe } from './me';
 import { SalesCards, type Change, type SalesData } from './Sales';
 import { Score, Status, useGoal, ANALYTICS } from './shared';
@@ -17,7 +18,7 @@ type Overview = {
     products: { total: number; weak: number }; leads: { total: number; qualified: number }; content: { open: number; scheduled: number }; runs: { total: number; failed: number }; tasks: { open: number; due: number }; pending: number;
     approvals: { id: number; title: string; action_type: string }[]; weakest: { id: number; title: string; score: number }[]; connections: { name: string; status: string; kind: string; at: string | null }[]; usage: Usage; agent: Run | null;
 };
-export const ACTION: Record<string, string> = { publish_product: 'Changes your store listing', publish_channel: 'Goes out through your account', approve_content: 'You use this text yourself', send_outreach: 'Creates a task. You send it yourself', restore_product: 'Puts back the old text' };
+export const ACTION: Record<string, string> = { publish_product: 'Changes your store listing', publish_channel: 'Goes out through your account', approve_content: 'You use this text yourself', send_outreach: 'Creates a task. You send it yourself', restore_product: 'Puts back the old text', change_price: 'Changes the price in your shop' };
 
 const Figure = ({ n, label, text, to }: { n: number; label: string; text: string; to: string }) => (
     <Link to={to} className="border-line hover:border-blue flex flex-col gap-0.5 rounded-xl border bg-white px-4.5 py-4">
@@ -94,10 +95,11 @@ export function Home() {
 
 /* ---------- Approvals ---------- */
 type Approval = {
+    risk: number; reason: string | null; later_until: string | null; limit?: { inside: boolean; text: string } | null;
     id: number; title: string; action_type: string; status: string; can_undo: boolean; undone_at: string | null; needs: string | null; error: string | null; note: string | null; created_at: string; reviewed_at: string | null; payload: Record<string, any>;
     content_item: { id: number; type: string; warnings: string[] | null; questions: Question[] | null; agent_run_id: number | null; comments_count: number } | null; requester: { name: string } | null; reviewer: { name: string } | null;
 };
-type Counts = { all: number; listings: number; posts: number; messages: number };
+type Counts = { all: number; listings: number; posts: number; messages: number; prices: number; later: number; high: number };
 const FIELDS: Record<string, string> = { title: 'Title', description: 'Description', meta_title: 'Title for Google', meta_description: 'Description for Google' };
 
 export function Approvals() {
@@ -108,23 +110,23 @@ export function Approvals() {
     const q = useGet<{ counts: Counts; page: Paged<Approval> }>(`/approvals${search({ show, page })}`);
     const { send, now } = useSend<{ done: number; left: number }>();
     const all = async (approve: boolean) => {
-        const sure = await ask({ title: approve ? 'Approve everything without open questions?' : 'Reject everything?', text: approve ? 'Listings and posts go out at their planned time, or as soon as the matching account is connected.' : 'Nothing of this will be published. The drafts stay in the studio.', action: approve ? 'Approve all' : 'Reject all', danger: !approve });
+        const sure = await ask({ title: approve ? 'Approve all without high risk?' : 'Reject everything?', text: approve ? 'Posts go out at their planned time, or as soon as the matching account is connected.' : 'Nothing of this will be published. The drafts stay in the studio.', action: approve ? 'Approve all' : 'Reject all', danger: !approve });
         if (sure !== null) send({ path: '/approvals/all', body: { approve }, then: (r) => toast(r.left ? `${r.done} done. ${r.left} still need your answer.` : `${r.done} done`) });
     };
     const tab = (label: string, key: string, n?: number): [string, string, boolean] => [n === undefined ? label : `${label} (${n})`, `/approvals${key === 'all' ? '' : `?show=${key}`}`, show === key];
     return (
-        <Page title="Approvals" lead="Nothing leaves this workspace until an owner or admin approves it here.">
-            <How steps={['Read what will change and where it goes.', 'Tick the facts marked in yellow if they are true.', 'Approve it, or reject it with a note. Approved items run at once or at the time shown.']} />
+        <Page title="Approvals" lead="Work the AI prepared waits here for you. The things with the highest risk come first.">
+            <How steps={['Read what will change, why, and where it goes.', 'Tick the facts marked in yellow if they are true.', 'Approve it, reject it with a note, or press **Later** to see it again tomorrow. Approved items run at once or at the time shown.']} />
             <Load q={q}>
                 {({ counts, page: list }) => (
                     <>
-                        {counts.all > 1 && show !== 'history' && can('approvals.review') && (
+                        {counts.all > 1 && !['history', 'later'].includes(show) && can('approvals.review') && (
                             <Card title={`${many(counts.all, 'thing')} ready`}>
-                                <p>{[counts.listings && many(counts.listings, 'listing'), counts.posts && many(counts.posts, 'post or text', 'posts and texts'), counts.messages && many(counts.messages, 'message to a buyer', 'messages to buyers')].filter(Boolean).join(', ')}. Items with an open question are left for you to read.</p>
-                                <Row><Button kind="main" busy={now === '/approvals/all'} onClick={() => void all(true)}>Approve all without questions</Button><Button kind="danger" onClick={() => void all(false)}>Reject all</Button></Row>
+                                <p>{[counts.listings && many(counts.listings, 'listing'), counts.posts && many(counts.posts, 'post or text', 'posts and texts'), counts.messages && many(counts.messages, 'message to a buyer', 'messages to buyers'), counts.prices && many(counts.prices, 'new price')].filter(Boolean).join(', ')}. {counts.high > 0 ? `${many(counts.high, 'thing')} with a high risk ${counts.high === 1 ? 'is' : 'are'} left for you to read, and so is everything with an open question.` : 'Items with an open question are left for you to read.'}</p>
+                                <Row>{counts.high < counts.all && <Button kind="main" busy={now === '/approvals/all'} onClick={() => void all(true)}>Approve all without high risk</Button>}<Button kind="danger" onClick={() => void all(false)}>Reject all</Button></Row>
                             </Card>
                         )}
-                        <Tabs items={[tab('All', 'all', counts.all), tab('Listings', 'listings', counts.listings), tab('Posts and texts', 'posts', counts.posts), tab('Messages', 'messages', counts.messages), tab('History', 'history')]} />
+                        <Tabs items={[tab('All', 'all', counts.all), tab('Listings', 'listings', counts.listings), tab('Posts and texts', 'posts', counts.posts), tab('Messages', 'messages', counts.messages), tab('Prices', 'prices', counts.prices), ...(counts.later || show === 'later' ? [tab('Later', 'later', counts.later)] : []), tab('History', 'history')]} />
                         {list.data.map((a) => (show === 'history' ? <Past key={a.id} a={a} /> : <Decision key={a.id} a={a} />))}
                         {!list.data.length && <Card><Mut>{show === 'history' ? 'Nothing was decided yet.' : 'Nothing is waiting for you.'}</Mut></Card>}
                         <Pager page={list} go={(n) => setParams({ show, page: String(n) })} />
@@ -152,6 +154,10 @@ function What({ a, after = 'After approval' }: { a: Approval; after?: string }) 
             </div>
         )) : <Mut>Nothing would change.</Mut>;
     }
+    if (a.action_type === 'change_price') {
+        const left = (v: number | null) => (v === null ? '' : `, which leaves a margin of ${number(v)}%`);
+        return <Grid min={220}><div><Mut small>Now</Mut><div className="bg-ground rounded-lg p-3.5"><b>{money(p.before, p.currency)}</b>{left(p.margin_before)}</div></div><div><Mut small>{after}</Mut><div className="bg-ok-soft rounded-lg p-3.5"><b>{money(p.after, p.currency)}</b>{left(p.margin_after)}</div></div></Grid>;
+    }
     return (
         <>
             {(p.subject || p.title) && <b>{p.subject || p.title}</b>}
@@ -178,9 +184,13 @@ function Decision({ a }: { a: Approval }) {
     const ready = open.every((_, i) => sure[i]);
     const decide = (approve: boolean) => send({ path: `/approvals/${a.id}`, body: { approve, note: note || null, confirmed: approve && open.length > 0 }, say: approve ? (a.action_type === 'send_outreach' ? 'Approved. The message is under Tasks.' : 'Approved') : 'Rejected' });
     return (
-        <Card title={a.title}>
-            <Mut small>{item?.agent_run_id ? 'Prepared by your AI agent' : a.requester ? `Asked by ${a.requester.name}` : 'Prepared by an automation'}, {when(a.created_at)}. {ACTION[a.action_type]}.</Mut>
+        <Card title={a.title} action={<Pill tone={RISK[a.risk]?.[1]}>{RISK[a.risk]?.[0]}</Pill>}>
+            <Mut small>{item?.agent_run_id || (a.action_type === 'change_price' && !a.requester) ? 'Prepared by your AI agent' : a.requester ? `Asked by ${a.requester.name}` : 'Prepared by an automation'}, {when(a.created_at)}. {ACTION[a.action_type]}.</Mut>
             <What a={a} />
+            {a.reason && <p><b>Why:</b> {a.reason}</p>}
+            <Mut small>{item ? 'Approving costs nothing more. The AI credits for writing it are already used.' : 'This costs no AI credits.'}</Mut>
+            {a.limit && <Note tone={a.limit.inside ? 'ok' : 'bad'}><b>{a.limit.inside ? 'This is inside your limit.' : 'This is outside your limit.'}</b> {a.limit.text} {can('workspace.manage') && <Link className="font-bold underline" to="/agent/rules">Change limits</Link>}</Note>}
+            {a.later_until && new Date(a.later_until) > new Date() && <Mut small>You put this off until {when(a.later_until)}.</Mut>}
             {!!item?.comments_count && <Link className="link" to={`/studio/${item.id}`}>Read {many(item.comments_count, 'comment')} from your team</Link>}
             {(item?.warnings ?? []).map((w) => <Note key={w} tone="wait">{w}</Note>)}
             {open.length > 0 && (
@@ -195,7 +205,8 @@ function Decision({ a }: { a: Approval }) {
                     <Field label="Note (optional)" value={note} onValue={setNote} hint={item ? 'If you reject it, the writer sees this next to the text.' : undefined} />
                     <Row>
                         <Button kind="main" busy={busy} disabled={!ready} onClick={() => decide(true)}>{a.action_type === 'publish_product' ? 'Approve and update store' : 'Approve'}</Button>
-                        {item && a.action_type !== 'send_outreach' && <Button to={`/studio/${item.id}`}>Edit text</Button>}
+                        {item && a.action_type !== 'send_outreach' && <Button to={`/studio/${item.id}`}>Edit or write again</Button>}
+                        {!a.later_until && <Button busy={busy} onClick={() => send({ path: `/approvals/${a.id}/later`, say: 'You see it again tomorrow morning' })}>Later</Button>}
                         <Button kind="danger" busy={busy} onClick={() => decide(false)}>Reject</Button>
                     </Row>
                 </>
@@ -205,11 +216,11 @@ function Decision({ a }: { a: Approval }) {
 }
 
 /** Asks first, then puts the shop's old text back. */
-export function Undo({ id, label = 'Undo' }: { id: number; label?: string }) {
+export function Undo({ id, label = 'Undo', price }: { id: number; label?: string; price?: boolean }) {
     const { send, busy } = useSend();
     const undo = async () => {
-        const sure = await ask({ title: 'Put back the old text?', text: 'Your store gets back the title and texts it had before this change. If somebody changed the listing in your store since then, nothing is touched.', action: 'Put it back' });
-        if (sure !== null) send({ path: `/approvals/${id}/undo`, say: 'Putting the old text back. This takes a moment.' });
+        const sure = await ask(price ? { title: 'Put back the old price?', text: 'Your shop gets back the price from before this change. If somebody changed it since then, nothing is touched.', action: 'Put it back' } : { title: 'Put back the old text?', text: 'Your store gets back the title and texts it had before this change. If somebody changed the listing in your store since then, nothing is touched.', action: 'Put it back' });
+        if (sure !== null) send({ path: `/approvals/${id}/undo`, say: 'Putting it back. This takes a moment.' });
     };
     return <Button busy={busy} onClick={() => void undo()}>{label}</Button>;
 }
@@ -224,9 +235,11 @@ function Past({ a }: { a: Approval }) {
             {a.error && <Note tone="bad">{a.error}</Note>}
             {conflict && <What a={a} after="This text" />}
             {a.status === 'waiting' && <Note tone="wait">Approved. It goes out after you connect {a.needs === 'store' ? 'your store' : PROVIDERS[a.needs ?? '']}. <Link className="font-bold underline" to={a.needs === 'store' ? '/connect' : `/connect/${a.needs}`}>Connect now</Link></Note>}
+            {a.status === 'approved' && a.payload.moved && <Note tone="wait">{a.payload.moved} New time: {when(a.payload.publish_at)}.</Note>}
             {a.undone_at && <Mut small>Undo started on {when(a.undone_at)}. How it went is shown in its own entry.</Mut>}
-            {a.can_undo && can('approvals.review') && <Row><Undo id={a.id} /></Row>}
-            {a.status === 'failed' && a.action_type !== 'restore_product' && can('approvals.review') && <Row><Button busy={busy} onClick={() => send({ path: `/approvals/${a.id}/retry`, say: conflict ? 'Replacing the text' : 'Trying again' })}>{conflict ? 'Replace it anyway' : 'Try again'}</Button>{a.content_item && <Button to={`/studio/${a.content_item.id}`}>Open the text</Button>}</Row>}
+            {a.can_undo && can('approvals.review') && <Row><Undo id={a.id} price={a.action_type === 'change_price'} /></Row>}
+            {a.status === 'failed' && a.action_type !== 'restore_product' && !a.payload.missed && !a.payload.undoes && can('approvals.review') && <Row><Button busy={busy} onClick={() => send({ path: `/approvals/${a.id}/retry`, say: conflict ? 'Replacing the text' : 'Trying again' })}>{conflict ? 'Replace it anyway' : 'Try again'}</Button>{a.content_item && <Button to={`/studio/${a.content_item.id}`}>Open the text</Button>}</Row>}
+            {a.status === 'failed' && a.payload.missed && a.content_item && can('approvals.review') && <Row><Button kind="main" to={`/studio/${a.content_item.id}`}>Choose a new time</Button></Row>}
         </Card>
     );
 }

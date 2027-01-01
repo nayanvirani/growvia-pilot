@@ -121,7 +121,7 @@ export function Result() {
             {(run) => {
                 const doubts = run.doubts ?? [];
                 const approve = async () => {
-                    if ((await ask({ title: 'Approve everything?', text: 'Listings and posts go out once the matching account is connected, at their planned time. Messages to buyers become tasks: you send those yourself.', action: 'Approve everything' })) === null) return;
+                    if ((await ask({ title: 'Approve everything?', text: 'Changes in your shop and messages to buyers have a high risk, so you read and approve each of them under Approvals. Listings and posts go out once the matching account is connected, at their planned time. Messages to buyers become tasks: you send those yourself.', action: 'Approve everything' })) === null) return;
                     setWorking(true);
                     try {
                         for (const d of doubts) if (d.questions.every((_, i) => sure[`${d.approval_id}-${i}`])) await api('POST', `/approvals/${d.approval_id}`, { approve: true, confirmed: true });
@@ -192,7 +192,7 @@ export function Accounts() {
     );
 }
 
-export const ROLE_OPTIONS: [string, string][] = [['marketer', 'Marketer: writes content and runs automations'], ['admin', 'Admin: manages everything except deleting the workspace'], ['analyst', 'Analyst: sees and exports results'], ['readonly', 'Read-only: can only look']];
+export const ROLE_OPTIONS: [string, string][] = [['marketer', 'Marketer: writes content and runs automations'], ['admin', 'Admin: manages everything except deleting the workspace'], ['approver', 'Approver: reads and approves, changes nothing else'], ['analyst', 'Analyst: sees and exports results'], ['readonly', 'Read-only: can only look']];
 
 export function InviteForm({ done }: { done?: () => void }) {
     const { send, busy, errors } = useSend<{ url: string }>();

@@ -11,7 +11,7 @@ class Tenant extends Model
 {
     protected function casts(): array
     {
-        return ['profile' => 'array', 'branding' => 'array', 'agent' => 'array', 'pricing' => 'array', 'progress' => 'array', 'unusual' => 'array', 'weekly_report' => 'boolean', 'approval_reminder' => 'boolean', 'approvals_reminded_at' => 'datetime', 'last_report_on' => 'date', 'agent_next_at' => 'datetime', 'onboarded_at' => 'datetime'];
+        return ['profile' => 'array', 'branding' => 'array', 'agent' => 'array', 'pricing' => 'array', 'progress' => 'array', 'unusual' => 'array', 'features' => 'array', 'stopped_at' => 'datetime', 'weekly_report' => 'boolean', 'approval_reminder' => 'boolean', 'approvals_reminded_at' => 'datetime', 'last_report_on' => 'date', 'agent_next_at' => 'datetime', 'onboarded_at' => 'datetime'];
     }
 
     public function plan(): BelongsTo
@@ -56,5 +56,11 @@ class Tenant extends Model
     public function managers(): BelongsToMany
     {
         return $this->users()->wherePivotIn('role', ['owner', 'admin']);
+    }
+
+    /** Everybody who may approve. */
+    public function reviewers(): BelongsToMany
+    {
+        return $this->users()->wherePivotIn('role', ['owner', 'admin', 'approver']);
     }
 }

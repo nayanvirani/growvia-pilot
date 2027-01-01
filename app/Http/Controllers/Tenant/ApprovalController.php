@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Tenant;
 
 use App\Approvals\Approvals;
 use App\Catalog\Facts;
+use App\Guard\Rules;
 use App\Http\Controllers\Controller;
 use App\Models\Approval;
 use App\Studio\Comments;
@@ -12,19 +13,23 @@ use Illuminate\Http\Request;
 
 class ApprovalController extends Controller
 {
-    private const GROUPS = ['listings' => ['publish_product'], 'posts' => ['publish_channel', 'approve_content'], 'messages' => ['send_outreach']];
+    private const GROUPS = ['listings' => ['publish_product'], 'posts' => ['publish_channel', 'approve_content'], 'messages' => ['send_outreach'], 'prices' => ['change_price']];
 
     public function __construct(private Approvals $approvals) {}
 
-    public function index(Request $request)
+    public function index(Request $request, Rules $rules)
     {
-        $show = $request->validate(['show' => 'nullable|in:all,listings,posts,messages,history'])['show'] ?? 'all';
-        $open = Approval::where('status', 'pending')->selectRaw('action_type, COUNT(*) as n')->groupBy('action_type')->toBase()->pluck('n', 'action_type');
+        $show = $request->validate(['show' => 'nullable|in:all,listings,posts,messages,prices,later,history'])['show'] ?? 'all';
+        $later = fn ($q) => $q->where('status', 'pending')->where('later_until', '>', now());
+        $open = Approval::open()->selectRaw('action_type, COUNT(*) as n')->groupBy('action_type')->toBase()->pluck('n', 'action_type');
         $sum = fn (array $types) => array_sum(array_map(fn ($t) => (int) ($open[$t] ?? 0), $types));
-        $query = Approval::with(['contentItem' => fn ($q) => $q->select('id', 'type', 'warnings', 'questions', 'agent_run_id', 'status')->withCount('comments'), 'requester:id,name', 'reviewer:id,name'])
-            ->when($show === 'history', fn ($q) => $q->where('status', '!=', 'pending'), fn ($q) => $q->where('status', 'pending')->when(isset(self::GROUPS[$show]), fn ($w) => $w->whereIn('action_type', self::GROUPS[$show])));
+        $query = Approval::with(['contentItem' => fn ($q) => $q->select('id', 'type', 'warnings', 'questions', 'agent_run_id', 'status', 'prompt_version')->withCount('comments'), 'requester:id,name', 'reviewer:id,name'])
+            ->when($show === 'history', fn ($q) => $q->where('status', '!=', 'pending'), fn ($q) => $show === 'later' ? $later($q) : $q->open()->orderByDesc('risk')->when(isset(self::GROUPS[$show]), fn ($w) => $w->whereIn('action_type', self::GROUPS[$show])));
 
-        return ['counts' => ['all' => (int) $open->sum()] + array_map($sum, self::GROUPS), 'page' => $query->latest('id')->simplePaginate(20)];
+        return [
+            'counts' => ['all' => (int) $open->sum(), 'later' => $later(Approval::query())->count(), 'high' => Approval::open()->where('risk', '>', 2)->count()] + array_map($sum, self::GROUPS),
+            'page' => $query->latest('id')->simplePaginate(20)->through(fn ($a) => $show === 'history' ? $a : $a->setAttribute('limit', $rules->note($a))),
+        ];
     }
 
     public function decide(Request $request, Comments $comments, Approval $approval)
@@ -44,6 +49,13 @@ class ApprovalController extends Controller
         }
 
         return $decided;
+    }
+
+    public function later(Approval $approval)
+    {
+        $this->approvals->later($approval);
+
+        return $approval->refresh();
     }
 
     public function undo(Approval $approval)

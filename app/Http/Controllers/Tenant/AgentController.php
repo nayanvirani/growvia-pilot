@@ -4,11 +4,13 @@ namespace App\Http\Controllers\Tenant;
 
 use App\Agent\Agent;
 use App\Billing\PlanLimits;
+use App\Guard\Rules;
 use App\Http\Controllers\Controller;
 use App\Models\AgentRun;
 use App\Models\Approval;
 use App\Models\ContentItem;
 use App\Models\Product;
+use App\Platform\Features;
 use App\Support\Audit;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\Request;
@@ -20,7 +22,7 @@ class AgentController extends Controller
     public function index(PlanLimits $limits)
     {
         return [
-            'enabled' => (bool) config('growvia.agent.enabled'), 'rules' => Agent::rules($this->context->tenant()), 'next_at' => $this->context->tenant()->agent_next_at,
+            'enabled' => (bool) config('growvia.agent.enabled'), 'may_work_alone' => Features::on('alone', $this->context->tenant()), 'rules' => Agent::rules($this->context->tenant()), 'next_at' => $this->context->tenant()->agent_next_at,
             'credits' => ['used' => $this->agent->used(), 'left' => $limits->left('ai_credits'), 'plan' => $limits->limit('ai_credits')],
             'runs' => AgentRun::where('status', '!=', 'draft')->latest('id')->limit(8)->get(['id', 'kind', 'title', 'status', 'steps', 'created_at', 'finished_at']),
             'waiting' => Approval::whereIn('status', ['pending', 'waiting'])->selectRaw('status, action_type, needs, COUNT(*) as n')->groupBy('status', 'action_type', 'needs')->toBase()->get(),
@@ -79,12 +81,15 @@ class AgentController extends Controller
         $data = $request->validate([
             'mode' => 'required|in:prepare,autopost,suggest', 'schedule' => 'required|in:weekly,daily,manual', 'max_credits' => 'required|integer|between:0,100000',
             'sources' => 'required|array:shop,web,directory', 'sources.*' => 'boolean',
+            'work' => 'sometimes|array:'.implode(',', array_keys(Rules::WORK)), 'work.*' => 'in:do,ask,never',
+            'limits' => 'sometimes|array:'.implode(',', array_keys(Rules::LIMITS)), 'limits.price_change' => 'numeric|between:0,100', 'limits.margin' => 'numeric|between:-100,90', 'limits.posts_day' => 'integer|between:1,50', 'limits.emails_week' => 'integer|between:1,14',
+            'limits.quiet_from' => 'nullable|date_format:H:i|required_with:limits.quiet_to', 'limits.quiet_to' => 'nullable|date_format:H:i|required_with:limits.quiet_from|different:limits.quiet_from',
         ]);
         $tenant = $this->context->tenant();
-        $tenant->agent = $data;
+        $tenant->agent = $data + array_intersect_key(Agent::rules($tenant), ['work' => 1, 'limits' => 1]);
         $tenant->agent_next_at = $tenant->onboarded_at ? Agent::nextAt($tenant) : null;
         $tenant->save();
-        Audit::log('agent.rules_changed', null, ['mode' => $data['mode'], 'schedule' => $data['schedule']]);
+        Audit::log('agent.rules_changed', null, ['mode' => $data['mode'], 'schedule' => $data['schedule']] + array_map(fn ($v) => (string) $v, ($data['work'] ?? []) + array_filter($data['limits'] ?? [])));
 
         return $this->index(app(PlanLimits::class));
     }

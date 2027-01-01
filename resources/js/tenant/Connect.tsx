@@ -21,6 +21,10 @@ const loading = (d?: State) => (d?.history.some((h) => ['queued', 'running', 're
 const useConnections = () => useGet<State>('/connect', loading);
 const ready = (d: State, provider: string) => provider === 'csv' || !!d.providers[provider];
 
+/** Figures older than two days mean that an account answers slowly or not at all. */
+const old = (at: string | null) => !!at && Date.now() - new Date(at).getTime() > 2 * 864e5;
+const May = ({ of }: { of: string }) => <span className="text-sm">{GUIDES[of]?.may.join('. ')}</span>;
+
 const Missing = ({ of }: { of: Allowed }) => (of?.some((a) => !a.ok) ? <Pill tone="wait">Permission missing</Pill> : null);
 
 /** What the person ticked at the other website. Only shown when that website tells us. */
@@ -41,18 +45,18 @@ export function Integrations() {
     const q = useConnections();
     const { send, now } = useSend();
     return (
-        <Page title="Integrations" lead="Connect your store first, then the channels where you reach customers.">
+        <Page title="Integrations" lead="What works, what each account may do, and how old the figures are.">
             <How steps={['Pick a card and read what you need.', 'Sign in there and approve. You type your password only on their website.', 'You come back here. Products or results load by themselves.']} />
             {!edit && <Note>An owner or admin can connect accounts. You can see what is connected.</Note>}
             <Load q={q}>
                 {(d) => {
                     const rows = [
                         ...d.stores.map((s) => [
-                            <>{s.name}<span className="text-mut block text-sm font-normal">{PROVIDERS[s.platform]}</span></>, <><Status of={s.status} /> <Missing of={s.allowed} /></>, when(s.last_synced_at) || 'Not yet', many(s.products_count, 'product'),
+                            <>{s.name}<span className="text-mut block text-sm font-normal">{PROVIDERS[s.platform]}</span></>, <><Status of={s.status} /> <Missing of={s.allowed} /></>, <>{when(s.last_synced_at) || 'Not yet'} {s.status === 'connected' && !['csv', 'web'].includes(s.platform) && old(s.last_synced_at) && <Pill tone="wait">Slow</Pill>}<span className="text-mut block text-sm">{many(s.products_count, 'product')}</span></>, <May of={s.platform} />,
                             edit && (s.status !== 'connected' ? <Button to={`/connect/${s.platform}`}>Fix it</Button> : s.platform === 'csv' ? <Button to="/connect/csv">Upload again</Button> : s.platform === 'web' ? <Button to="/start">Read again</Button>
                                 : <Button busy={now === `/connect/stores/${s.id}/sync`} onClick={() => send({ path: `/connect/stores/${s.id}/sync`, say: 'Update started' })} label={`Update now: ${s.name}`}>Update now</Button>),
                         ]),
-                        ...d.channels.map((c) => [<>{c.name}<span className="text-mut block text-sm font-normal">{PROVIDERS[c.provider]}</span></>, <><Status of={c.status} /> <Missing of={c.allowed} /></>, when(c.synced_at) || 'Not yet', 'Results', edit && <Button to={`/connect/${c.provider}`} label={`Settings for ${c.name}`}>{c.status === 'connected' ? 'Settings' : 'Fix it'}</Button>]),
+                        ...d.channels.map((c) => [<>{c.name}<span className="text-mut block text-sm font-normal">{PROVIDERS[c.provider]}</span></>, <><Status of={c.status} /> <Missing of={c.allowed} /></>, <>{when(c.synced_at) || 'Not yet'} {c.status === 'connected' && old(c.synced_at) && <Pill tone="wait">Slow</Pill>}</>, <May of={c.provider} />, edit && <Button to={`/connect/${c.provider}`} label={`Settings for ${c.name}`}>{c.status === 'connected' ? 'Settings' : 'Fix it'}</Button>]),
                     ];
                     const cards = (kind: Guide['kind']) => (
                         <Grid min={250}>
@@ -71,7 +75,8 @@ export function Integrations() {
                     );
                     return (
                         <>
-                            {rows.length > 0 && <Card title="Connected"><Table head={['Connection', 'Status', 'Last update', 'Contains', '']} rows={rows} /></Card>}
+                            {rows.length > 0 && <Card title="Connected"><Table head={['Connection', 'Status', 'Last figures', 'May do', '']} rows={rows} /></Card>}
+                            <Card title="What this app can never do"><Bullets items={['See your passwords', 'Take money or give refunds', 'Delete products or orders']} /></Card>
                             {!!d.waiting.store && <Note tone="wait">{many(d.waiting.store, 'approved listing')} waiting until you connect your store.</Note>}
                             <h2 className="text-xl font-bold">Stores</h2>
                             {cards('store')}

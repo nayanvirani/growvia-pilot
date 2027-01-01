@@ -9,6 +9,7 @@ use App\Notifications\AccountDeleted;
 use App\Notifications\ConfirmNewEmail;
 use App\Notifications\EmailChanged;
 use App\Platform\Devices;
+use App\Platform\Features;
 use App\Platform\Legal;
 use App\Platform\ProviderPool;
 use App\Platform\SignIn;
@@ -251,7 +252,7 @@ class AccountController extends Controller
         return [
             'user' => $user->only(['id', 'name', 'email', 'pending_email']) + ['verified' => $user->hasVerifiedEmail(), 'two_factor' => $user->hasTwoFactor()],
             'agree' => (object) Legal::missing($user),
-            'tenants' => $user->tenants()->with('plan', 'parent.plan')->orderBy('name')->get()->map(fn ($t) => ['id' => $t->id, 'name' => $t->name, 'brand' => $t->brand(), 'client' => $t->parent_id !== null, 'timezone' => $t->timezone, 'plan' => $t->plan->name, 'suspended' => $t->status !== 'active', 'role' => $t->pivot->role, 'onboarded' => $t->onboarded_at !== null, 'abilities' => config('growvia.roles')[$t->pivot->role] ?? []])->all(),
+            'tenants' => $user->tenants()->with('plan', 'parent.plan')->orderBy('name')->get()->map(fn ($t) => ['id' => $t->id, 'name' => $t->name, 'brand' => $t->brand(), 'client' => $t->parent_id !== null, 'timezone' => $t->timezone, 'plan' => $t->plan->name, 'suspended' => $t->status !== 'active', 'role' => $t->pivot->role, 'onboarded' => $t->onboarded_at !== null, 'abilities' => config('growvia.roles')[$t->pivot->role] ?? [], 'features' => Features::of($t)])->all(),
         ];
     }
 }
