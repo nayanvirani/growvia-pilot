@@ -9,6 +9,7 @@ use App\Contacts\Returning;
 use App\Growth\AdChanges;
 use App\Guard\Rules;
 use App\Jobs\ExecuteApproval;
+use App\Leads\Crm;
 use App\Models\Approval;
 use App\Models\ChannelAccount;
 use App\Models\ContentItem;
@@ -21,6 +22,7 @@ use App\Platform\Features;
 use App\Platform\Providers;
 use App\Stores\ConnectorException;
 use App\Stores\Stores;
+use App\Studio\Videos;
 use App\Support\Audit;
 use App\Support\UserError;
 use App\Tenancy\TenantContext;
@@ -53,7 +55,7 @@ class Approvals
                 'product_id' => $item->product_id, 'before' => $item->product->only(['title', 'description', 'meta_title', 'meta_description']),
                 'changes' => ['title' => $item->title, 'description' => self::withFaqs($item), 'meta_title' => $item->meta['meta_title'] ?? null, 'meta_description' => $item->meta['meta_description'] ?? null],
             ]],
-            isset(Channels::FOR_TYPE[$item->type]) && ! $manual => $this->channelRequest($item),
+            Channels::goesOut($item) && ! $manual => $this->channelRequest($item),
             default => ['approve_content', "Text: {$item->title}", null, ['type' => $item->type, 'title' => $item->title, 'body' => self::withFaqs($item)]],
         };
         $approval = new Approval(['content_item_id' => $item->id, 'requested_by' => $userId, 'action_type' => $action, 'title' => mb_substr($title, 0, 250), 'needs' => $needs, 'reason' => $reason, 'payload' => $payload + ['publish_at' => $item->scheduled_at?->toIso8601String()]]);
@@ -168,9 +170,13 @@ class Approvals
         $place = $item->destination ? $this->channels->destination($item, $item->destination) : $this->channels->defaultDestination($item);
         $provider = $place['provider'] ?? Channels::usual($item->type);
         $group = $item->type === 'email' ? $item->meta['group'] ?? null : null;
+        $video = $item->type === 'video_script' ? $item->meta['video'] : null;
+        if ($video && ! is_bool($video['kids'])) {
+            throw new UserError('Say first whether the video is made for children. YouTube asks for this.');
+        }
         $text = ['title' => $item->title, 'body' => trim($item->body."\n\n".implode(' ', $item->meta['hashtags'] ?? []))];
 
-        return ['publish_channel', $group ? 'E-mail to the group “'.Returning::GROUPS[$group][0]."”: {$item->title}" : ($place ? "Publish to {$place['target_name']}" : 'Publish to '.Providers::name($provider)).": {$item->title}", $provider, ($place ?? ['provider' => $provider, 'link' => $item->meta['link'] ?? $item->product?->url, 'image_url' => $item->meta['image_url'] ?? $item->product?->images[0] ?? null]) + $text + ($group ? ['group' => $group, 'content_item_id' => $item->id] : []) + ['ai_picture' => Pictures::isAi($place['image_url'] ?? $item->meta['image_url'] ?? null)]];
+        return ['publish_channel', $group ? 'E-mail to the group “'.Returning::GROUPS[$group][0]."”: {$item->title}" : ($place ? "Publish to {$place['target_name']}" : 'Publish to '.Providers::name($provider)).": {$item->title}", $provider, ($place ?? ['provider' => $provider, 'link' => $item->meta['link'] ?? $item->product?->url, 'image_url' => $item->meta['image_url'] ?? $item->product?->images[0] ?? null]) + $text + ($group ? ['group' => $group, 'content_item_id' => $item->id] : []) + ($video ? ['video' => $video] : []) + ['ai_picture' => Pictures::isAi($place['image_url'] ?? $item->meta['image_url'] ?? null)]];
     }
 
     public function decide(Approval $approval, bool $approve, ?string $note = null, bool $byRule = false): Approval
@@ -334,8 +340,8 @@ class Approvals
         $tz = $this->context->tenant()->timezone;
         $day = CarbonImmutable::now($tz)->addDay()->setTime(10, 0);
         $released = 0;
-        // A text that waits for no particular account can use any that publishes its kind.
-        $peers = array_values(array_unique([$need, ...array_merge(...array_values(array_filter(Channels::FOR_TYPE, fn ($list) => in_array($need, $list, true))))]));
+        // An e-mail may use either account. A post approved for Facebook never appears somewhere else.
+        $peers = in_array($need, Channels::EMAIL, true) ? Channels::EMAIL : [$need];
         foreach (Approval::with('contentItem.product.store')->where('status', 'waiting')->whereIn('needs', $peers)->orderBy('id')->get() as $approval) {
             $payload = $approval->payload;
             if ($need === 'store') {
@@ -354,7 +360,7 @@ class Approvals
 
                     continue;
                 }
-                if (! $place) {
+                if (! $place || (isset($place['provider']) && ! in_array($place['provider'], $peers, true))) {
                     continue;
                 }
                 $payload = $place + $payload;
@@ -411,6 +417,7 @@ class Approvals
                 'restore_product' => $this->restoreProduct($approval),
                 'change_price' => $this->changePrice($approval),
                 'change_ad' => app(AdChanges::class)->apply($approval),
+                'update_crm' => app(Crm::class)->apply($approval),
                 'pause_posts' => self::planned($approval->payload['product_id'])->get()->each(function ($item) {
                     $this->withdraw($item);
                     $item->update(['status' => 'draft']);
@@ -479,6 +486,9 @@ class Approvals
         }
         $url = $this->channels->publish($approval->payload);
         $approval->contentItem?->update(['status' => 'published', 'published_at' => now(), 'external_url' => $url, 'destination' => $approval->payload]);
+        if (isset($approval->payload['video']) && $approval->contentItem) {
+            app(Videos::class)->forget($approval->contentItem); // It is online now.
+        }
     }
 
     private function publishProduct(Approval $approval): void

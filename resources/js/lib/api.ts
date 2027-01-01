@@ -28,7 +28,7 @@ export function chooseWorkspace(id: number) {
 const cookie = (name: string) => decodeURIComponent(document.cookie.split('; ').find((c) => c.startsWith(`${name}=`))?.slice(name.length + 1) ?? '');
 
 export async function api<T = unknown>(method: Method, path: string, body?: unknown): Promise<T> {
-    const form = body instanceof FormData;
+    const form = body instanceof FormData || body instanceof Blob;
     const send = () =>
         fetch(`/api${isAdmin ? '/admin' : ''}${path}`, {
             method,
@@ -37,8 +37,9 @@ export async function api<T = unknown>(method: Method, path: string, body?: unkn
                 'X-XSRF-TOKEN': cookie('XSRF-TOKEN'),
                 ...(workspace && !isAdmin ? { 'X-Tenant-Id': String(workspace) } : {}),
                 ...(body && !form ? { 'Content-Type': 'application/json' } : {}),
+                ...(body instanceof Blob ? { 'Content-Type': 'application/octet-stream' } : {}),
             },
-            body: form ? body : body ? JSON.stringify(body) : undefined,
+            body: form ? (body as BodyInit) : body ? JSON.stringify(body) : undefined,
         });
     let response: Response;
     try {

@@ -10,6 +10,7 @@ use App\Billing\Billing;
 use App\Catalog\Prices;
 use App\Guard\Rules;
 use App\Jobs\RunWorkflow;
+use App\Leads\Crm;
 use App\Models\Campaign;
 use App\Models\ContentItem;
 use App\Models\Lead;
@@ -33,7 +34,7 @@ class WorkflowEngine
     public const TRIGGERS = ['manual', 'schedule', 'product.created', 'product.updated', 'product.low_stock', 'order.created', 'lead.status_changed', 'campaign.status_changed', 'lead.replied', 'campaign.ended', 'sales.dropped', 'hook'];
 
     /** None of these reach outside the workspace: ask_approval only queues a decision for a person. */
-    public const ACTIONS = ['create_task', 'notify', 'draft_listing', 'draft_content', 'ask_approval', 'create_report', 'pause_posts'];
+    public const ACTIONS = ['create_task', 'notify', 'draft_listing', 'draft_content', 'ask_approval', 'create_report', 'pause_posts', 'update_crm'];
 
     public const OPERATORS = ['eq', 'neq', 'gt', 'lt', 'contains'];
 
@@ -250,6 +251,14 @@ class WorkflowEngine
                 $approval = app(Approvals::class)->pausePosts($this->product($context), 'Your automation suggests this.');
 
                 return ['done', $approval ? 'Asked you to pause the planned posts' : 'No post about this product is planned', []];
+            case 'update_crm':
+                $this->assertMay('crm');
+                $lead = Lead::find($context['lead_id'] ?? 0) ?? throw new UserError('This step needs a company, but there is none.');
+                $approval = app(Crm::class)->request($lead, null, 'Your automation suggests this.');
+
+                return ['done', match (true) {
+                    ! $approval => 'HubSpot already knows this company', $approval->status === 'pending' => 'Approval requested', default => 'Sent to HubSpot by your rules',
+                }, []];
             case 'create_report':
                 app(Metrics::class)->weekly();
 
@@ -386,6 +395,7 @@ class WorkflowEngine
                     'draft_content' => ['done', 'Would write a text'.($say ?: (isset($context['title']) ? " about {$context['title']}" : '')).'. Uses '.(($n = Prompts::CREDITS[$step['content_type'] ?? ''] ?? 1) === 1 ? '1 AI credit' : "{$n} AI credits")],
                     'pause_posts' => isset($context['product_id']) ? ['done', "Would ask you to pause planned posts about {$context['title']}"] : ['failed', 'This step needs a product, but there is none'],
                     'ask_approval' => $drafted ? ['done', 'Would ask you for approval'] : ['failed', 'There is no draft to approve. Add a step that writes one first'],
+                    'update_crm' => isset($context['lead_id']) ? ['done', "Would ask to send {$context['company']} to HubSpot"] : ['failed', 'This step needs a company, but there is none'],
                     'create_report' => ['done', 'Would create the weekly report'],
                 },
             };

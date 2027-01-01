@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Tenant;
 use App\Ai\Writer;
 use App\Billing\LimitReached;
 use App\Http\Controllers\Controller;
+use App\Leads\Crm;
 use App\Leads\DirectorySearch;
 use App\Leads\Leads;
 use App\Leads\Pipeline;
@@ -73,7 +74,9 @@ class LeadController extends Controller
 
     public function show(Lead $lead)
     {
-        return $lead->load('icp:id,name', 'sources', 'owner:id,name')->toArray() + ['message' => ContentItem::where('lead_id', $lead->id)->where('type', 'outreach')->latest('id')->first(['id', 'title', 'body', 'status', 'warnings']),
+        $open = Crm::open($lead);
+
+        return ['crm_ready' => app(Crm::class)->account() !== null, 'crm_waits' => $open?->status === 'pending'] + $lead->load('icp:id,name', 'sources', 'owner:id,name')->toArray() + ['message' => ContentItem::where('lead_id', $lead->id)->where('type', 'outreach')->latest('id')->first(['id', 'title', 'body', 'status', 'warnings']),
             'follow_up_on' => $lead->tasks()->where('type', 'follow_up')->where('status', 'open')->first()?->due_on->toDateString(), 'events' => $lead->events()->with('user:id,name')->latest('id')->limit(50)->get()];
     }
 
@@ -145,6 +148,14 @@ class LeadController extends Controller
         $this->leads->followUp($lead, $day);
 
         return $this->show($lead);
+    }
+
+    /** Asks to add or complete the company in HubSpot. */
+    public function crm(Request $request, Lead $lead, Crm $crm)
+    {
+        $approval = $crm->request($lead, $request->user()->id);
+
+        return ['new' => $approval !== null] + $this->show($lead->refresh());
     }
 
     public function check(Lead $lead)

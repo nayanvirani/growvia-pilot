@@ -161,7 +161,7 @@ class PlatformController extends Controller
 
     public function settings()
     {
-        $names = ['shopify', 'woocommerce', 'etsy', 'alibaba', 'meta', 'google', 'pinterest', 'mailchimp', 'klaviyo', 'directory'];
+        $names = ['shopify', 'woocommerce', 'etsy', 'alibaba', 'meta', 'google', 'pinterest', 'mailchimp', 'klaviyo', 'linkedin', 'youtube', 'hubspot', 'directory'];
 
         return [
             'values' => Settings::show(), 'address' => rtrim(config('app.url'), '/'), 'search_ready' => WebSearch::ready(),

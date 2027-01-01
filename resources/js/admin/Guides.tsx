@@ -66,6 +66,25 @@ const GUIDES: Record<string, Guide> = {
         where: 'The secret is shown only once. Copy it before you leave the page.', once: true, id: 'Client ID', secret: 'Client secret', test: 'Connect your own Klaviyo account first and send an e-mail to a list with only you in it.',
         rules: ['Until Klaviyo has reviewed your app, only a few accounts can connect.', 'Adding a customer never changes their consent in Klaviyo. People who unsubscribed there get nothing.'], fix: ['**Invalid scope:** the permissions of the app must match the list in step 3.', '**Return address refused:** compare it letter by letter.'], tenant: 'klaviyo',
     },
+    linkedin: {
+        name: 'LinkedIn', about: 'Posts on company Pages', lead: 'LinkedIn checks every app. Plan a few weeks for the review.', callback: true,
+        before: [['Create the app', ['Open **linkedin.com/developers** and press **Create app**.', 'Choose the LinkedIn Page of your own company and verify it under **Settings**.']], ['Ask for access', ['Open **Products** and request the **Community Management API**.', 'Fill in the form. Say that customers publish posts on their own Pages after approving them.']]],
+        where: 'Both are in your app under **Auth**.', id: 'Client ID', secret: 'Primary client secret', test: 'Connect your own Page first and publish one post.', rules: ['The app needs the permissions **rw_organization_admin** and **w_organization_social**. They come with the Community Management API.', 'Each API version works for about a year. LinkedIn writes to you before it ends. Then change the number under Version settings.'],
+        fix: ['**Unauthorized scope:** LinkedIn has not approved the product yet.', '**Return address refused:** add it under Auth, OAuth 2.0 settings.'], tenant: 'linkedin',
+    },
+    youtube: {
+        name: 'YouTube', about: 'Upload finished videos', lead: 'Uses Google Cloud. You can use the same project as for Google.', callback: true,
+        before: [['Switch on the API', ['Open **console.cloud.google.com** and choose your project.', 'Under **APIs & Services > Library** switch on the **YouTube Data API v3**.']], ['Add the permissions', ['Open **Google Auth Platform > Data Access**.', 'Add **youtube.upload** and **youtube.readonly**.', 'Under **Clients** create a client of the type **Web application**, or use the one you have.']]],
+        where: 'Both are shown under **Clients**. The secret is shown only once.', once: true, id: 'Client ID', secret: 'Client secret', test: 'Upload a short video to your own channel first.', rules: ['Until Google has checked your project, every uploaded video stays **private**. Ask for the check with the form “YouTube API Services, Audit and Quota Extension”.', 'Google also verifies the sign-in, because youtube.upload is a sensitive permission.', 'Each project may upload only a limited number of videos a day. You see the number under **Quotas**.'],
+        fix: ['**The video is private:** the check above is not finished.', '**Quota exceeded:** wait until the next day or ask Google for more.', '**redirect_uri_mismatch:** the address differs from the one shown above.'], tenant: 'youtube',
+    },
+    hubspot: {
+        name: 'HubSpot', about: 'Companies for the sales team', lead: 'Sends companies from the Lead Finder to HubSpot. About 15 minutes.', callback: true,
+        before: [['Create the app', ['Open a free HubSpot developer account at **developers.hubspot.com**.', 'Create an app that signs in with **OAuth** and may be installed in any account.']]],
+        after: [['Add the permissions', ['oauth', 'crm.objects.companies.read', 'crm.objects.companies.write']]],
+        where: 'Both are on the **Auth** page of your app.', id: 'Client ID', secret: 'Client secret', test: 'Connect a test account and send one company.', rules: ['HubSpot limits how many accounts can install an app before it is listed in its marketplace. Check the limit before you start selling.', 'The app never deletes or replaces anything in HubSpot.'],
+        fix: ['**Scopes do not match:** the permissions of the app must match the list above.', '**Return address refused:** compare it letter by letter.'], tenant: 'hubspot',
+    },
     directory: {
         name: 'Business directory', about: 'OpenStreetMap search', lead: 'Lets workspaces search shops listed in OpenStreetMap.', before: [['Choose an Overpass server', ['The main public server does not allow commercial apps.', 'Run your own, or use a hosting service that allows it.']]], test: 'Search for gift shops in one city to check it.',
         rules: ['Keep the OpenStreetMap credit line visible. The app shows it for you.'], fix: ['**Too large:** ask people to add a city.'],
@@ -97,9 +116,9 @@ export function Providers() {
                             <Card title="AI, with automatic switching">{pool(ai.data?.providers)}<Button to="/providers/ai" kind="main">Manage AI providers</Button></Card>
                             <Card title="Pictures, with automatic switching">{pool(image.data?.providers)}<Button to="/providers/image" kind="main">Manage picture providers</Button></Card>
                             <Card title="E-mail, with automatic switching">{pool(mail.data?.providers)}<Button to="/providers/mail" kind="main">Manage e-mail providers</Button></Card>
-                            <Card title="AI agent and leads"><Rows><Line title="AI agent" text="Sets up each workspace">{d.values.agent['growvia.agent.enabled'] ? d.search_ready ? <Pill tone="ok">On</Pill> : <Pill tone="wait">No web search</Pill> : <Pill>Off</Pill>}<Button to="/providers/agent">Manage</Button></Line>{line('directory')}</Rows></Card>
+                            <Card title="AI agent and leads"><Rows><Line title="AI agent" text="Sets up each workspace">{d.values.agent['growvia.agent.enabled'] ? d.search_ready ? <Pill tone="ok">On</Pill> : <Pill tone="wait">No web search</Pill> : <Pill>Off</Pill>}<Button to="/providers/agent">Manage</Button></Line>{line('directory')}{line('hubspot')}</Rows></Card>
                             <Card title="Stores"><Rows>{['shopify', 'woocommerce', 'etsy', 'alibaba', 'webhooks'].map(line)}</Rows></Card>
-                            <Card title="Marketing channels"><Rows>{['meta', 'google', 'pinterest', 'mailchimp', 'klaviyo'].map(line)}</Rows></Card>
+                            <Card title="Marketing channels"><Rows>{['meta', 'google', 'pinterest', 'mailchimp', 'klaviyo', 'linkedin', 'youtube'].map(line)}</Rows></Card>
                         </Grid>
                     );
                 }}
@@ -134,8 +153,9 @@ function SetupPage({ name, d }: { name: string; d: SettingsData }) {
                 {name === 'google' && <Check label="Also read Google Ads results" hint="Needs Google Ads access, see step 2. Analytics works without it" value={s.value('google.ads')} onValue={(v) => s.set('google.ads', v)} />}
                 {name === 'google' && <Check label="Read search words from Search Console" hint="Needs the Search Console API and the permission webmasters.readonly in your app. Customers must connect again afterwards" value={s.value('google.search')} onValue={(v) => s.set('google.search', v)} />}
                 {['google', 'meta'].includes(name) && <Check label="Customers may change ads from here" hint={name === 'meta' ? 'Switch off or on and daily budget, after approval. Needs ads_management, which Meta reviews. Customers must connect again afterwards' : 'Switch off or on and daily budget, after approval. Works only together with Google Ads results'} value={s.value(`${name}.ads_write`)} onValue={(v) => s.set(`${name}.ads_write`, v)} />}
+                {name === 'youtube' && <Field label="Largest video in MB" type="number" min={10} max={2000} {...s.at('youtube.max_mb')} hint="The file waits on your server until it is online. Each workspace can have five waiting" />}
                 {name === 'shopify' && <Check label="Recognise returning customers" hint="Needs Shopify’s approval for protected customer data (name and e-mail) and the scope read_customers in your app version. Shops must connect again afterwards. Without it, everything else works" value={s.value('shopify.customers')} onValue={(v) => s.set('shopify.customers', v)} />}
-                {['shopify', 'meta', 'google', 'klaviyo'].includes(name) && (
+                {['shopify', 'meta', 'google', 'klaviyo', 'linkedin', 'hubspot'].includes(name) && (
                     <details><summary className="link min-h-8 w-fit">Version settings</summary><div className="flex flex-col gap-3.5 pt-3">
                         <Field label="API version" {...s.at(name === 'google' ? 'google.ads_version' : `${name}.version`)} hint="Change it only when the provider ends the old version" />
                         {name === 'shopify' && <Field label="Scopes" {...s.at('shopify.scopes')} hint="Must match the version you released" />}

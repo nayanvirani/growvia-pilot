@@ -57,7 +57,7 @@ class Stop
     public function overview(): array
     {
         $tenant = Tenant::findOrFail($this->context->id());
-        $planned = Approval::whereIn('status', ['approved', 'waiting'])->whereIn('action_type', ['publish_channel', 'publish_product', 'change_price', 'change_ad'])->orderBy('id')->limit(100)->get();
+        $planned = Approval::whereIn('status', ['approved', 'waiting'])->whereIn('action_type', ['publish_channel', 'publish_product', 'change_price', 'change_ad', 'update_crm'])->orderBy('id')->limit(100)->get();
 
         return [
             'stopped_at' => $tenant->stopped_at, 'stopped_by' => $tenant->stopped_by, 'by_provider' => (bool) config('growvia.stopped'),

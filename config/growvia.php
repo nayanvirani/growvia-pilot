@@ -70,5 +70,8 @@ return [
     'pinterest' => ['enabled' => false, 'client_id' => null, 'client_secret' => null, 'base_url' => 'https://api.pinterest.com/v5'],
     'mailchimp' => ['enabled' => false, 'client_id' => null, 'client_secret' => null],
     'klaviyo' => ['enabled' => false, 'client_id' => null, 'client_secret' => null, 'version' => '2026-10-15'],
+    'linkedin' => ['enabled' => false, 'client_id' => null, 'client_secret' => null, 'version' => '202611'],
+    'youtube' => ['enabled' => false, 'client_id' => null, 'client_secret' => null, 'max_mb' => 200],
+    'hubspot' => ['enabled' => false, 'client_id' => null, 'client_secret' => null, 'version' => '2026-09'],
     'directory' => ['enabled' => false, 'endpoint' => null],
 ];

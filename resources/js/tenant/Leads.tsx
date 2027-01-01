@@ -12,7 +12,7 @@ import { TABS, WHERE } from './stage';
 type Source = { id: number; type: string; source_url: string; collected_at: string; evidence: { title?: string; description?: string; excerpt?: string } | null };
 type Lead = { id: number; company: string; country: string | null; business_type: string | null; fit_score: number; status: string; follow_up_on: string | null; sources: Source[]; value: number | null; currency: string | null; owner_id: number | null };
 type Event = { id: number; type: string; text: string | null; created_at: string; user: { name: string } | null };
-type FullLead = Lead & { website: string | null; contact_channel: string | null; description: string | null; notes: string | null; icp_id: number | null; icp: { name: string } | null; score_reasons: { label: string; points: number; max: number }[] | null; events: Event[]; message: { id: number; title: string; body: string; status: string; warnings: string[] | null } | null };
+type FullLead = Lead & { crm: { url: string; at: string } | null; crm_ready: boolean; crm_waits: boolean; website: string | null; contact_channel: string | null; description: string | null; notes: string | null; icp_id: number | null; icp: { name: string } | null; score_reasons: { label: string; points: number; max: number }[] | null; events: Event[]; message: { id: number; title: string; body: string; status: string; warnings: string[] | null } | null };
 type Icp = { id: number; name: string; product_category: string; company_size: string | null; use_case: string | null; keywords: string[] | null; countries: string[] | null; business_types: string[] | null; exclusions: string[] | null };
 
 const SOURCE: Record<string, string> = { manual: 'Added by hand', import: 'From a file', directory: 'OpenStreetMap', website: 'Its own website' };
@@ -137,6 +137,7 @@ function LeadPage({ l }: { l: FullLead }) {
                         <FollowUp key={l.follow_up_on ?? ''} l={l} />
                     </Card>}
                     {edit && <Worth l={l} />}
+                    {(l.crm_ready || l.crm) && <Crm l={l} edit={edit} />}
                 </>
             }>
                 <Card title="Message" action={l.message && <Status of={l.message.status} />}>
@@ -167,6 +168,18 @@ function LeadPage({ l }: { l: FullLead }) {
                 {can('content.write') && <Card title="Your notes"><Area label="Only your team sees this" value={notes} onValue={setNotes} /><Button disabled={!edit} onClick={() => send({ method: 'PATCH', path, body: { notes }, say: 'Saved' })}>Save note</Button></Card>}
             </Split>
         </Page>
+    );
+}
+
+/** The same company in HubSpot. Only missing things are added there. */
+function Crm({ l, edit }: { l: FullLead; edit: boolean }) {
+    const { send, busy } = useSend<{ new: boolean }>();
+    return (
+        <Card title="HubSpot">
+            {l.crm ? <Mut>Sent {when(l.crm.at)}. <Out to={l.crm.url}>Open in HubSpot</Out></Mut> : <Mut>Not sent yet.</Mut>}
+            {l.crm_waits ? <Button to="/approvals?show=crm">Waits for approval</Button> : edit && l.crm_ready && <Button busy={busy} onClick={() => send({ path: `/leads/${l.id}/crm`, then: (r) => toast(r.new ? 'Ready for approval' : 'HubSpot already knows everything') })}>{l.crm ? 'Send what is new' : 'Send to HubSpot'}</Button>}
+            <Mut small>Adds the company or fills empty fields. What your team wrote there stays.</Mut>
+        </Card>
     );
 }
 

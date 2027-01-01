@@ -24,6 +24,7 @@ export type Item = {
     pictures: Picture[]; can_make_pictures: boolean; picture_credits: number; ai_picture: boolean;
     comments: { id: number; text: string; user_id: number | null; by: string | null; created_at: string }[]; versions: Version[];
     auto: string | null; group: { name: string; people: number | null } | null;
+    video: { ready: boolean; max_mb: number; part: number } | null;
     provider: string | null; places: { account_id: number; provider: string; target: string; name: string; default: boolean }[]; open_approval: { id: number; status: string; needs: string | null; error: string | null } | null;
 };
 
@@ -35,7 +36,7 @@ export const TYPES: Record<string, string> = { listing: 'Product text', translat
 /** Kept the same as Prompts::CREDITS on the server. Every other text uses 1. */
 export const CREDITS: Record<string, number> = { blog_post: 3, landing_page: 3, video_script: 2 };
 export type Scene = { seconds: number; picture: string; words: string };
-export const PROVIDERS: Record<string, string> = { shopify: 'Shopify', woocommerce: 'WooCommerce', etsy: 'Etsy', alibaba: 'Alibaba.com', csv: 'CSV file', web: 'Read from your website', meta: 'Facebook', google: 'Google', pinterest: 'Pinterest', mailchimp: 'Mailchimp', klaviyo: 'Klaviyo' };
+export const PROVIDERS: Record<string, string> = { shopify: 'Shopify', woocommerce: 'WooCommerce', etsy: 'Etsy', alibaba: 'Alibaba.com', csv: 'CSV file', web: 'Read from your website', meta: 'Facebook', google: 'Google', pinterest: 'Pinterest', mailchimp: 'Mailchimp', klaviyo: 'Klaviyo', linkedin: 'LinkedIn', youtube: 'YouTube', hubspot: 'HubSpot' };
 export const STATUS: Record<string, [string, Tone]> = {
     draft: ['Draft', 'off'], review: ['Needs approval', 'wait'], approved: ['Approved', 'info'], scheduled: ['Scheduled', 'ok'], published: ['Published', 'ok'], rejected: ['Rejected', 'off'], failed: ['Did not work', 'bad'],
     pending: ['Needs approval', 'wait'], waiting: ['Waiting for a connection', 'wait'], executing: ['In progress', 'info'], executed: ['Done', 'ok'], cancelled: ['Replaced', 'off'],

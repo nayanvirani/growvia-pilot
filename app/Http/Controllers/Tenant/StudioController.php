@@ -24,9 +24,11 @@ use App\Models\ResearchProject;
 use App\Models\TextRating;
 use App\Pictures\Pictures;
 use App\Platform\Features;
+use App\Platform\Providers;
 use App\Studio\Comments;
 use App\Studio\Ratings;
 use App\Studio\Versions;
+use App\Studio\Videos;
 use App\Support\UserError;
 use App\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
@@ -124,7 +126,7 @@ class StudioController extends Controller
 
     public function show(ContentItem $item)
     {
-        $wanted = isset($item->meta['auto']) ? null : Channels::usual($item->type);
+        $wanted = isset($item->meta['auto']) || ! Channels::goesOut($item) ? null : Channels::usual($item->type);
         $group = $item->meta['group'] ?? null;
 
         return $item->load('product:id,title,url,images', 'campaign:id,name')->toArray() + [
@@ -133,6 +135,7 @@ class StudioController extends Controller
             'rating' => $item->prompt_version ? Ratings::mine($item, request()->user())?->only(['good', 'reasons', 'note']) : null,
             'comments' => Comments::of($item), 'versions' => Versions::of($item),
             'auto' => $item->meta['auto'] ?? null, 'group' => $group && isset(Returning::GROUPS[$group]) ? ['name' => Returning::GROUPS[$group][0], 'people' => $item->status === 'published' ? null : app(GroupMails::class)->count($group)] : null,
+            'video' => $item->type === 'video_script' && Features::on('video', app(TenantContext::class)->tenant()) ? ['ready' => Providers::ready('youtube'), 'max_mb' => (int) config('growvia.youtube.max_mb'), 'part' => Videos::PART] : null,
             'provider' => $wanted, 'pictures' => $this->pictures->of($item), 'can_make_pictures' => Pictures::ready(), 'picture_credits' => (int) config('growvia.ai.picture_credits'), 'ai_picture' => Pictures::isAi($item->meta['image_url'] ?? null),
             'places' => $wanted ? ChannelAccount::where('status', 'connected')->whereIn('provider', Channels::allowed($item->type))->get()->flatMap(fn ($a) => array_map(fn ($t) => ['account_id' => $a->id, 'provider' => $a->provider, 'target' => $t['id'], 'name' => $t['name'], 'default' => ($a->selected['publish'] ?? null) === $t['id']], $a->options['publish'] ?? []))->values() : [],
         ];
@@ -146,6 +149,7 @@ class StudioController extends Controller
             'faqs' => 'sometimes|array|max:10', 'faqs.*.question' => 'required|string|max:300', 'faqs.*.answer' => 'required|string|max:1500', 'faqs_off' => 'sometimes|boolean',
             'scenes' => 'sometimes|array|max:12', 'scenes.*.seconds' => 'required|integer|between:1,60', 'scenes.*.picture' => 'nullable|string|max:500', 'scenes.*.words' => 'nullable|string|max:600',
             'destination' => 'nullable|array:manual,account_id,target', 'destination.manual' => 'boolean', 'destination.account_id' => 'integer', 'destination.target' => 'string|max:190',
+            'video' => 'sometimes|nullable|array:privacy,kids,synthetic', 'video.privacy' => 'required_with:video|in:public,unlisted,private', 'video.kids' => 'nullable|boolean', 'video.synthetic' => 'boolean',
             'answers' => 'nullable|array', 'answers.*' => 'in:yes,no',
         ]);
         if ($item->status === 'published') {
@@ -159,6 +163,9 @@ class StudioController extends Controller
         $meta = array_filter(array_intersect_key($data, array_flip(['link', 'image_url', 'meta_title', 'meta_description', 'hashtags']))) + array_diff_key($item->meta ?? [], array_filter(array_intersect_key($data, array_flip(['link', 'image_url'])), 'is_null'));
         $lists = array_intersect_key($data, ['faqs' => 1, 'faqs_off' => 1, 'scenes' => 1]);
         $meta = array_filter($lists) + array_diff_key($meta, $lists);
+        if (isset($meta['video'], $data['video'])) {
+            $meta['video'] = ['privacy' => $data['video']['privacy'], 'kids' => $data['video']['kids'] ?? null, 'synthetic' => $data['video']['synthetic'] ?? false] + $meta['video'];
+        }
         $place = $data['destination'] ?? null;
         $item->fill(['title' => $data['title'], 'body' => $data['body'] ?? '', 'scheduled_at' => $data['scheduled_at'] ?? null, 'campaign_id' => $data['campaign_id'] ?? null, 'meta' => $meta, 'status' => 'draft', 'due_notified_at' => null]);
         if ($item->questions) {
@@ -274,6 +281,30 @@ class StudioController extends Controller
         return $this->show($item);
     }
 
+    /** One part of the finished film. The last one puts it into the text, which then needs approval again. */
+    public function video(Request $request, ContentItem $item, Videos $videos)
+    {
+        $data = $request->validate(['start' => 'required|integer|min:0', 'total' => 'required|integer|min:1', 'name' => 'required|string|max:250']);
+        Providers::assertReady('youtube');
+        if (! $videos->part($item, $request->getContent(), (int) $data['start'], (int) $data['total'], $data['name'])) {
+            return ['done' => false];
+        }
+        $this->approvals->withdraw($item);
+        $item->update(['status' => 'draft']);
+
+        return ['done' => true];
+    }
+
+    public function removeVideo(ContentItem $item, Videos $videos)
+    {
+        $videos->assertFree($item);
+        $this->approvals->withdraw($item);
+        $videos->forget($item);
+        $item->update(['status' => 'draft', 'destination' => null, 'meta' => array_diff_key($item->meta ?? [], ['video' => 1])]);
+
+        return $this->show($item);
+    }
+
     /** For texts the owner posted by hand. */
     public function posted(ContentItem $item)
     {
@@ -282,6 +313,7 @@ class StudioController extends Controller
         }
         $this->approvals->withdraw($item);
         $item->update(['status' => 'published', 'published_at' => now()]);
+        app(Videos::class)->forget($item);
 
         return $this->show($item);
     }
@@ -290,6 +322,7 @@ class StudioController extends Controller
     {
         $this->approvals->withdraw($item);
         $this->pictures->forget($item);
+        app(Videos::class)->forget($item);
         $item->delete();
 
         return response()->noContent();

@@ -19,7 +19,7 @@ type Overview = {
     products: { total: number; weak: number }; leads: { total: number; qualified: number }; content: { open: number; scheduled: number }; runs: { total: number; failed: number }; tasks: { open: number; due: number }; pending: number;
     approvals: { id: number; title: string; action_type: string }[]; weakest: { id: number; title: string; score: number }[]; connections: { name: string; status: string; kind: string; at: string | null }[]; usage: Usage; agent: Run | null;
 };
-export const ACTION: Record<string, string> = { publish_product: 'Changes your store listing', publish_channel: 'Goes out through your account', approve_content: 'You use this text yourself', send_outreach: 'Creates a task. You send it yourself', restore_product: 'Puts back the old text', change_price: 'Changes the price in your shop', change_ad: 'Changes your ad account', pause_posts: 'Planned posts go back to your drafts' };
+export const ACTION: Record<string, string> = { publish_product: 'Changes your store listing', publish_channel: 'Goes out through your account', approve_content: 'You use this text yourself', send_outreach: 'Creates a task. You send it yourself', restore_product: 'Puts back the old text', change_price: 'Changes the price in your shop', change_ad: 'Changes your ad account', update_crm: 'Adds or completes a company in HubSpot', pause_posts: 'Planned posts go back to your drafts' };
 
 const Figure = ({ n, label, text, to }: { n: number; label: string; text: string; to: string }) => (
     <Link to={to} className="border-line hover:border-blue flex flex-col gap-0.5 rounded-xl border bg-white px-4.5 py-4">
@@ -63,7 +63,7 @@ export function Home() {
                                 <Card title="Connections" action={<Link className="link" to="/connect">All</Link>}>
                                     <Rows>
                                         {d.connections.map((c, i) => <Line key={i} title={c.name} text={`${PROVIDERS[c.kind] ?? c.kind}${c.at ? `, ${when(c.at)}` : ''}`}>{c.status === 'connected' ? <Pill tone="ok">Working</Pill> : <Button to={`/connect/${c.kind}`}>Fix it</Button>}</Line>)}
-                                        {!d.connections.some((c) => ['meta', 'pinterest', 'mailchimp', 'klaviyo', 'google'].includes(c.kind)) && <Line title="Marketing channel" text="Not connected"><Button to="/connect">Connect</Button></Line>}
+                                        {!d.connections.some((c) => ['meta', 'pinterest', 'mailchimp', 'klaviyo', 'google', 'linkedin', 'youtube'].includes(c.kind)) && <Line title="Marketing channel" text="Not connected"><Button to="/connect">Connect</Button></Line>}
                                     </Rows>
                                 </Card>
                                 <Card title="Your week">
@@ -101,7 +101,7 @@ type Approval = {
     id: number; title: string; action_type: string; status: string; can_undo: boolean; undone_at: string | null; needs: string | null; error: string | null; note: string | null; created_at: string; reviewed_at: string | null; payload: Record<string, any>;
     content_item: { id: number; type: string; warnings: string[] | null; questions: Question[] | null; agent_run_id: number | null; comments_count: number } | null; requester: { name: string } | null; reviewer: { name: string } | null;
 };
-type Counts = { all: number; listings: number; posts: number; messages: number; prices: number; ads: number; later: number; high: number };
+type Counts = { crm: number; all: number; listings: number; posts: number; messages: number; prices: number; ads: number; later: number; high: number };
 const FIELDS: Record<string, string> = { title: 'Title', description: 'Description', meta_title: 'Title for Google', meta_description: 'Description for Google' };
 
 export function Approvals() {
@@ -124,11 +124,11 @@ export function Approvals() {
                     <>
                         {counts.all > 1 && !['history', 'later'].includes(show) && can('approvals.review') && (
                             <Card title={`${many(counts.all, 'thing')} ready`}>
-                                <p>{[counts.listings && many(counts.listings, 'listing'), counts.posts && many(counts.posts, 'post or text', 'posts and texts'), counts.messages && many(counts.messages, 'message to a buyer', 'messages to buyers'), counts.prices && many(counts.prices, 'new price'), counts.ads && many(counts.ads, 'change of an ad', 'changes of ads')].filter(Boolean).join(', ')}. {counts.high > 0 ? `${many(counts.high, 'thing')} with a high risk ${counts.high === 1 ? 'is' : 'are'} left for you to read, and so is everything with an open question.` : 'Items with an open question are left for you to read.'}</p>
+                                <p>{[counts.listings && many(counts.listings, 'listing'), counts.posts && many(counts.posts, 'post or text', 'posts and texts'), counts.messages && many(counts.messages, 'message to a buyer', 'messages to buyers'), counts.prices && many(counts.prices, 'new price'), counts.ads && many(counts.ads, 'change of an ad', 'changes of ads'), counts.crm && many(counts.crm, 'company for HubSpot', 'companies for HubSpot')].filter(Boolean).join(', ')}. {counts.high > 0 ? `${many(counts.high, 'thing')} with a high risk ${counts.high === 1 ? 'is' : 'are'} left for you to read, and so is everything with an open question.` : 'Items with an open question are left for you to read.'}</p>
                                 <Row>{counts.high < counts.all && <Button kind="main" busy={now === '/approvals/all'} onClick={() => void all(true)}>Approve all without high risk</Button>}<Button kind="danger" onClick={() => void all(false)}>Reject all</Button></Row>
                             </Card>
                         )}
-                        <Tabs items={[tab('All', 'all', counts.all), tab('Listings', 'listings', counts.listings), tab('Posts and texts', 'posts', counts.posts), tab('Messages', 'messages', counts.messages), tab('Prices', 'prices', counts.prices), ...(counts.ads || show === 'ads' ? [tab('Ads', 'ads', counts.ads)] : []), ...(counts.later || show === 'later' ? [tab('Later', 'later', counts.later)] : []), tab('History', 'history')]} />
+                        <Tabs items={[tab('All', 'all', counts.all), tab('Listings', 'listings', counts.listings), tab('Posts and texts', 'posts', counts.posts), tab('Messages', 'messages', counts.messages), tab('Prices', 'prices', counts.prices), ...(counts.ads || show === 'ads' ? [tab('Ads', 'ads', counts.ads)] : []), ...(counts.crm || show === 'crm' ? [tab('HubSpot', 'crm', counts.crm)] : []), ...(counts.later || show === 'later' ? [tab('Later', 'later', counts.later)] : []), tab('History', 'history')]} />
                         {list.data.map((a) => (show === 'history' ? <Past key={a.id} a={a} /> : <Decision key={a.id} a={a} />))}
                         {!list.data.length && <Card><Mut>{show === 'history' ? 'Nothing was decided yet.' : 'Nothing is waiting for you.'}</Mut></Card>}
                         <Pager page={list} go={(n) => setParams({ show, page: String(n) })} />
@@ -138,6 +138,10 @@ export function Approvals() {
         </Page>
     );
 }
+
+const CRM: Record<string, string> = { name: 'Name', domain: 'Website', country: 'Country', description: 'About', lifecyclestage: 'Stage' };
+const STAGE: Record<string, string> = { subscriber: 'Subscriber', lead: 'Lead', marketingqualifiedlead: 'Marketing qualified', salesqualifiedlead: 'Sales qualified', opportunity: 'Opportunity', customer: 'Customer', evangelist: 'Evangelist' };
+const SEEN: Record<string, string> = { public: 'everyone can see it', unlisted: 'only people with the link', private: 'only you' };
 
 /** A long text scrolls in its box, so the keyboard must reach it too. */
 const Text = ({ children, label = 'Text', tone = 'bg-ground' }: { children: string; label?: string; tone?: string }) => <div tabIndex={0} role="group" aria-label={label} className={`${tone} max-h-72 overflow-y-auto rounded-lg p-3.5 break-words whitespace-pre-wrap`}>{children}</div>;
@@ -164,10 +168,14 @@ function What({ a, after = 'After approval' }: { a: Approval; after?: string }) 
         const side = (s: { on: boolean; budget: number | null }) => <><b>{s.on ? 'On' : 'Off'}</b>{s.budget !== null && `, ${money(s.budget, p.currency)} a day`}</>;
         return <><Mut small>{p.source === 'meta_ads' ? 'Meta' : 'Google Ads'}, {p.account}</Mut><Grid min={220}><div><Mut small>Now</Mut><div className="bg-ground rounded-lg p-3.5">{side(p.before)}</div></div><div><Mut small>{after}</Mut><div className="bg-ok-soft rounded-lg p-3.5">{side(p.after)}</div></div></Grid></>;
     }
+    if (a.action_type === 'update_crm') {
+        return <><Mut small>{p.id ? `This company is already in ${p.account}. Only what is missing is added.` : `New company in ${p.account}`}</Mut><Rows>{Object.keys(CRM).filter((k) => p.after[k]).map((k) => <Line key={k} title={CRM[k]} text={k === 'lifecyclestage' ? `${p.before[k] ? `${STAGE[p.before[k]] ?? p.before[k]}, then ` : ''}${STAGE[p.after[k]] ?? p.after[k]}` : p.after[k]} />)}</Rows></>;
+    }
     return (
         <>
             {(p.subject || p.title) && <b>{p.subject || p.title}</b>}
             <Text>{p.body || 'No text'}</Text>
+            {p.video && <Mut small>Video: {p.video.name}, {SEEN[p.video.privacy]}. {p.video.kids ? 'Made for children' : 'Not made for children'}.</Mut>}
             {a.action_type === 'publish_channel' && (
                 <Mut small>
                     {p.target_name ? `Goes to ${p.target_name}. ` : `Goes out after you connect ${PROVIDERS[p.provider] ?? p.provider}. `}
@@ -191,7 +199,7 @@ function Decision({ a }: { a: Approval }) {
     const decide = (approve: boolean) => send({ path: `/approvals/${a.id}`, body: { approve, note: note || null, confirmed: approve && open.length > 0 }, say: approve ? (a.action_type === 'send_outreach' ? 'Approved. The message is under Tasks.' : 'Approved') : 'Rejected' });
     return (
         <Card title={a.title} action={<Pill tone={RISK[a.risk]?.[1]}>{RISK[a.risk]?.[0]}</Pill>}>
-            <Mut small>{item?.agent_run_id || (['change_price', 'change_ad'].includes(a.action_type) && !a.requester) ? 'Prepared by your AI agent' : a.requester ? `Asked by ${a.requester.name}` : 'Prepared by an automation'}, {when(a.created_at)}. {ACTION[a.action_type]}.</Mut>
+            <Mut small>{item?.agent_run_id || (['change_price', 'change_ad', 'update_crm'].includes(a.action_type) && !a.requester) ? 'Prepared by your AI agent' : a.requester ? `Asked by ${a.requester.name}` : 'Prepared by an automation'}, {when(a.created_at)}. {ACTION[a.action_type]}.</Mut>
             <What a={a} />
             {a.reason && <p><b>Why:</b> {a.reason}</p>}
             <Mut small>{item ? 'Approving costs nothing more. The AI credits for writing it are already used.' : 'This costs no AI credits.'}</Mut>

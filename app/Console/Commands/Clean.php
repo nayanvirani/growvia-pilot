@@ -12,6 +12,7 @@ use App\Models\ContentItem;
 use App\Models\Lead;
 use App\Models\Order;
 use App\Models\Task;
+use App\Studio\Videos;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
@@ -38,6 +39,8 @@ class Clean extends Command
         // The result is saved with the test, so its visitors are no longer needed.
         $over = DB::table('split_tests')->where('ended_at', '<', now()->subDays(30))->select('id');
         DB::table('split_visitors')->whereIn('split_test_id', $over)->delete();
+
+        Videos::clean();
 
         $done = [];
         foreach (['leads', 'contacts', 'orders', 'activity', 'ai'] as $kind) {

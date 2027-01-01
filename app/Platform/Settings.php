@@ -109,6 +109,9 @@ class Settings
             'pinterest' => $app('pinterest') + ['growvia.pinterest.base_url' => ['type' => 'url', 'label' => 'API address', 'required' => true]],
             'mailchimp' => $app('mailchimp'),
             'klaviyo' => $app('klaviyo') + ['growvia.klaviyo.version' => ['type' => 'text', 'label' => 'API version', 'required' => true, 'pattern' => '/^\d{4}-\d{2}-\d{2}$/']],
+            'linkedin' => $app('linkedin') + ['growvia.linkedin.version' => ['type' => 'text', 'label' => 'API version', 'required' => true, 'pattern' => '/^20\d{4}$/']],
+            'youtube' => $app('youtube') + ['growvia.youtube.max_mb' => ['type' => 'int', 'label' => 'Largest video in MB', 'min' => 10, 'max' => 2000]],
+            'hubspot' => $app('hubspot') + ['growvia.hubspot.version' => ['type' => 'text', 'label' => 'API version', 'required' => true, 'pattern' => '/^\d{4}-\d{2}$/']],
             'directory' => [
                 'growvia.directory.enabled' => ['type' => 'bool', 'label' => 'Available to workspaces'],
                 'growvia.directory.endpoint' => ['type' => 'url', 'label' => 'Overpass address'],

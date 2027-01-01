@@ -22,9 +22,9 @@ use Carbon\CarbonImmutable;
 class Rules
 {
     /** Kind of work => risk: 1 low, 2 medium, 3 high. */
-    public const WORK = ['research' => 1, 'drafts' => 1, 'posts' => 2, 'emails' => 3, 'listings' => 3, 'prices' => 3, 'ads' => 3, 'messages' => 3];
+    public const WORK = ['research' => 1, 'drafts' => 1, 'posts' => 2, 'emails' => 3, 'listings' => 3, 'prices' => 3, 'ads' => 3, 'crm' => 2, 'messages' => 3];
 
-    public const DEFAULTS = ['research' => 'do', 'drafts' => 'do', 'posts' => 'ask', 'emails' => 'ask', 'listings' => 'ask', 'prices' => 'ask', 'ads' => 'ask', 'messages' => 'ask'];
+    public const DEFAULTS = ['research' => 'do', 'drafts' => 'do', 'posts' => 'ask', 'emails' => 'ask', 'listings' => 'ask', 'prices' => 'ask', 'ads' => 'ask', 'crm' => 'ask', 'messages' => 'ask'];
 
     public const LIMITS = ['price_change' => 15, 'margin' => 10, 'ads_up' => 20, 'posts_day' => 5, 'emails_week' => 2, 'quiet_from' => null, 'quiet_to' => null];
 
@@ -43,7 +43,7 @@ class Rules
     public static function kind(Approval $approval): string
     {
         return match ($approval->action_type) {
-            'publish_product', 'restore_product' => 'listings', 'change_price' => 'prices', 'change_ad' => 'ads', 'send_outreach' => 'messages',
+            'publish_product', 'restore_product' => 'listings', 'change_price' => 'prices', 'change_ad' => 'ads', 'update_crm' => 'crm', 'send_outreach' => 'messages',
             'publish_channel' => in_array($approval->needs, Channels::EMAIL, true) ? 'emails' : 'posts', default => 'drafts',
         };
     }

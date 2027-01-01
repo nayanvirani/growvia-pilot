@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { useGet, useSend } from '../lib/api';
+import { useQueryClient } from '@tanstack/react-query';
+import { api, useGet, useSend } from '../lib/api';
 import { ask, toast } from '../lib/feedback';
 import { lines, useForm } from '../lib/form';
 import { day, forInput, fromInput, many, money, number, when } from '../lib/format';
-import { Area, Bar, Bullets, Button, Card, Check, CopyButton, CopyLine, Field, Grid, How, Line, Load, More, Mut, Note, Out, Page, Pill, Row, Rows, Select, Split, Table, Tabs, type Tone } from '../lib/ui';
+import { Area, Bar, Bullets, Button, Card, Check, CopyButton, CopyLine, Field, Files, Grid, How, Line, Load, More, Mut, Note, Out, Page, Pill, Row, Rows, Select, Split, Table, Tabs, type Tone } from '../lib/ui';
 import { figures } from './Home';
 import { useMe } from './me';
 import { CampaignTests } from './Tests';
@@ -258,7 +259,7 @@ function EditorForm({ i }: { i: Item }) {
     const video = i.type === 'video_script';
     const locked = i.status === 'published' || !can('content.write');
     const start = i.destination?.manual ? 'manual' : i.destination?.account_id ? `${i.destination.account_id}|${i.destination.target}` : '';
-    const f = useForm({ title: i.title, body: i.body ?? '', link: m.link ?? '', image_url: m.image_url ?? '', scheduled_at: forInput(i.scheduled_at), meta_title: m.meta_title ?? '', meta_description: m.meta_description ?? '', hashtags: (m.hashtags ?? []).join(' '), place: start }, errors);
+    const f = useForm({ title: i.title, body: i.body ?? '', link: m.link ?? '', image_url: m.image_url ?? '', scheduled_at: forInput(i.scheduled_at), meta_title: m.meta_title ?? '', meta_description: m.meta_description ?? '', hashtags: (m.hashtags ?? []).join(' '), place: start, privacy: m.video?.privacy ?? 'public', kids: m.video?.kids === true ? 'yes' : m.video?.kids === false ? 'no' : '', synthetic: !!m.video?.synthetic }, errors);
     const startFaqs: Faq[] = m.faqs ?? [];
     const [faqs, setFaqs] = useState(startFaqs);
     const startScenes: Scene[] = m.scenes ?? [];
@@ -267,15 +268,17 @@ function EditorForm({ i }: { i: Item }) {
     const [answers, setAnswers] = useState<Record<number, 'yes' | 'no'>>({});
     const [wish, setWish] = useState('');
     const v = f.values;
+    const film = !!m.video?.file;
+    const filmed = film && (v.privacy !== m.video.privacy || v.synthetic !== !!m.video.synthetic || v.kids !== (m.video.kids === true ? 'yes' : m.video.kids === false ? 'no' : ''));
     const moved = v.scheduled_at !== forInput(i.scheduled_at);
-    const edited = v.title !== i.title || v.body !== (i.body ?? '') || v.place !== start || v.link !== (m.link ?? '') || v.image_url !== (m.image_url ?? '') || v.meta_title !== (m.meta_title ?? '') || v.meta_description !== (m.meta_description ?? '') || v.hashtags !== (m.hashtags ?? []).join(' ') || Object.keys(answers).length > 0 || JSON.stringify(faqs) !== JSON.stringify(startFaqs) || JSON.stringify(scenes) !== JSON.stringify(startScenes) || faqsOn === !!m.faqs_off;
+    const edited = filmed || v.title !== i.title || v.body !== (i.body ?? '') || v.place !== start || v.link !== (m.link ?? '') || v.image_url !== (m.image_url ?? '') || v.meta_title !== (m.meta_title ?? '') || v.meta_description !== (m.meta_description ?? '') || v.hashtags !== (m.hashtags ?? []).join(' ') || Object.keys(answers).length > 0 || JSON.stringify(faqs) !== JSON.stringify(startFaqs) || JSON.stringify(scenes) !== JSON.stringify(startScenes) || faqsOn === !!m.faqs_off;
     const changed = edited || moved;
     const canMove = moved && !edited && !!v.scheduled_at && (i.status === 'review' || (['approved', 'scheduled'].includes(i.status) && can('approvals.review')));
     const body = () => {
         const [account, target] = v.place.split('|');
         return {
             title: v.title, body: v.body, link: v.link || null, image_url: v.image_url || null, scheduled_at: fromInput(v.scheduled_at), campaign_id: i.campaign_id, meta_title: v.meta_title || null, meta_description: v.meta_description || null, hashtags: v.hashtags.split(/\s+/).filter(Boolean),
-            destination: v.place === 'manual' ? { manual: true } : target ? { account_id: Number(account), target } : null, ...(Object.keys(answers).length ? { answers } : {}), ...(product || webPage ? { faqs: faqs.filter((x) => x.question || x.answer), faqs_off: !faqsOn } : {}), ...(video ? { scenes } : {}),
+            destination: v.place === 'manual' ? { manual: true } : target ? { account_id: Number(account), target } : null, ...(Object.keys(answers).length ? { answers } : {}), ...(product || webPage ? { faqs: faqs.filter((x) => x.question || x.answer), faqs_off: !faqsOn } : {}), ...(video ? { scenes } : {}), ...(film ? { video: { privacy: v.privacy, kids: v.kids === '' ? null : v.kids === 'yes', synthetic: v.synthetic } } : {}),
         };
     };
     const save = (then?: () => void) => send({ method: 'PUT', path, body: body(), say: then ? undefined : 'Saved', then });
@@ -298,7 +301,12 @@ function EditorForm({ i }: { i: Item }) {
                                     <Select label="Publish to" {...f.at('place')} options={[['', i.places.length ? 'My usual place' : `${PROVIDERS[i.provider]}, after I connect it`], ...i.places.map((p): [string, string] => [`${p.account_id}|${p.target}`, `${PROVIDERS[p.provider]}: ${p.name}`]), ['manual', 'I will post it myself']]} hint={!i.places.length ? <Link className="link" to={`/connect/${i.provider}`}>Connect {PROVIDERS[i.provider]}</Link> : undefined} />
                                 ) : i.auto ? <Note>This is an automatic e-mail. After approval, switch it on under <Link className="font-bold underline" to="/customers/automatic">Automatic e-mails</Link>.</Note> : <Mut>This text is for you to use. It is not published by the app.</Mut>}
                                 {i.group && <Note>For the group <b>{i.group.name}</b>{i.group.people !== null && `: ${many(i.group.people, 'person', 'people')} would get it now`}. Only people who agreed get it.</Note>}
-                                {i.provider && <><Field label="Link" type="url" {...f.at('link')} placeholder="https://" /><Field label="Address of the photo" type="url" {...f.at('image_url')} placeholder="https://" hint={i.type === 'pin' ? 'Every Pin needs a photo.' : undefined} /></>}
+                                {film && <>
+                                    <Select label="Who can see the video?" {...f.at('privacy')} options={[['public', 'Everyone'], ['unlisted', 'Only people with the link'], ['private', 'Only me']]} />
+                                    <Select label="Is it made for children?" {...f.at('kids')} options={[['', 'Please choose'], ['no', 'No'], ['yes', 'Yes']]} hint="YouTube asks for this" />
+                                    <Check label="It shows realistic scenes made or changed by AI" value={v.synthetic} onValue={(x) => f.set('synthetic', x)} />
+                                </>}
+                                {i.provider && <><Field label="Link" type="url" {...f.at('link')} placeholder="https://" />{!film && <Field label="Address of the photo" type="url" {...f.at('image_url')} placeholder="https://" hint={i.type === 'pin' ? 'Every Pin needs a photo.' : undefined} />}</>}
                                 <Field label="Date and time" type="datetime-local" {...f.at('scheduled_at')} hint={i.provider ? 'Leave empty to publish on approval' : 'Shows it in your calendar'} />
                                 {canMove && !locked && <Button kind="main" busy={now === `${path}/move`} onClick={() => send({ path: `${path}/move`, body: { scheduled_at: fromInput(v.scheduled_at) }, say: 'Moved. No new approval needed.' })}>Move to this time</Button>}
                             </fieldset>
@@ -307,7 +315,8 @@ function EditorForm({ i }: { i: Item }) {
                             {m.image_idea && <Mut small>Photo idea: {m.image_idea}</Mut>}
                         </Card>
                     )}
-                    {!outreach && !product && <Pictures i={i} locked={locked || i.status === 'scheduled'} changed={changed} />}
+                    {i.video && (i.video.ready || film) && i.status !== 'published' && <Film i={i} locked={locked} changed={changed} />}
+                    {!outreach && !product && !film && <Pictures i={i} locked={locked || i.status === 'scheduled'} changed={changed} />}
                     {translated && <Card title="How to use it"><Bullets items={['Copy the text into this language in your shop.', 'Your shop is not changed by the app.']} />{i.product && <Mut small>For {i.product.title}</Mut>}</Card>}
                     {i.type === 'blog_post' && (
                         <Card title="Sources">
@@ -362,6 +371,42 @@ function EditorForm({ i }: { i: Item }) {
                 {i.versions.length > 0 && <Versions i={i} locked={locked} changed={changed} />}
             </Split>
         </Page>
+    );
+}
+
+/** The finished film. It travels in small parts, so a weak line or a strict server is no problem. */
+function Film({ i, locked, changed }: { i: Item; locked: boolean; changed: boolean }) {
+    const client = useQueryClient();
+    const { send, busy } = useSend();
+    const [done, setDone] = useState<number | null>(null);
+    const [problem, setProblem] = useState('');
+    const film = i.meta?.video?.file ? i.meta.video : null;
+    const upload = async (file: File | null) => {
+        if (!file) return;
+        setProblem('');
+        if (file.size > i.video!.max_mb * 1048576) return setProblem(`This file is too large. At most ${i.video!.max_mb} MB are possible.`);
+        setDone(0);
+        try {
+            for (let at = 0; at < file.size; at += i.video!.part) {
+                await api('POST', `/content/${i.id}/video?start=${at}&total=${file.size}&name=${encodeURIComponent(file.name.slice(-120))}`, file.slice(at, at + i.video!.part));
+                setDone(Math.min(1, (at + i.video!.part) / file.size));
+            }
+            await client.invalidateQueries();
+            toast('The video is here');
+        } catch (e) {
+            setProblem(e instanceof Error ? e.message : 'The upload did not work. Try again.');
+        }
+        setDone(null);
+    };
+    const remove = async () => { if ((await ask({ title: 'Remove this video?', text: 'The file is deleted here. Your script stays.', action: 'Remove', danger: true })) !== null) send({ method: 'DELETE', path: `/content/${i.id}/video`, say: 'Removed' }); };
+    return (
+        <Card title="Your finished video">
+            {film ? <p className="break-words"><b>{film.name}</b><br />{number(Math.max(1, Math.round(film.size / 1048576)))} MB. It is deleted here once it is online.</p> : <Mut>Film the scenes, then add the file. After approval it goes to your YouTube channel.</Mut>}
+            {problem && <Note tone="bad">{problem}</Note>}
+            {done !== null ? <><Bar label="Uploading" value={done} max={1} text={`${Math.round(done * 100)}%`} /><Mut small>Keep this page open.</Mut></>
+                : !locked && (changed ? <Mut small>Save your changes first. Then you can add a file.</Mut> : <Files key={film?.file ?? ''} label={film ? 'Use another file' : 'Video file'} accept="video/*" hint={`MP4, MOV or WebM, at most ${i.video!.max_mb} MB`} onFile={(x) => void upload(x)} />)}
+            {film && !locked && done === null && <Button kind="danger" busy={busy} onClick={() => void remove()}>Remove the video</Button>}
+        </Card>
     );
 }
 

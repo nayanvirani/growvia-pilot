@@ -146,6 +146,7 @@ class Workspaces
             $tenant->delete();
         });
         Storage::deleteDirectory("media/{$tenant->id}");
+        Storage::deleteDirectory("videos/{$tenant->id}");
     }
 
     public function accept(User $user, string $token): Tenant

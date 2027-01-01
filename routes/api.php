@@ -253,6 +253,7 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['competitor'
             Route::post('/leads/{lead}/check', 'check');
             Route::post('/leads/{lead}/events', 'event');
             Route::put('/leads/{lead}/follow-up', 'followUp');
+            Route::post('/leads/{lead}/crm', 'crm')->middleware(['feature:crm', 'throttle:20,1']);
             Route::post('/leads/{lead}/message', 'message')->middleware('throttle:ai');
             Route::post('/leads/{lead}/suppress', 'suppress');
             Route::post('/icps', 'saveIcp');
@@ -302,6 +303,8 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['competitor'
             Route::post('/content/{item}/rewrite', 'rewrite')->middleware('throttle:ai');
             Route::post('/content/{item}/translate', 'translate')->middleware('throttle:ai');
             Route::post('/content/{item}/picture', 'picture')->middleware('throttle:ai');
+            Route::post('/content/{item}/video', 'video')->middleware(['feature:video', 'throttle:200,1']);
+            Route::delete('/content/{item}/video', 'removeVideo');
             Route::post('/content/{item}/send', 'send');
             Route::post('/content/{item}/move', 'move');
             Route::post('/content/{item}/versions/{version}/restore', 'restore')->whereNumber('version');

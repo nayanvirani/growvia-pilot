@@ -21,10 +21,10 @@ use Illuminate\Support\Facades\DB;
 class Channels
 {
     /** Which accounts a kind of content goes to by itself. The first one is the usual one. */
-    public const FOR_TYPE = ['social_caption' => ['meta'], 'pin' => ['pinterest'], 'email' => self::EMAIL];
+    public const FOR_TYPE = ['social_caption' => ['meta', 'linkedin'], 'pin' => ['pinterest'], 'email' => self::EMAIL, 'video_script' => ['youtube']];
 
     /** Accounts for posts. A person may choose any of them for a post or a Pin. */
-    public const POSTS = ['meta', 'pinterest'];
+    public const POSTS = ['meta', 'pinterest', 'linkedin'];
 
     /** Accounts that send e-mails. */
     public const EMAIL = ['mailchimp', 'klaviyo'];
@@ -33,6 +33,7 @@ class Channels
     {
         return match ($provider) {
             'meta' => app(MetaChannel::class), 'google' => app(GoogleChannel::class), 'pinterest' => app(PinterestChannel::class), 'mailchimp' => app(MailchimpChannel::class), 'klaviyo' => app(KlaviyoChannel::class),
+            'linkedin' => app(LinkedInChannel::class), 'youtube' => app(YouTubeChannel::class), 'hubspot' => app(HubSpotChannel::class),
         };
     }
 
@@ -53,6 +54,12 @@ class Channels
         }
 
         return null;
+    }
+
+    /** Whether the app itself publishes this text. A video script goes out only together with its film. */
+    public static function goesOut(ContentItem $item): bool
+    {
+        return isset(self::FOR_TYPE[$item->type]) && ($item->type !== 'video_script' || isset($item->meta['video']['file']));
     }
 
     /** @return list<string> Accounts a person may choose for this kind of text */
@@ -148,7 +155,7 @@ class Channels
     {
         $account = ChannelAccount::where('status', 'connected')->find($input['account_id']) ?? throw new UserError('Choose a connected account.');
         $target = array_find($account->options['publish'] ?? [], fn ($t) => $t['id'] === $input['target']) ?? throw new UserError('Choose where to publish.');
-        if (! isset(self::FOR_TYPE[$item->type])) {
+        if (! self::goesOut($item)) {
             throw new UserError('This kind of text is not published to channels.');
         }
         if (! in_array($account->provider, self::allowed($item->type), true)) {

@@ -82,6 +82,8 @@ export function Integrations() {
                             {cards('store')}
                             <h2 className="text-xl font-bold">Marketing channels</h2>
                             {cards('channel')}
+                            <h2 className="text-xl font-bold">Customer list</h2>
+                            {cards('crm')}
                             {d.history.length > 0 && <Card title="Update history"><Table head={['Time', 'Connection', 'Result']} rows={d.history.map((h) => [when(h.created_at), h.store?.name, h.error ? <span className="text-bad">{h.error}</span> : h.status === 'succeeded' ? `${number(h.processed)} ${h.resource}` : <><Status of={h.status} /> {h.processed > 0 && `${number(h.processed)} ${h.resource} so far`}</>])} /></Card>}
                         </>
                     );
@@ -147,7 +149,7 @@ function Oauth({ provider, g, done, allowed }: { provider: string; g: Guide; don
             </form>,
         },
         { title: provider === 'google' ? 'Tick every box' : provider === 'meta' ? 'Choose what to share' : `Approve in ${name}`, body: <p><Rich>{g.approve!}</Rich></p>, state: done ? 'done' : 'todo' },
-        { title: 'You come back here', body: <p>{g.kind === 'store' ? g.after : `${g.pick}. If there is only one, it is chosen for you.`}</p>, state: done ? 'done' : 'todo' },
+        { title: 'You come back here', body: <p>{g.pick ? `${g.pick}. If there is only one, it is chosen for you.` : g.after}</p>, state: done ? 'done' : 'todo' },
     ];
     return <Steps steps={steps} />;
 }
@@ -172,7 +174,7 @@ function StoreCard({ s, history, edit }: { s: Store; history: SyncRun[]; edit: b
 }
 
 const KINDS: Record<string, Record<string, string>> = {
-    publish: { meta: 'Facebook Page for your posts', pinterest: 'Board for your Pins', mailchimp: 'Audience for your e-mails' }, ads: { meta: 'Ad account', google: 'Google Ads account' }, analytics: { google: 'Analytics property' }, search: { google: 'Website in Search Console' },
+    publish: { meta: 'Facebook Page for your posts', pinterest: 'Board for your Pins', mailchimp: 'Audience for your e-mails', klaviyo: 'List for your e-mails', linkedin: 'LinkedIn Page for your posts', youtube: 'Channel for your videos' }, ads: { meta: 'Ad account', google: 'Google Ads account' }, analytics: { google: 'Analytics property' }, search: { google: 'Website in Search Console' },
 };
 
 function ChannelCard({ c, g, edit }: { c: Channel; g: Guide; edit: boolean }) {
@@ -194,11 +196,11 @@ function ChannelCard({ c, g, edit }: { c: Channel; g: Guide; edit: boolean }) {
                 </form>
             )}
             <Row>
-                {edit && <Button busy={now === `${path}/refresh`} onClick={() => send({ path: `${path}/refresh`, say: 'List refreshed' })}>Refresh the list</Button>}
+                {edit && g.kind !== 'crm' && <Button busy={now === `${path}/refresh`} onClick={() => send({ path: `${path}/refresh`, say: 'List refreshed' })}>Refresh the list</Button>}
                 {g.make && <Button to={`/studio/new?type=${g.make}`}>Make something for it</Button>}
                 {edit && <Button kind="danger" disabled={busy} onClick={() => void remove()}>Disconnect</Button>}
             </Row>
-            <Mut small>{c.synced_at ? `Results read ${when(c.synced_at)}` : 'Results appear within an hour.'}</Mut>
+            <Mut small>{g.kind === 'crm' ? 'Companies are sent from the Lead Finder.' : ['linkedin', 'youtube'].includes(c.provider) ? 'Results are not read from here. Look at them there.' : c.synced_at ? `Results read ${when(c.synced_at)}` : 'Results appear within an hour.'}</Mut>
         </Card>
     );
 }

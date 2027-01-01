@@ -27,7 +27,7 @@ class Team
         'researcher' => ['Market researcher', 'Learns your shop, finds countries, buyer words and similar shops', ['business', 'brand', 'market', 'keywords', 'competitors', 'research'], ['understand', 'research', 'search', 'facts'], [], '/research'],
         'watcher' => ['Competitor watcher', 'Tells you what similar shops change', [], [], [], '/research/shops'],
         'google' => ['Google specialist', 'Checks titles, descriptions and whether pages can be found', [], [], [], '/research/google'],
-        'buyers' => ['Buyer finder', 'Finds companies that could order and writes to them', ['buyers', 'outreach'], ['outreach'], ['send_outreach'], '/leads'],
+        'buyers' => ['Buyer finder', 'Finds companies that could order and writes to them', ['buyers', 'outreach'], ['outreach'], ['send_outreach', 'update_crm'], '/leads'],
         'products' => ['Product specialist', 'Better listings and prices', ['listings', 'prices'], ['listing'], ['publish_product', 'change_price', 'restore_product'], '/products'],
         'pages' => ['Shop page specialist', 'Finds out why visitors do not buy', [], [], [], '/products/pages'],
         'ads' => ['Ads analyst', 'Watches what your ads cost and bring, and stops waste after you agree', [], [], ['change_ad'], '/campaigns/ads'],

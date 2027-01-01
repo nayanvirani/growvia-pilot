@@ -24,6 +24,8 @@ class Features
         'hooks' => ['Automations started from outside', 'Another system can start an automation with a secret web address'],
         'returning' => ['Returning customers', 'Who buys again, groups of customers, and e-mails to one group'],
         'automails' => ['Automatic e-mails', 'Welcome, forgotten basket, thank you, time for more and win-back'],
+        'crm' => ['Companies to HubSpot', 'Sending a company from the Lead Finder to HubSpot, after approval'],
+        'video' => ['Videos to YouTube', 'Adding the finished film to a video script and uploading it after approval'],
         'ask' => ['Questions about the shop', 'Answers to questions from the figures of the shop'],
     ];
 
