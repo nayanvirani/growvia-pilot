@@ -27,6 +27,7 @@ use App\Http\Controllers\Tenant\ProgressController;
 use App\Http\Controllers\Tenant\ResearchController;
 use App\Http\Controllers\Tenant\ReturningController;
 use App\Http\Controllers\Tenant\SalesReportController;
+use App\Http\Controllers\Tenant\SellController;
 use App\Http\Controllers\Tenant\SplitTestController;
 use App\Http\Controllers\Tenant\StudioController;
 use App\Http\Controllers\Tenant\SupportController;
@@ -80,7 +81,7 @@ Route::post('/browser-errors', [Admin\ErrorController::class, 'browser'])->middl
 Route::post('/workspaces', [WorkspaceController::class, 'store'])->middleware(['auth:web', 'verified']);
 
 /* ---------- workspace ---------- */
-Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['enquiry', 'competitor', 'test', 'week', 'question', 'fact', 'run', 'approval', 'product', 'store', 'account', 'project', 'lead', 'icp', 'item', 'campaign', 'workflow', 'task', 'user', 'invitation', 'step', 'contact', 'client', 'experiment'])->group(function () {
+Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['enquiry', 'review', 'offer', 'competitor', 'test', 'week', 'question', 'fact', 'run', 'approval', 'product', 'store', 'account', 'project', 'lead', 'icp', 'item', 'campaign', 'workflow', 'task', 'user', 'invitation', 'step', 'contact', 'client', 'experiment'])->group(function () {
     Route::controller(HomeController::class)->group(function () {
         Route::get('/home', 'index');
         Route::get('/notices', 'notices');
@@ -171,6 +172,32 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['enquiry', '
             Route::get('/{product}', 'page');
             Route::post('/', 'reviewMany')->middleware(['can.do:content.write', 'throttle:5,1']);
             Route::post('/{product}', 'review')->middleware(['can.do:content.write', 'throttle:20,1']);
+        });
+    });
+    Route::controller(SellController::class)->group(function () {
+        Route::get('/visibility', 'visibility')->middleware('feature:visibility');
+        Route::middleware('feature:stockreturns')->prefix('returns')->group(function () {
+            Route::get('/', 'returns');
+            Route::get('/export', 'exportReturns')->middleware('can.do:data.export');
+        });
+        Route::middleware('feature:reviews')->prefix('reviews')->group(function () {
+            Route::get('/', 'reviews');
+            Route::middleware('can.do:content.write')->group(function () {
+                Route::post('/sort', 'sortReviews')->middleware('throttle:ai');
+                Route::post('/{review}/answer', 'answerReview')->middleware('throttle:ai');
+                Route::patch('/{review}', 'saveReview');
+            });
+        });
+        Route::middleware('feature:promotions')->prefix('offers')->group(function () {
+            Route::get('/', 'offers');
+            Route::get('/{offer}', 'offer');
+            Route::middleware('can.do:content.write')->group(function () {
+                Route::post('/', 'saveOffer');
+                Route::put('/{offer}', 'saveOffer');
+                Route::post('/{offer}/plan', 'planOffer');
+                Route::post('/{offer}/prices', 'offerPrices')->middleware('throttle:10,1');
+                Route::delete('/{offer}', 'deleteOffer');
+            });
         });
     });
     Route::controller(ProductController::class)->prefix('products')->group(function () {

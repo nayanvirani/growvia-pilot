@@ -273,6 +273,24 @@ class Prompts
             personal: true);
     }
 
+    /** @param array<string, string> $topics */
+    public function reviewTopics(array $reviews, array $topics): AiRequest
+    {
+        return $this->make('review_topics', 'Sort each review. topics holds the keys of the matching topics, at most three, or nothing when none fits. n is the number of the review. Return every review once.', ['reviews' => $reviews, 'topics' => $topics],
+            ['reviews' => [['n' => 'integer', 'topics' => ['string']]]],
+            fn () => throw new UserError('Sorting these needs an AI provider, and none is ready right now.'), personal: true);
+    }
+
+    public function reviewAnswer(string $text, ?int $stars, ?string $product, array $facts): AiRequest
+    {
+        $name = $this->context->tenant()->name;
+
+        return $this->make('review_answer', 'Write a short public answer from the shop to this review, under 60 words, in the language of the review. Be friendly and honest and name the point the buyer makes. Do not argue. Never promise money back, a replacement or a date. When the buyer is unhappy, say sorry once and ask them to write to the shop through the marketplace. Do not ask them to change the review.',
+            ['our_business' => $name, 'review' => $text, 'stars' => $stars, 'product' => $product, 'product_facts' => $facts], ['body' => 'string'],
+            fn () => ['body' => $stars !== null && $stars >= 4 ? "Thank you for your kind words. We are happy that you like it.\n\n{$name}" : "We are sorry that you are not happy with your order. Please write to us through your order page, so that we can look at it together.\n\n{$name}"],
+            personal: true);
+    }
+
     public function campaigns(array $products, array $markets, int $count): AiRequest
     {
         return $this->make('campaigns', "Plan {$count} small marketing campaign(s) for this shop. channel is one of Facebook, Pinterest, E-mail. objective is one measurable goal in one sentence. steps are 3 to 5 short actions. ".self::TESTS,

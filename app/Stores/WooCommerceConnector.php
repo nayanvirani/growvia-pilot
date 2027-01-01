@@ -11,7 +11,7 @@ use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
 use Illuminate\Http\Request;
 
-class WooCommerceConnector implements Connector, PriceWriter
+class WooCommerceConnector implements Connector, PriceWriter, ReadsReviews
 {
     private const PER_PAGE = 50;
 
@@ -35,6 +35,13 @@ class WooCommerceConnector implements Connector, PriceWriter
     public function fetchOrders(Integration $integration, ?string $cursor, ?CarbonInterface $since): Page
     {
         return $this->paginate($integration, 'orders', $cursor, $since, $this->order(...));
+    }
+
+    public function fetchReviews(Integration $integration): array
+    {
+        return array_map(fn ($r) => [
+            'external_id' => (string) $r['id'], 'product_ref' => (string) $r['product_id'], 'stars' => ($r['rating'] ?? 0) ?: null, 'text' => mb_substr(Stores::plain($r['review'] ?? ''), 0, 4000) ?: null, 'written_on' => substr($r['date_created_gmt'] ?? '', 0, 10) ?: null,
+        ], $this->request($integration, 'get', 'products/reviews', ['per_page' => 100])->json() ?? []);
     }
 
     public function publishProduct(Integration $integration, Product $product, array $changes): void

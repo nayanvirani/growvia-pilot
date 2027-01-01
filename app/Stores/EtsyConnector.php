@@ -7,7 +7,7 @@ use App\Models\Product;
 use Carbon\CarbonInterface;
 use Illuminate\Http\Request;
 
-class EtsyConnector implements Connector
+class EtsyConnector implements Connector, ReadsReviews
 {
     use ApiCalls;
 
@@ -97,6 +97,15 @@ class EtsyConnector implements Connector
             'country' => $r['country_iso'] ?? null,
             'lines' => array_map(fn ($t) => ['product_ref' => empty($t['listing_id']) ? null : (string) $t['listing_id'], 'title' => html_entity_decode($t['title'] ?? 'Listing', ENT_QUOTES | ENT_HTML5), 'quantity' => (int) $t['quantity'], 'total' => round((float) $this->money($t['price'] ?? null) * $t['quantity'], 2)], $r['transactions'] ?? []),
         ]);
+    }
+
+    /** Etsy gives its reviews no number, so the listing and the moment identify one. */
+    public function fetchReviews(Integration $integration): array
+    {
+        return array_map(fn ($r) => [
+            'external_id' => "{$r['listing_id']}-".($r['created_timestamp'] ?? $r['create_timestamp'] ?? 0), 'product_ref' => (string) $r['listing_id'], 'stars' => $r['rating'] ?? null, 'text' => mb_substr(html_entity_decode((string) ($r['review'] ?? ''), ENT_QUOTES | ENT_HTML5), 0, 4000) ?: null,
+            'written_on' => ($at = $r['created_timestamp'] ?? $r['create_timestamp'] ?? null) ? date('Y-m-d', $at) : null,
+        ], $this->api($integration, 'get', '/reviews', ['limit' => 100])['results'] ?? []);
     }
 
     public function publishProduct(Integration $integration, Product $product, array $changes): void

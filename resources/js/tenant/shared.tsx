@@ -20,10 +20,10 @@ export function useGoal() {
 const AREAS = {
     products: [['All listings', '/products'], ['One catalogue', '/products/catalogue', 'catalogue'], ['Match products', '/products/match', 'catalogue'], ['Change many', '/products/change', 'catalogue']],
     connect: [['Connections', '/connect'], ['What each one allows', '/connect/allowed'], ['Reports you uploaded', '/connect/uploads', 'markets']],
-    research: [['Questions', '/research'], ['Keywords', '/research/keywords'], ['Google search', '/research/search', 'search'], ['Competitors', '/research/shops', 'watch'], ['Google check', '/research/google', 'pages']],
-    analytics: [['Sales and reports', '/analytics'], ['Profit', '/analytics/profit', 'profit'], ['By channel', '/analytics/channels', 'profit'], ['What if', '/analytics/what-if', 'profit'], ['Before and now', '/analytics/progress'], ['Your buyers', '/analytics/buyers']],
+    research: [['Questions', '/research'], ['Keywords', '/research/keywords'], ['Google search', '/research/search', 'search'], ['Competitors', '/research/shops', 'watch'], ['Google check', '/research/google', 'pages'], ['On marketplaces', '/research/visible', 'visibility']],
+    analytics: [['Sales and reports', '/analytics'], ['Profit', '/analytics/profit', 'profit'], ['By channel', '/analytics/channels', 'profit'], ['What if', '/analytics/what-if', 'profit'], ['Stock and returns', '/analytics/stock', 'stockreturns'], ['Before and now', '/analytics/progress'], ['Your buyers', '/analytics/buyers']],
     customers: [['All customers', '/customers'], ['Who comes back', '/customers/returning', 'returning'], ['Automatic e-mails', '/customers/automatic', 'automails']],
-    campaigns: [['Campaigns', '/campaigns'], ['Ads', '/campaigns/ads', 'ads'], ['Try and learn', '/campaigns/tests'], ['Page tests', '/campaigns/page-tests', 'splits']],
+    campaigns: [['Campaigns', '/campaigns'], ['Ads', '/campaigns/ads', 'ads'], ['Try and learn', '/campaigns/tests'], ['Page tests', '/campaigns/page-tests', 'splits'], ['Reviews', '/campaigns/reviews', 'reviews'], ['Offers', '/campaigns/offers', 'promotions']],
 } satisfies Record<string, [string, string, string?][]>;
 
 /** The pages of one area, with the open one marked. */

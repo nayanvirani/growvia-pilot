@@ -96,7 +96,7 @@ class Approvals
     }
 
     /** Only some shops let an app change a price, and only without variants it is clear which one is meant. */
-    public function price(Product $product, float $new, ?int $userId = null, ?string $reason = null): Approval
+    public function price(Product $product, float $new, ?int $userId = null, ?string $reason = null, bool $back = false): Approval
     {
         $product->loadMissing('store');
         if (! Features::on('prices', $this->context->tenant())) {
@@ -112,13 +112,13 @@ class Approvals
         if ($new <= 0 || (float) $product->price <= 0 || $new === round((float) $product->price, 2)) {
             throw new UserError('Enter a new price that is different from the one now.');
         }
-        $this->rules->assertPrice($product, $new);
+        $back || $this->rules->assertPrice($product, $new); // The price from before an offer was fine once.
         if (Approval::where('action_type', 'change_price')->whereIn('status', ['pending', 'approved', 'waiting', 'executing'])->where('payload->product_id', $product->id)->exists()) {
             throw new UserError('A new price for this product is already waiting. Decide that one first.');
         }
         $left = fn (float $price) => Prices::check($product->replicate()->fill(['price' => $price]), Prices::rules($this->context->tenant()))['margin'] ?? null;
         $approval = Approval::create(['requested_by' => $userId, 'action_type' => 'change_price', 'risk' => Rules::WORK['prices'], 'needs' => 'store', 'title' => mb_substr("Change the price: {$product->title}", 0, 250), 'reason' => $reason,
-            'payload' => ['product_id' => $product->id, 'currency' => $product->currency, 'before' => (string) $product->price, 'after' => number_format($new, 2, '.', ''), 'margin_before' => $left((float) $product->price), 'margin_after' => $left($new)]]);
+            'payload' => ['product_id' => $product->id, 'currency' => $product->currency, 'before' => (string) $product->price, 'after' => number_format($new, 2, '.', ''), 'margin_before' => $left((float) $product->price), 'margin_after' => $left($new)] + ($back ? ['back' => true] : [])]);
         $approval->refresh();
         Audit::log('approval.requested', $approval->title);
         if ($userId === null && $this->rules->alone($approval)) {
@@ -526,7 +526,7 @@ class Approvals
                 throw new UserError('The price in your store is not the one this was made for. Somebody may have changed it, so nothing was changed.');
             }
             // The owner may have set stricter limits since this was asked. Putting an old price back is always allowed.
-            if (! isset($approval->payload['undoes'])) {
+            if (! isset($approval->payload['undoes']) && empty($approval->payload['back'])) {
                 $this->rules->assertPrice($product->fill(['price' => $now]), $after);
             }
             $this->stores->setPrice($product, $after);

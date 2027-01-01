@@ -4,9 +4,12 @@ namespace App\Jobs;
 
 use App\Approvals\Approvals;
 use App\Catalog\Catalog;
+use App\Growth\Reviews;
 use App\Models\SyncRun;
+use App\Platform\Features;
 use App\Platform\Trouble;
 use App\Stores\ConnectorException;
+use App\Stores\ReadsReviews;
 use App\Stores\ShopifyConnector;
 use App\Stores\Stores;
 
@@ -84,6 +87,9 @@ class SyncStore extends TenantJob
                 $catalog->adopt($store);
             }
             app(Approvals::class)->release('store');
+            if ($connector instanceof ReadsReviews && Features::on('reviews', $store->tenant)) {
+                rescue(fn () => Reviews::keep($store, $connector->fetchReviews($store->integration)));
+            }
         }
     }
 

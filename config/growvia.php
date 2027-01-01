@@ -29,7 +29,7 @@ return [
     // Stops the AI work of every customer at once.
     'stopped' => false,
     // Who has which part of the app. See App\Platform\Features.
-    'features' => ['alone' => 'all', 'markets' => 'all', 'catalogue' => 'all', 'enquiries' => 'all', 'prices' => 'all', 'plan' => 'all', 'ask' => 'all', 'watch' => 'all', 'pages' => 'all', 'profit' => 'all', 'ads' => 'all', 'adchange' => 'all', 'search' => 'all', 'review' => 'all', 'long' => 'all', 'hooks' => 'all', 'splits' => 'all', 'returning' => 'all', 'automails' => 'all'],
+    'features' => ['alone' => 'all', 'markets' => 'all', 'catalogue' => 'all', 'enquiries' => 'all', 'visibility' => 'all', 'reviews' => 'all', 'stockreturns' => 'all', 'promotions' => 'all', 'prices' => 'all', 'plan' => 'all', 'ask' => 'all', 'watch' => 'all', 'pages' => 'all', 'profit' => 'all', 'ads' => 'all', 'adchange' => 'all', 'search' => 'all', 'review' => 'all', 'long' => 'all', 'hooks' => 'all', 'splits' => 'all', 'returning' => 'all', 'automails' => 'all'],
 
     'billing' => ['trial_days' => 14, 'trial_plan' => 'growth', 'grace_days' => 7, 'reminder_days' => 7, 'instructions' => null, 'receipt_from' => null, 'usd_rate' => 0],
 
