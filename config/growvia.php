@@ -29,7 +29,7 @@ return [
     // Stops the AI work of every customer at once.
     'stopped' => false,
     // Who has which part of the app. See App\Platform\Features.
-    'features' => ['alone' => 'all', 'markets' => 'all', 'catalogue' => 'all', 'prices' => 'all', 'plan' => 'all', 'ask' => 'all', 'watch' => 'all', 'pages' => 'all', 'profit' => 'all', 'ads' => 'all', 'adchange' => 'all', 'search' => 'all', 'review' => 'all', 'long' => 'all', 'hooks' => 'all', 'splits' => 'all', 'returning' => 'all', 'automails' => 'all'],
+    'features' => ['alone' => 'all', 'markets' => 'all', 'catalogue' => 'all', 'enquiries' => 'all', 'prices' => 'all', 'plan' => 'all', 'ask' => 'all', 'watch' => 'all', 'pages' => 'all', 'profit' => 'all', 'ads' => 'all', 'adchange' => 'all', 'search' => 'all', 'review' => 'all', 'long' => 'all', 'hooks' => 'all', 'splits' => 'all', 'returning' => 'all', 'automails' => 'all'],
 
     'billing' => ['trial_days' => 14, 'trial_plan' => 'growth', 'grace_days' => 7, 'reminder_days' => 7, 'instructions' => null, 'receipt_from' => null, 'usd_rate' => 0],
 
@@ -65,6 +65,12 @@ return [
     'woocommerce' => ['enabled' => true],
     'etsy' => ['enabled' => false, 'client_id' => null, 'client_secret' => null],
     'alibaba' => ['enabled' => false, 'client_id' => null, 'client_secret' => null, 'gateway' => 'https://open-api.alibaba.com', 'authorize_url' => 'https://open-api.alibaba.com/oauth/authorize'],
+    'amazon' => ['enabled' => false, 'app_id' => null, 'client_id' => null, 'client_secret' => null, 'draft' => false],
+    'flipkart' => ['enabled' => false, 'client_id' => null, 'client_secret' => null],
+    'ebay' => ['enabled' => false, 'client_id' => null, 'client_secret' => null, 'ru_name' => null],
+    'indiamart' => ['enabled' => false],
+    // How far the application at each marketplace is: not_started, waiting, accepted or refused
+    'access' => ['amazon' => 'not_started', 'flipkart' => 'not_started', 'ebay' => 'not_started', 'meesho' => 'not_started', 'myntra' => 'not_started'],
     'meta' => ['enabled' => false, 'client_id' => null, 'client_secret' => null, 'version' => 'v27.0', 'ads_write' => false],
     'google' => ['enabled' => false, 'client_id' => null, 'client_secret' => null, 'ads' => false, 'ads_write' => false, 'search' => false, 'ads_version' => 'v26'],
     'pinterest' => ['enabled' => false, 'client_id' => null, 'client_secret' => null, 'base_url' => 'https://api.pinterest.com/v5'],

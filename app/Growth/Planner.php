@@ -27,6 +27,7 @@ use App\Platform\Features;
 use App\Platform\Providers;
 use App\Platform\Trouble;
 use App\Reports\Sales;
+use App\Stores\Markets;
 use App\Support\Audit;
 use App\Support\UserError;
 use App\Tenancy\TenantContext;
@@ -98,7 +99,7 @@ class Planner
             $add('ad', 'Look at the ad “'.mb_strimwidth($m->campaign_name, 0, 60, '…').'”', "{$money} {$spend} spent in 30 days, and Google counted no result.", "saves about {$money} ".(int) round($spend * 7 / 30).' a week if you stop it', 'medium', 5, ['link' => ['See the figures', '/analytics'], 'base' => ['campaign' => $m->campaign_name, 'spend' => $spend]]);
         }
         if ($tenant->pricing !== null && $losing = DB::query()->fromSub(Prices::list(Prices::rules($tenant))->reorder(), 'p')->where('margin', '<', 0)->count()) {
-            $shop = Store::whereIn('platform', ['shopify', 'woocommerce'])->where('status', 'connected')->exists();
+            $shop = Store::where('mode', 'live')->whereIn('platform', Markets::with('prices'))->where('status', 'connected')->exists();
             $add('prices', "Check the price of {$n($losing, 'product')}", 'You lose money on each piece you sell.', 'less loss on each piece', 'high', 2 * min(5, $losing), $shop ? $agent('prices', ['count' => 5], ['Price check', '/products/prices']) : ['link' => ['Price check', '/products/prices']]);
         }
         $due = Task::where('type', 'follow_up')->where('status', 'open')->where('due_on', '<=', now()->addDays(7)->toDateString())->count();

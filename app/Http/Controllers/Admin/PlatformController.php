@@ -68,7 +68,7 @@ class PlatformController extends Controller
             'checklist' => [
                 'server' => str_starts_with((string) config('app.url'), 'https://') && LiveCheck::alive('main') && LiveCheck::alive('agent'), 'two_factor' => $request->user('admin')->hasTwoFactor(), 'billing' => (bool) config('growvia.billing.instructions'),
                 'mail' => count($providers['mail'] ?? []), 'ai' => count($providers['ai'] ?? []), 'agent' => config('growvia.agent.enabled') && WebSearch::ready() && isset($providers['ai']),
-                'store' => array_any(['shopify', 'etsy', 'alibaba'], Providers::ready(...)), 'channel' => array_any(Providers::CHANNELS, Providers::ready(...)), 'workspace' => Tenant::whereNotNull('onboarded_at')->exists(), 'legal' => count(Legal::current()) === count(Legal::KINDS),
+                'store' => array_any(array_diff(Providers::STORES, ['woocommerce']), Providers::ready(...)), 'channel' => array_any(Providers::CHANNELS, Providers::ready(...)), 'workspace' => Tenant::whereNotNull('onboarded_at')->exists(), 'legal' => count(Legal::current()) === count(Legal::KINDS),
             ],
         ];
     }
@@ -161,7 +161,7 @@ class PlatformController extends Controller
 
     public function settings()
     {
-        $names = ['shopify', 'woocommerce', 'etsy', 'alibaba', 'meta', 'google', 'pinterest', 'mailchimp', 'klaviyo', 'linkedin', 'youtube', 'hubspot', 'directory'];
+        $names = [...Providers::STORES, ...Providers::CHANNELS, 'indiamart', 'directory'];
 
         return [
             'values' => Settings::show(), 'address' => rtrim(config('app.url'), '/'), 'search_ready' => WebSearch::ready(),

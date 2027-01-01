@@ -32,6 +32,29 @@ const GUIDES: Record<string, Guide> = {
         where: 'Usually under **Basic configuration** in the app console.', id: 'App key', secret: 'App secret', test: 'Test with one seller account first.', rules: ['Access depends on your account and region.'],
         fix: ['**Sign-in page does not open:** the authorization address is probably different for your app.'], tenant: 'alibaba',
     },
+    amazon: {
+        name: 'Amazon', about: 'Products, orders and prices', lead: 'Amazon checks you and your app first. Plan some weeks, and keep the report upload until then.', callback: true,
+        before: [['Apply as a developer', ['Sign in to **Seller Central** or the **Solution Provider Portal** and open **Develop Apps**.', 'Fill in the **developer profile**. Say that you are a company that offers an app to other sellers.', 'Choose the roles **Product Listing**, **Pricing** and **Inventory and Order Tracking**. Do not ask for roles with personal data of buyers. The app does not need them.', 'Amazon asks how you protect data. Answer exactly what is true for your server.']], ['Create the app', ['After Amazon accepted you, press **Add new app client**.', 'API type: **SP API**. Choose the same roles.', 'Login address: the address of this app. Return address: the one in the next step.']]],
+        where: 'The App ID starts with amzn1.sp.solution. The other two are behind **View** next to your app.', id: 'Client ID', secret: 'Client secret', test: 'Keep “still a draft” on and connect one real seller account. Then list the app in Amazon’s appstore and switch it off.',
+        rules: ['While the app is a draft, only a few sellers can connect.', 'Amazon ends the secret after 180 days and writes to you before. Then paste the new one here.', 'Never ask customers for their own keys.'], fix: ['**Error MD1000:** the app is a draft. Keep the tick below on until it is published.', '**Error MD5101:** the return address at Amazon is a different one.'], tenant: 'amazon',
+    },
+    flipkart: {
+        name: 'Flipkart', about: 'Products, orders and prices', lead: 'Flipkart must accept you as a partner for apps.', callback: true,
+        before: [['Register as a partner', ['Open the **Flipkart Partner Dashboard** and register.', 'Answer **Yes** to “Are you an API partner?”.', 'Never use the own access of a single seller for this. Flipkart can close such accounts.']], ['Wait for the check', ['Flipkart writes that its team contacts you within 72 hours.']], ['Create the app', ['Choose **Profile > Manage API Access > Create Application**.', 'Type of access: **third party application**.']]],
+        where: 'Both are shown after you created the application.', id: 'Application ID', secret: 'Application secret', test: 'Connect one real seller first. Only then switch it on for everyone.', rules: ['Flipkart does not give orders from its own warehouses. Customers add those with a report.', 'Texts cannot be changed there by an app.'],
+        fix: ['**Redirect address refused:** it must be the same letter by letter.', '**Invalid scope:** the application has no right to use the Seller API yet. Ask Flipkart.'], tenant: 'flipkart',
+    },
+    ebay: {
+        name: 'eBay', about: 'Listings, orders and fees', lead: 'A free developer account. Usually ready within a day.', callback: true,
+        before: [['Create a developer account', ['Register at **developer.ebay.com** and wait for the confirmation.', 'Under **Application Keys** create keys for **Production**.', 'eBay asks about account deletion notices. The app keeps no eBay user data of buyers, so you can choose the exemption if this is true for you.']]],
+        after: [['Get the RuName', ['Next to your App ID open **User Tokens**, then **Get a Token from eBay via Your Application**.', 'Enter the return address from the step before as **Auth accepted URL**, and your privacy page.', 'eBay makes a short name from it, the **RuName**.']]],
+        where: 'App ID and Cert ID are on the page **Application Keys**.', id: 'App ID (Client ID)', secret: 'Cert ID (Client secret)', test: 'Connect your own eBay account first.', rules: ['eBay limits calls a day. Ask for more under **Application growth check** when you have many customers.'],
+        fix: ['**The page shows “invalid request”:** the RuName is wrong or belongs to the sandbox.', '**invalid_client:** the keys are for the sandbox. Use the Production keys.'], tenant: 'ebay',
+    },
+    indiamart: {
+        name: 'IndiaMART', about: 'No key needed from you', lead: 'Nothing to register. Each customer with a paid package makes a key at IndiaMART.', before: [['Check your server', ['It must be able to reach **mapi.indiamart.com** over HTTPS.']]], test: 'Test it with one real customer first.',
+        rules: [], fix: ['**A customer cannot connect:** free IndiaMART accounts have no key. Send them the steps on the customer side.'], tenant: 'indiamart',
+    },
     webhooks: {
         name: 'Instant store updates', about: 'Changes arrive in seconds', lead: 'Without this, stores update once an hour. With it, changes arrive in seconds.', before: [], test: 'Change a price in a test store. It should appear here within a minute.',
         rules: ['The address must be reachable from the internet. A .test address does not work.', 'Connect stores again that were connected before you set this.'], fix: ['**Nothing arrives:** check that background jobs run and that a firewall does not block requests.'],
@@ -118,11 +141,44 @@ export function Providers() {
                             <Card title="E-mail, with automatic switching">{pool(mail.data?.providers)}<Button to="/providers/mail" kind="main">Manage e-mail providers</Button></Card>
                             <Card title="AI agent and leads"><Rows><Line title="AI agent" text="Sets up each workspace">{d.values.agent['growvia.agent.enabled'] ? d.search_ready ? <Pill tone="ok">On</Pill> : <Pill tone="wait">No web search</Pill> : <Pill>Off</Pill>}<Button to="/providers/agent">Manage</Button></Line>{line('directory')}{line('hubspot')}</Rows></Card>
                             <Card title="Stores"><Rows>{['shopify', 'woocommerce', 'etsy', 'alibaba', 'webhooks'].map(line)}</Rows></Card>
+                            <Card title="Marketplaces"><Rows>{['amazon', 'flipkart', 'ebay', 'indiamart'].map(line)}</Rows><Button to="/providers/access">Where your applications stand</Button></Card>
                             <Card title="Marketing channels"><Rows>{['meta', 'google', 'pinterest', 'mailchimp', 'klaviyo', 'linkedin', 'youtube'].map(line)}</Rows></Card>
                         </Grid>
                     );
                 }}
             </Load>
+        </Page>
+    );
+}
+
+const STATES: [string, string][] = [['not_started', 'Not started'], ['waiting', 'Waiting for an answer'], ['accepted', 'Accepted'], ['refused', 'Refused']];
+const APPLY: [string, string, string][] = [['amazon', 'Amazon', 'Developer profile and app'], ['flipkart', 'Flipkart', 'Partner account for apps'], ['ebay', 'eBay', 'Free developer account'], ['meesho', 'Meesho', 'No open way. Ask their partner team'], ['myntra', 'Myntra', 'No open way. Ask their partner team']];
+
+/** How far each marketplace has accepted the app. */
+export const Access = () => <Load q={useSettings()}>{(d) => <AccessForm key={JSON.stringify(d.values.access)} d={d} />}</Load>;
+
+function AccessForm({ d }: { d: SettingsData }) {
+    const s = useGroup('access', d.values.access);
+    const on = (key: string) => !!d.status[key]?.enabled && d.status[key].configured;
+    return (
+        <Page title="Marketplace access" lead="Each marketplace must accept your app once. After that, all your customers can sign in." back={['Providers', '/providers']}>
+            <How steps={['Apply at the marketplace. The steps are behind each button.', 'Write down here how far you are, so your team knows it too.', 'Enter the keys, test with one real seller, then switch it on for everyone.']} />
+            <form className="flex flex-col gap-5" onSubmit={(e) => { e.preventDefault(); s.save(); }}>
+                <Card title="Where you stand">
+                    <Rows>
+                        {APPLY.map(([key, name, what]) => (
+                            <li key={key} className="grid items-center gap-3 py-3.5 first:pt-0 last:pb-0 md:grid-cols-[1.4fr_1fr_1fr_6rem]">
+                                <div><b>{name}</b><Mut small>{what}</Mut></div>
+                                <Select label={`State at ${name}`} {...s.at(`access.${key}`)} options={STATES} />
+                                <div><Mut small>Customers see</Mut><Pill tone={on(key) ? 'ok' : 'off'}>{on(key) ? 'Connect' : 'Report upload'}</Pill></div>
+                                {GUIDES[key] ? <Button to={`/providers/${key}`} label={`Steps for ${name}`}>Steps</Button> : <span />}
+                            </li>
+                        ))}
+                        <Line title="IndiaMART" text="Nothing to apply for. Each customer has a key"><Pill tone={on('indiamart') ? 'ok' : 'off'}>{on('indiamart') ? 'On' : 'Off'}</Pill><Button to="/providers/indiamart" label="Steps for IndiaMART">Steps</Button></Line>
+                    </Rows>
+                    <Button submit kind="main" busy={s.busy} disabled={!s.changed}>Save</Button>
+                </Card>
+            </form>
         </Page>
     );
 }
@@ -148,6 +204,8 @@ function SetupPage({ name, d }: { name: string; d: SettingsData }) {
             body: <>
                 {g.once ? <Note tone="wait"><Rich>{g.where!}</Rich></Note> : <p><Rich>{g.where!}</Rich></p>}
                 <Grid min={240}><Field label={g.id} {...s.at(`${name}.client_id`)} autoComplete="off" /><Field label={g.secret!} {...s.at(`${name}.client_secret`)} hint="Encrypted, and never shown again" /></Grid>
+                {name === 'amazon' && <><Field label="App ID" {...s.at('amazon.app_id')} placeholder="amzn1.sp.solution." autoComplete="off" /><Check label="The app is still a draft at Amazon" hint="Switch this off when Amazon has published it" value={s.value('amazon.draft')} onValue={(v) => s.set('amazon.draft', v)} /></>}
+                {name === 'ebay' && <Field label="RuName" {...s.at('ebay.ru_name')} hint="From step 3, not the web address" autoComplete="off" />}
                 {name === 'alibaba' && <><Note tone="wait">We could not confirm these two addresses in official documents. Compare them with your app console.</Note><Grid min={260}><Field label="API gateway" type="url" {...s.at('alibaba.gateway')} /><Field label="Authorization page" type="url" {...s.at('alibaba.authorize_url')} /></Grid></>}
                 {name === 'pinterest' && <Field label="API address" type="url" {...s.at('pinterest.base_url')} hint="Leave it as it is, unless Pinterest gives you another one" />}
                 {name === 'google' && <Check label="Also read Google Ads results" hint="Needs Google Ads access, see step 2. Analytics works without it" value={s.value('google.ads')} onValue={(v) => s.set('google.ads', v)} />}

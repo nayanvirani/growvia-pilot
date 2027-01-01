@@ -9,6 +9,7 @@ use App\Growth\Profit;
 use App\Http\Controllers\Controller;
 use App\Jobs\ReviewPages;
 use App\Models\Product;
+use App\Stores\Markets;
 use App\Support\Audit;
 use App\Support\Csv;
 use App\Tenancy\TenantContext;
@@ -41,11 +42,11 @@ class MoneyController extends Controller
     {
         $f = $request->validate(['product' => 'nullable|integer', 'price' => 'nullable|numeric|between:0.01,99999999', 'cost' => 'nullable|numeric|between:0,99999999', 'units' => 'nullable|integer|between:0,1000000']);
         $number = fn (string $key) => isset($f[$key]) ? (float) $f[$key] : null;
-        $product = isset($f['product']) ? Product::with('store:id,platform')->findOrFail($f['product']) : null;
+        $product = isset($f['product']) ? Product::with('store:id,platform,mode')->findOrFail($f['product']) : null;
 
         return [
             'forecast' => $profit->forecast($this->context->tenant()),
-            'plan' => $product ? $profit->whatIf($product, $this->context->tenant(), $number('price'), $number('cost'), isset($f['units']) ? (int) $f['units'] : null) + ['can_change' => in_array($product->store?->platform, ['shopify', 'woocommerce'], true) && $product->variants <= 1] : null,
+            'plan' => $product ? $profit->whatIf($product, $this->context->tenant(), $number('price'), $number('cost'), isset($f['units']) ? (int) $f['units'] : null) + ['can_change' => Markets::takes($product->store, 'prices') && $product->variants <= 1] : null,
         ];
     }
 

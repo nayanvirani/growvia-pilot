@@ -8,6 +8,7 @@ use App\Campaigns\Campaigns;
 use App\Campaigns\SplitTests;
 use App\Catalog\Stock;
 use App\Jobs\ExecuteApproval;
+use App\Jobs\ReadEnquiries;
 use App\Jobs\RepeatResearch;
 use App\Jobs\RunAgent;
 use App\Jobs\RunWorkflow;
@@ -15,6 +16,7 @@ use App\Jobs\SendAutoMails;
 use App\Jobs\SendWeeklyReport;
 use App\Jobs\SyncChannel;
 use App\Jobs\WatchCompetitor;
+use App\Leads\IndiaMart;
 use App\Leads\Leads;
 use App\Models\AgentRun;
 use App\Models\Approval;
@@ -34,6 +36,7 @@ use App\Models\Tenant;
 use App\Models\Workflow;
 use App\Models\WorkflowRun;
 use App\Notifications\ApprovalsWaiting;
+use App\Platform\Providers;
 use App\Platform\Trouble;
 use App\Platform\Watch;
 use App\Reports\Progress;
@@ -119,6 +122,14 @@ class Tick extends Command
             }
         }
 
+        if (Providers::ready(IndiaMart::PROVIDER)) {
+            foreach ($in(ChannelAccount::class)->where('provider', IndiaMart::PROVIDER)->where('status', 'connected')->where(fn ($q) => $q->whereNull('synced_at')->orWhere('synced_at', '<=', now()->subMinutes(IndiaMart::EVERY_MINUTES)))->get(['id', 'tenant_id']) as $account) {
+                if ($this->first("enquiries:{$account->id}")) {
+                    ReadEnquiries::dispatch($account->id, $account->tenant_id);
+                }
+            }
+        }
+
         $this->reports(clone $moving);
 
         if ($this->option('sync')) {
@@ -151,7 +162,7 @@ class Tick extends Command
                     Unusual::daily($tenant);
                 }));
             }
-            foreach ($in(ChannelAccount::class)->where('status', 'connected')->where(fn ($q) => $q->whereNull('synced_at')->orWhere('synced_at', '<', now()->subHours(6)))->get(['id', 'tenant_id']) as $account) {
+            foreach ($in(ChannelAccount::class)->where('status', 'connected')->where('provider', '!=', IndiaMart::PROVIDER)->where(fn ($q) => $q->whereNull('synced_at')->orWhere('synced_at', '<', now()->subHours(6)))->get(['id', 'tenant_id']) as $account) {
                 SyncChannel::dispatch($account->id, $account->tenant_id);
             }
             foreach ($in(Store::class)->with('tenant')->where('status', 'connected')->where('mode', 'live')->get() as $store) {

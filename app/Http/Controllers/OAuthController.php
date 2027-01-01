@@ -6,6 +6,7 @@ use App\Approvals\Approvals;
 use App\Channels\Channels;
 use App\Jobs\SyncChannel;
 use App\Platform\Providers;
+use App\Stores\AmazonConnector;
 use App\Stores\ShopifyConnector;
 use App\Stores\Stores;
 use App\Support\UserError;
@@ -60,7 +61,7 @@ class OAuthController extends Controller
         if (! $state || $state['provider'] !== $provider || $state['user'] !== $request->user()->id) {
             throw new UserError('The sign-in could not be verified. Start again.');
         }
-        $code = (string) $request->query('code');
+        $code = (string) ($request->query('code') ?: $request->query('spapi_oauth_code')); // Amazon has its own word for it.
         if ($code === '') {
             throw new UserError(Providers::name($provider).' was not connected.');
         }
@@ -76,7 +77,8 @@ class OAuthController extends Controller
         if ($provider === 'shopify') {
             $this->shopify($request, $state['shop'], $code);
         } elseif (in_array($provider, Providers::STORES, true)) {
-            $d = $this->stores->connector($provider)->connect($code, $this->back($provider), $state['verifier']);
+            $connector = $this->stores->connector($provider);
+            $d = $connector instanceof AmazonConnector ? $connector->connect($code, $this->back($provider), $state['verifier'], (string) $request->query('selling_partner_id')) : $connector->connect($code, $this->back($provider), $state['verifier']);
             $this->stores->start($this->stores->connect($provider, $d['name'], $d['domain'], $d['integration'], $d['currency']));
         } else {
             $account = $this->channels->connect($provider, $code, $this->back($provider), $state['verifier']);

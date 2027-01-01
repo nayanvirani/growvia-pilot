@@ -3,6 +3,7 @@
 namespace App\Approvals;
 
 use App\Ai\Prompts;
+use App\Catalog\MarketTexts;
 use App\Catalog\Prices;
 use App\Channels\Channels;
 use App\Contacts\Returning;
@@ -21,6 +22,7 @@ use App\Pictures\Pictures;
 use App\Platform\Features;
 use App\Platform\Providers;
 use App\Stores\ConnectorException;
+use App\Stores\Markets;
 use App\Stores\Stores;
 use App\Studio\Videos;
 use App\Support\Audit;
@@ -51,10 +53,11 @@ class Approvals
         [$action, $title, $needs, $payload] = match (true) {
             $item->type === 'outreach' => ['send_outreach', 'Message to '.($item->lead->company ?? 'a buyer').": {$item->title}", null,
                 ['lead_id' => $item->lead_id, 'subject' => $item->title, 'body' => $item->body]],
-            $item->type === 'listing' && $item->product && ($item->product->store->mode === 'live' || $item->product->store->platform === 'web') => ['publish_product', "Change the store listing: {$item->product->title}", 'store', [
+            $item->type === 'listing' && $item->product && (Markets::takes($item->product->store, 'texts') || $item->product->store->platform === 'web') => ['publish_product', "Change the store listing: {$item->product->title}", 'store', [
                 'product_id' => $item->product_id, 'before' => $item->product->only(['title', 'description', 'meta_title', 'meta_description']),
                 'changes' => ['title' => $item->title, 'description' => self::withFaqs($item), 'meta_title' => $item->meta['meta_title'] ?? null, 'meta_description' => $item->meta['meta_description'] ?? null],
             ]],
+            $item->type === 'market_listing' && ($there = MarketTexts::live($item)) !== null => ['publish_product', 'Change the listing on '.Markets::name($item->channel).": {$there->title}", 'store', MarketTexts::change($item, $there)],
             Channels::goesOut($item) && ! $manual => $this->channelRequest($item),
             default => ['approve_content', "Text: {$item->title}", null, ['type' => $item->type, 'title' => $item->title, 'body' => self::withFaqs($item)]],
         };
@@ -92,15 +95,15 @@ class Approvals
         return $approval;
     }
 
-    /** Only Shopify and WooCommerce let an app change a price, and only without variants it is clear which one is meant. */
+    /** Only some shops let an app change a price, and only without variants it is clear which one is meant. */
     public function price(Product $product, float $new, ?int $userId = null, ?string $reason = null): Approval
     {
         $product->loadMissing('store');
         if (! Features::on('prices', $this->context->tenant())) {
             throw new UserError('Changing prices from here is not part of your plan right now.');
         }
-        if (! in_array($product->store->platform, ['shopify', 'woocommerce'], true) || $product->store->status === 'disconnected') {
-            throw new UserError('Prices can be changed from here in Shopify and WooCommerce. Change this one in your shop.');
+        if (! Markets::takes($product->store, 'prices') || $product->store->status === 'disconnected') {
+            throw new UserError('The price of this product cannot be changed from here. Change it in your shop.');
         }
         if ($product->variants > 1 || $product->options) {
             throw new UserError('This product has variants with their own prices. Change them in your shop.');

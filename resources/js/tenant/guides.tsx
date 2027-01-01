@@ -22,6 +22,27 @@ export const GUIDES: Record<string, Guide> = {
         name: 'Alibaba.com', kind: 'store', about: 'Products only. Sign in as a seller.', lead: 'For suppliers. It brings in products, not orders.', need: ['Your Alibaba.com seller account'], approve: 'Sign in as the seller and allow access.', after: 'Your products load and update once an hour.', may: ['Read your products', 'Update a product text, only after approval or inside your own rules'],
         fix: ['**Access refused:** your account type may not allow it. Use a CSV file instead.'],
     },
+    amazon: {
+        name: 'Amazon India', kind: 'store', about: 'Sign in with Seller Central and approve. 3 minutes.', lead: 'For sellers on amazon.in. Products and orders then arrive by themselves, without reports.', need: ['The main account of your Seller Central, not the account of an employee', 'A seller account for India'],
+        approve: 'Amazon shows what the app may do. Tick the box and press **Confirm**. Allow pop-ups for amazon.in if nothing opens.', after: 'Your products load first, then the orders of the last 90 days. Amazon gives orders slowly, so the first time can take an hour.',
+        may: ['Read your products and orders. We never see your password, your bank details or who your buyers are', 'Change a text or a price, only after approval or inside your own rules', 'Returns and views still come from your reports'],
+        fix: ['**Amazon says you are not allowed:** sign in with the main account of the business.', '**A change is not visible:** Amazon checks each change first. This can take a few hours.', '**A product is missing:** it loads only when it has a name at Amazon.'],
+    },
+    flipkart: {
+        name: 'Flipkart', kind: 'store', about: 'Sign in with the Seller Hub and approve. 3 minutes.', lead: 'Products, prices, stock and orders arrive by themselves, without reports.', need: ['The main account of your Flipkart Seller Hub'],
+        approve: 'Sign in with your Seller Hub account and allow access.', after: 'Your products load first, then the orders of the last 90 days.',
+        may: ['Read your products and orders. We do not keep names and addresses of buyers', 'Change a price, only after approval or inside your own rules', 'Texts cannot be changed by an app. You download the approved texts and upload them on the Seller Hub'],
+        fix: ['**Some orders are missing:** Flipkart does not give orders that it sends from its own warehouses. Upload the order report for those.', '**A price is refused:** it must be in whole rupees and not above the MRP.'],
+    },
+    ebay: {
+        name: 'eBay', kind: 'store', about: 'Sign in and approve. 2 minutes.', lead: 'For sellers who reach buyers in other countries.', need: ['Your eBay seller account'],
+        approve: 'Sign in at eBay and press **Agree and Continue**.', after: 'Your listings load first, then the orders of the last year with the fees of eBay.',
+        may: ['Read your listings, orders and fees', 'Change a title, a description or a price, only after approval or inside your own rules'], fix: ['**Title refused:** eBay allows at most 80 characters.', '**Variants:** prices of listings with variants can only be changed at eBay.'],
+    },
+    indiamart: {
+        name: 'IndiaMART', kind: 'crm', about: 'Enquiries from buyers arrive here. Uses a key.', lead: 'About 3 minutes. Your enquiries then arrive every 15 minutes, the best ones first.', need: ['A paid package at IndiaMART. Free accounts have no key', 'The phone number of your IndiaMART account'], after: '',
+        may: ['Read your enquiries', 'Never answer or change anything at IndiaMART'], fix: ['**The key is not accepted:** IndiaMART ends a key that was not used for 7 days. Make a new one.', '**Asked too often:** use each key in one program only, and wait five minutes between two tries.'],
+    },
     csv: {
         name: 'CSV file', kind: 'store', about: 'For any other platform.', lead: 'For any platform that can export products.', need: ['A CSV file with one product per row'], after: '', may: ['Store the products from your file'],
         fix: ['**Strange characters:** save the file as CSV UTF-8.', '**Changes do not reach your shop:** export the approved texts and import them there.'],

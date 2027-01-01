@@ -23,7 +23,7 @@ const PAGES = [
     ['/requests', page(requests, 'Requests')], ['/requests/announcements', page(announcements, 'Announcements')], ['/business', page(business, 'Business')], ['/costs', page(() => import('./Costs'), 'Costs')], ['/features', page(() => import('./Costs'), 'Features')], ['/settings/privacy', page(platform, 'Privacy')], ['/settings/backups', page(platform, 'Backups')], ['/business/health', page(business, 'Health')], ['/business/texts', page(() => import('./Texts'), 'Texts')], ['/business/feedback', page(() => import('./Feedback'), 'Feedback')], ['/business/errors', page(errors, 'Errors')], ['/business/jobs', page(errors, 'Jobs')], ['/settings/site', page(site, 'StartPage')], ['/settings/legal', page(site, 'Terms')], ['/settings/legal/:kind', page(site, 'Terms')], ['/workspaces/:id/credits', page(customers, 'Credits')],
     ['/workspaces', page(customers, 'Workspaces')], ['/workspaces/:id', page(customers, 'Workspace')], ['/workspaces/:id/payment', page(customers, 'Pay')], ['/payments', page(customers, 'Payments')],
     ['/providers/ai', page(pool, 'AiPool')], ['/providers/ai/:id', page(pool, 'AiProvider')], ['/providers/image', page(pool, 'ImagePool')], ['/providers/image/:id', page(pool, 'ImageProvider')], ['/providers/mail', page(pool, 'MailPool')], ['/providers/mail/:id', page(pool, 'MailProvider')],
-    ['/providers', page(guides, 'Providers')], ['/providers/agent', page(guides, 'AgentSettings')], ['/providers/:name', page(guides, 'Setup')],
+    ['/providers', page(guides, 'Providers')], ['/providers/agent', page(guides, 'AgentSettings')], ['/providers/access', page(guides, 'Access')], ['/providers/:name', page(guides, 'Setup')],
 ] as const;
 
 export default function App() {

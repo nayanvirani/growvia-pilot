@@ -12,6 +12,7 @@ use App\Http\Controllers\Tenant\CatalogueController;
 use App\Http\Controllers\Tenant\ClientController;
 use App\Http\Controllers\Tenant\ConnectController;
 use App\Http\Controllers\Tenant\ContactController;
+use App\Http\Controllers\Tenant\EnquiryController;
 use App\Http\Controllers\Tenant\ExperimentController;
 use App\Http\Controllers\Tenant\GrowthController;
 use App\Http\Controllers\Tenant\GuardController;
@@ -79,7 +80,7 @@ Route::post('/browser-errors', [Admin\ErrorController::class, 'browser'])->middl
 Route::post('/workspaces', [WorkspaceController::class, 'store'])->middleware(['auth:web', 'verified']);
 
 /* ---------- workspace ---------- */
-Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['competitor', 'test', 'week', 'question', 'fact', 'run', 'approval', 'product', 'store', 'account', 'project', 'lead', 'icp', 'item', 'campaign', 'workflow', 'task', 'user', 'invitation', 'step', 'contact', 'client', 'experiment'])->group(function () {
+Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['enquiry', 'competitor', 'test', 'week', 'question', 'fact', 'run', 'approval', 'product', 'store', 'account', 'project', 'lead', 'icp', 'item', 'campaign', 'workflow', 'task', 'user', 'invitation', 'step', 'contact', 'client', 'experiment'])->group(function () {
     Route::controller(HomeController::class)->group(function () {
         Route::get('/home', 'index');
         Route::get('/notices', 'notices');
@@ -257,6 +258,24 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['competitor'
         Route::middleware('feature:pages')->prefix('page-check')->group(function () {
             Route::get('/', 'pages');
             Route::post('/', 'check')->middleware(['can.do:content.write', 'throttle:5,1']);
+        });
+    });
+    Route::controller(EnquiryController::class)->middleware('feature:enquiries')->prefix('enquiries')->group(function () {
+        Route::middleware('can.do:stores.manage')->group(function () {
+            Route::post('/indiamart', 'connect')->middleware('throttle:5,5');
+            Route::post('/indiamart/read', 'read')->middleware('throttle:5,1');
+            Route::get('/form', 'form');
+            Route::post('/form', 'newForm');
+            Route::delete('/form', 'noForm');
+        });
+        Route::get('/', 'index');
+        Route::get('/{enquiry}', 'show');
+        Route::middleware('can.do:content.write')->group(function () {
+            Route::post('/', 'store');
+            Route::patch('/{enquiry}', 'update');
+            Route::post('/{enquiry}/answer', 'answer')->middleware('throttle:ai');
+            Route::post('/{enquiry}/lead', 'lead');
+            Route::delete('/{enquiry}', 'destroy');
         });
     });
     Route::controller(LeadController::class)->group(function () {

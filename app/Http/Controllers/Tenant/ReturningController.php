@@ -10,6 +10,7 @@ use App\Http\Controllers\Controller;
 use App\Jobs\SyncStore;
 use App\Models\Store;
 use App\Models\SyncRun;
+use App\Platform\Providers;
 use App\Support\UserError;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\Request;
@@ -22,7 +23,7 @@ class ReturningController extends Controller
 
     public function index(Returning $returning, GroupMails $mails)
     {
-        $stores = Store::with('integration:id,store_id,scopes')->where('status', 'connected')->whereIn('platform', ['shopify', 'woocommerce', 'etsy', 'alibaba'])->get(['id', 'name', 'platform']);
+        $stores = Store::with('integration:id,store_id,scopes')->where('status', 'connected')->where('mode', 'live')->whereIn('platform', Providers::STORES)->get(['id', 'name', 'platform']);
 
         return $returning->overview($this->context->id()) + [
             'mails' => $mails->results(),

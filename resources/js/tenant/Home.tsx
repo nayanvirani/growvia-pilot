@@ -102,7 +102,7 @@ type Approval = {
     content_item: { id: number; type: string; warnings: string[] | null; questions: Question[] | null; agent_run_id: number | null; comments_count: number } | null; requester: { name: string } | null; reviewer: { name: string } | null;
 };
 type Counts = { crm: number; all: number; listings: number; posts: number; messages: number; prices: number; ads: number; later: number; high: number };
-const FIELDS: Record<string, string> = { title: 'Title', description: 'Description', meta_title: 'Title for Google', meta_description: 'Description for Google' };
+const FIELDS: Record<string, string> = { title: 'Title', description: 'Description', meta_title: 'Title for Google', meta_description: 'Description for Google', points: 'Short points', search_words: 'Hidden search words' };
 
 export function Approvals() {
     const { can } = useMe();
@@ -154,7 +154,7 @@ function What({ a, after = 'After approval' }: { a: Approval; after?: string }) 
             <div key={k} className="flex flex-col gap-2">
                 <b>{FIELDS[k]}</b>
                 <Grid min={260}>
-                    <div><Mut small>{after === 'After approval' ? 'Now' : 'In your store now'}</Mut><Text label={`${FIELDS[k]} now`}>{p.before[k] || 'Empty'}</Text></div>
+                    <div><Mut small>{after === 'After approval' ? 'Now' : 'In your store now'}</Mut><Text label={`${FIELDS[k]} now`}>{p.before[k] || (k in p.before ? 'Empty' : 'Not read yet')}</Text></div>
                     <div><Mut small>{after}</Mut><Text label={`${FIELDS[k]}: ${after}`} tone="bg-ok-soft">{p.changes[k]}</Text></div>
                 </Grid>
             </div>

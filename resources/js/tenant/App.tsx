@@ -37,6 +37,7 @@ const connect = () => import('./Connect');
 const settings = () => import('./Settings');
 const clients = () => import('./Clients');
 const receipt = () => import('./Receipt');
+const enquiries = () => import('./Enquiries');
 const customers = () => import('./Customers');
 
 const FULL = [
@@ -49,6 +50,7 @@ const FRAMED = [
     ['/products/catalogue', page(catalogue, 'Catalogue')], ['/products/match', page(catalogue, 'Match')], ['/products/change', only('content.write', page(catalogue, 'ChangeMany'))],
     ['/products', page(products, 'Products')], ['/products/restock', page(products, 'Restock')], ['/products/prices', page(() => import('./Prices'), 'Prices')], ['/products/new', only('stores.manage', page(products, 'New'))], ['/products/still', page(products, 'Still')], ['/products/:id', page(products, 'Product')],
     ['/research', page(research, 'Research')], ['/research/keywords', page(() => import('./Keywords'), 'Keywords')], ['/research/shops', page(market, 'Competitors')], ['/research/google', page(market, 'GoogleCheck')], ['/research/new', only('content.write', page(research, 'Ask'))], ['/research/:id', page(research, 'Findings')],
+    ['/leads/enquiries', page(enquiries, 'Enquiries')], ['/leads/enquiries/new', only('content.write', page(enquiries, 'NewEnquiry'))], ['/leads/enquiries/sources', only('stores.manage', page(enquiries, 'Sources'))], ['/leads/enquiries/:id', page(enquiries, 'Enquiry')],
     ['/leads', page(leads, 'Leads')], ['/leads/ideal', page(leads, 'Ideal')], ['/leads/find', only('content.write', page(leads, 'Find'))], ['/leads/stages', page(stages, 'Stages')], ['/leads/score', page(stages, 'Weights')], ['/leads/results', page(leads, 'Results')], ['/leads/:id', page(leads, 'Lead')],
     ['/studio', page(studio, 'Studio')], ['/studio/calendar', page(studio, 'Calendar')], ['/studio/brand', page(studio, 'Brand')], ['/studio/words', page(studio, 'Words')], ['/studio/new', only('content.write', page(studio, 'Create'))], ['/studio/:id', page(studio, 'Editor')],
     ['/customers', only('content.write', page(customers, 'Customers'))], ['/customers/returning', only('content.write', page(() => import('./Returning'), 'Returning'))], ['/customers/automatic', only('content.write', page(() => import('./Returning'), 'AutoMails'))], ['/settings/clients', only('workspace.manage', page(clients, 'Clients'))],

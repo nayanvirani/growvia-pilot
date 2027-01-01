@@ -6,7 +6,7 @@ import { day, money, number } from '../lib/format';
 import { Button, Card, Field, Grid, How, Line, Load, Mut, Note, Page, Pill, Row, Rows, Select, Tabs, Tile } from '../lib/ui';
 import { useMe } from './me';
 import { Score, Status } from './shared';
-import { TABS, WHERE } from './stage';
+import { leadTabs, WHERE } from './stage';
 
 type Worth = { currency: string; value: number }[];
 type Small = { id: number; company: string; country: string | null; business_type: string | null; fit_score: number; status: string; value: number | null; currency: string | null; owner: { name: string } | null };
@@ -26,7 +26,7 @@ export function Stages() {
     return (
         <Page title="Stages" lead="Every company from found to won, and what the open orders are worth." back={['Lead Finder', '/leads']}>
             <How steps={['Each card is one stage. The most valuable companies come first.', 'Change the stage below a company when something happens. The app does not read your mailbox.', 'Open a company to enter what the order could be worth and who takes care of it.']} />
-            <Tabs items={TABS} />
+            <Tabs items={leadTabs(useMe().has)} />
             {people.length > 1 && <div className="max-w-60"><Select label="Whose companies?" value={owner} onValue={setOwner} options={[['', 'Everyone'], ...people.map((p): [number, string] => [p.id, p.name])]} /></div>}
             <Load q={q}>
                 {(d) => (
@@ -78,7 +78,7 @@ export function Weights() {
     const q = useGet<WeightData>('/leads/weights');
     return (
         <Page title="How the score is counted" lead="Every company gets 0 to 100 points. You decide what counts most." back={['Lead Finder', '/leads']}>
-            <Tabs items={TABS} />
+            <Tabs items={leadTabs(useMe().has)} />
             <Load q={q}>{(d) => <WeightForm key={Object.values(d.weights).join()} d={d} />}</Load>
         </Page>
     );

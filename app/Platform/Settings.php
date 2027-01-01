@@ -98,6 +98,14 @@ class Settings
                 'growvia.alibaba.gateway' => ['type' => 'url', 'label' => 'API gateway', 'required' => true],
                 'growvia.alibaba.authorize_url' => ['type' => 'url', 'label' => 'Authorization page', 'required' => true],
             ],
+            'amazon' => $app('amazon') + [
+                'growvia.amazon.app_id' => ['type' => 'text', 'label' => 'App ID', 'pattern' => '/^amzn1\.sp\.solution\.[\w-]+$/'],
+                'growvia.amazon.draft' => ['type' => 'bool', 'label' => 'The app is still a draft at Amazon'],
+            ],
+            'flipkart' => $app('flipkart'),
+            'ebay' => $app('ebay') + ['growvia.ebay.ru_name' => ['type' => 'text', 'label' => 'RuName']],
+            'indiamart' => ['growvia.indiamart.enabled' => ['type' => 'bool', 'label' => 'Available to workspaces']],
+            'access' => array_combine(array_map(fn ($k) => "growvia.access.{$k}", array_keys(config('growvia.access'))), array_map(fn ($k) => ['type' => 'choice', 'label' => Providers::name($k), 'options' => ['not_started', 'waiting', 'accepted', 'refused']], array_keys(config('growvia.access')))),
             'webhooks' => ['growvia.webhook_base_url' => ['type' => 'url', 'label' => 'Public HTTPS address']],
             'meta' => $app('meta') + ['growvia.meta.version' => ['type' => 'text', 'label' => 'Graph API version', 'required' => true, 'pattern' => '/^v\d+\.\d+$/'], 'growvia.meta.ads_write' => ['type' => 'bool', 'label' => 'Change ads after approval']],
             'google' => $app('google') + [

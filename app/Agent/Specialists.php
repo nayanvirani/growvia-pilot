@@ -34,6 +34,7 @@ use App\Models\Workflow;
 use App\Platform\Features;
 use App\Platform\Providers;
 use App\Reports\Metrics;
+use App\Stores\Markets;
 use App\Support\UserError;
 use App\Tenancy\TenantContext;
 use App\Workflows\WorkflowEngine;
@@ -197,7 +198,7 @@ class Specialists
         $rules = Prices::rules($this->tenant);
         $limit = $this->rules['limits']['price_change'];
         $done = 0;
-        foreach (Prices::list($rules)->where('margin', '<', $rules['margin'])->whereHas('store', fn ($q) => $q->whereIn('platform', ['shopify', 'woocommerce'])->where('status', 'connected'))->limit(50)->pluck('id') as $id) {
+        foreach (Prices::list($rules)->where('margin', '<', $rules['margin'])->whereHas('store', fn ($q) => $q->where('mode', 'live')->whereIn('platform', Markets::with('prices'))->where('status', 'connected'))->limit(50)->pluck('id') as $id) {
             $product = Product::with('store')->find($id);
             $check = Prices::check($product, $rules);
             // Rounded down to whole units, so the step never passes the limit.

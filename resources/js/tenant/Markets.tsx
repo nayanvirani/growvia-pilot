@@ -173,7 +173,7 @@ export function MarketCards() {
     return <>{GROUPS.map(([group, title]) => (
         <section key={group} className="flex flex-col gap-4">
             <h2 className="text-xl font-bold">{title}</h2>
-            <Grid min={230}>{q.data!.markets.filter((m) => m.group === group).map((m) => <Card key={m.key} title={m.name} action={m.stores.length > 0 && <Pill tone="ok">In use</Pill>}><Mut>Upload its reports as CSV or Excel</Mut><Button to={`/connect/report/${m.key}`} label={`Upload a report: ${m.name}`}>Upload a report</Button></Card>)}</Grid>
+            <Grid min={230}>{q.data!.markets.filter((m) => m.group === group).map((m) => <Card key={m.key} title={m.name} action={m.stores.some((s) => s.mode === 'live') ? <Pill tone="ok">Connected</Pill> : m.stores.length > 0 && <Pill tone="ok">In use</Pill>}><Mut>{m.stores.some((s) => s.mode === 'live') ? 'Products and orders arrive by themselves. Upload its other reports here' : 'Upload its reports as CSV or Excel'}</Mut><Button to={`/connect/report/${m.key}`} label={`Upload a report: ${m.name}`}>Upload a report</Button></Card>)}</Grid>
         </section>
     ))}</>;
 }

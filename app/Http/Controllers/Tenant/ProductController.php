@@ -15,6 +15,7 @@ use App\Models\Approval;
 use App\Models\ContentItem;
 use App\Models\Product;
 use App\Models\Store;
+use App\Stores\Markets;
 use App\Support\Audit;
 use App\Support\Csv;
 use App\Tenancy\TenantContext;
@@ -57,7 +58,8 @@ class ProductController extends Controller
 
     public function show(Product $product, TenantContext $context)
     {
-        return $product->load('store:id,name,platform,status')->toArray() + [
+        return $product->load('store:id,name,platform,status,mode')->toArray() + [
+            'price_goes' => Markets::takes($product->store, 'prices'),
             'checks' => Catalog::score($product)['checks'],
             'missing_words' => Keywords::missing($product),
             'prices' => ['ready' => $context->tenant()->pricing !== null, 'rules' => $rules = Prices::rules($context->tenant()), 'check' => Prices::check($product, $rules)],

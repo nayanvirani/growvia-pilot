@@ -38,7 +38,7 @@ class SyncStore extends TenantJob
         $connector = $stores->connector($store->platform);
         $catalog = app(Catalog::class);
         [$fetch, $save] = $run->resource === 'products' ? [$connector->fetchProducts(...), $catalog->saveProducts(...)] : [$connector->fetchOrders(...), $catalog->saveOrders(...)];
-        $started = now();
+        [$started, $before] = [now(), $run->processed];
         try {
             do {
                 if ($run->created_at < now()->subDay()) {
@@ -54,6 +54,12 @@ class SyncStore extends TenantJob
                 }
             } while ($page->nextCursor !== null);
         } catch (ConnectorException $e) {
+            if ($e->type === 'rate_limit' && $run->processed > $before) {
+                // It works, only slowly. Going on later must not use up the tries.
+                self::dispatch($run->id, $this->tenantId)->delay(max($e->retryAfter, 30));
+
+                return;
+            }
             $stores->failed($store, $e);
             $retry = $e->shouldRetry() && $this->attempts() < $this->tries;
             $run->update(['status' => $retry ? 'retrying' : 'failed', 'error_type' => $e->type, 'error' => $e->getMessage(), 'finished_at' => $retry ? null : now()]);

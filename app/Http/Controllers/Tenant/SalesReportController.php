@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Tenant;
 use App\Http\Controllers\Controller;
 use App\Models\ReportUpload;
 use App\Models\Store;
+use App\Platform\Providers;
 use App\Stores\Markets;
 use App\Stores\Reports;
 use App\Tenancy\TenantContext;
@@ -25,7 +26,7 @@ class SalesReportController extends Controller
             'kinds' => array_map(fn ($k) => ['name' => $k['name'], 'fields' => array_map(fn ($f) => ['name' => $f[0], 'needed' => $f[1] === 1, 'one_of' => is_string($f[1]) ? $f[1] : null], $k['fields'])], Reports::KINDS),
             // Used channels first, then examples of what the others allow.
             'allowed' => $stores->unique(fn ($s) => "{$s->platform}{$s->mode}")->where('platform', '!=', 'csv')->map(fn ($s) => ['name' => Markets::name($s->platform), 'live' => $s->mode === 'live', 'yours' => true, 'can' => Markets::can($s->platform, $s->mode === 'live')])->values()
-                ->concat(collect(['shopify', 'woocommerce', 'etsy', 'alibaba'])->diff($stores->pluck('platform'))->map(fn ($p) => ['name' => Markets::name($p), 'live' => true, 'yours' => false, 'can' => Markets::can($p, true)])->values())
+                ->concat(collect(Providers::STORES)->filter(fn ($p) => ! isset(Markets::REPORTS[$p]) || Providers::ready($p))->diff($stores->where('mode', 'live')->pluck('platform'))->map(fn ($p) => ['name' => Markets::name($p), 'live' => true, 'yours' => false, 'can' => Markets::can($p, true)])->values())
                 ->when(! $stores->where('mode', 'file')->where('platform', '!=', 'csv')->count(), fn ($c) => $c->push(['name' => 'Report upload', 'live' => false, 'yours' => false, 'can' => Markets::can('other', false)])),
             'uploads' => ReportUpload::with('store:id,name,platform')->latest('id')->limit(30)->get(['id', 'store_id', 'kind', 'file', 'saved', 'left_out', 'from', 'to', 'created_at']),
         ];

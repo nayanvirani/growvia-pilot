@@ -261,6 +261,18 @@ class Prompts
             personal: true);
     }
 
+    /** An answer to somebody who asked for a price. Who that is, is never part of it. */
+    public function enquiry(array $asked, array $products, bool $unclear): AiRequest
+    {
+        $name = $this->context->tenant()->name;
+
+        return $this->make('enquiry', 'Write our answer to this enquiry, under 110 words, in the language of the enquiry. Start with a greeting to [name], written exactly like that. Answer only from shop_facts and our_products. Never invent a price for a quantity, a delivery time, a discount or a stock. When something is missing, ask for it or say that we will confirm it. '.($unclear ? 'The enquiry is unclear, so ask at most three short questions about product, quantity and place.' : 'End with one simple next step.'),
+            ['our_business' => $name, 'enquiry' => $asked, 'our_products' => $products],
+            ['body' => 'string'],
+            fn () => ['body' => "Hello [name],\n\nThank you for your enquiry".(! empty($asked['product']) ? " about {$asked['product']}" : '').'. '.($unclear || ! $products ? 'So that we can give you the right price, please tell us which product you need, how many pieces, and where we should deliver.' : 'We can offer you: '.implode(', ', array_column($products, 'title')).'. Please tell us where we should deliver, and we will send you our price for your quantity.')."\n\nRegards,\n{$name}"],
+            personal: true);
+    }
+
     public function campaigns(array $products, array $markets, int $count): AiRequest
     {
         return $this->make('campaigns', "Plan {$count} small marketing campaign(s) for this shop. channel is one of Facebook, Pinterest, E-mail. objective is one measurable goal in one sentence. steps are 3 to 5 short actions. ".self::TESTS,

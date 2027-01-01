@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\ContactFormController;
 use App\Http\Controllers\HookController;
 use App\Http\Controllers\MediaController;
 use App\Http\Controllers\OAuthController;
@@ -10,6 +11,7 @@ use App\Platform\Providers;
 use Illuminate\Support\Facades\Route;
 
 Route::post('/webhooks/automation/{workflow}/{secret}', HookController::class)->whereNumber('workflow')->middleware('throttle:webhooks')->withoutMiddleware('web');
+Route::post('/webhooks/enquiry/{key}', ContactFormController::class)->where('key', '[A-Za-z0-9]{40}')->middleware(['throttle:10,1', 'throttle:webhooks'])->withoutMiddleware('web');
 Route::post('/webhooks/{platform}/{uuid}', WebhookController::class)->whereIn('platform', ['shopify', 'woocommerce'])->whereUuid('uuid')->middleware('throttle:webhooks');
 Route::get('/integrations/{provider}/callback', [OAuthController::class, 'callback'])->whereIn('provider', Providers::SIGN_IN)->middleware('auth:web');
 // The script for split tests, loaded by the pages of a shop.

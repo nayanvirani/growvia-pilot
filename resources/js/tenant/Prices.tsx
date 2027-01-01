@@ -104,10 +104,10 @@ function NewPrice({ id, start, currency }: { id: number; start: string; currency
 }
 
 /** On the page of one product. */
-export function PriceCard({ p }: { p: { id: number; variants?: number | null; store?: { platform: string } | null; price: string | null; currency: string | null; unit_cost: string | null; prices: { ready: boolean; rules: Rules; check: PriceCheck | null } } }) {
+export function PriceCard({ p }: { p: { id: number; variants?: number | null; price_goes?: boolean; price: string | null; currency: string | null; unit_cost: string | null; prices: { ready: boolean; rules: Rules; check: PriceCheck | null } } }) {
     const { ready, rules, check: c } = p.prices;
     const { can, has } = useMe();
-    const change = can('content.write') && has('prices') && ['shopify', 'woocommerce'].includes(p.store?.platform ?? '') && !(Number(p.variants) > 1) && Number(p.price) > 0;
+    const change = can('content.write') && has('prices') && p.price_goes && !(Number(p.variants) > 1) && Number(p.price) > 0;
     const m = (v: number | null) => (v === null ? 'Not possible' : money(v, p.currency));
     if (!ready || !c) {
         const why = !ready ? 'Enter your fees and what this product costs you to see what stays for you.' : p.currency !== rules.currency ? `Your fees are in ${rules.currency}, so this product cannot be checked.` : Number(p.price) > 0 ? 'Enter what this product costs you.' : 'This product has no price.';

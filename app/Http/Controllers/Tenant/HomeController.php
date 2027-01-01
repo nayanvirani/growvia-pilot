@@ -26,6 +26,7 @@ use App\Reports\Buyers;
 use App\Reports\Metrics;
 use App\Reports\Sales;
 use App\Reports\Unusual;
+use App\Stores\Markets;
 use App\Support\Audit;
 use App\Support\Csv;
 use App\Tenancy\TenantContext;
@@ -150,7 +151,7 @@ class HomeController extends Controller
             'channels' => Channels::results(),
             'sales' => Sales::period($days, $context->tenant()->timezone),
             'listings' => Sales::listings(),
-            'has_orders' => Store::whereIn('platform', ['shopify', 'woocommerce', 'etsy'])->where('status', 'connected')->exists(),
+            'has_orders' => Store::whereIn('platform', Markets::with('orders'))->where('status', 'connected')->exists(),
             'reports' => Report::latest('id')->limit(12)->get(),
         ];
     }

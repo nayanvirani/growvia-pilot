@@ -7,7 +7,7 @@ import { day, many, number, when } from '../lib/format';
 import { Area, Bullets, Button, Card, Check, CopyButton, Field, Files, Grid, How, Line, Load, Mut, Note, Out, Page, Pager, Pill, Row, Rows, Select, Split, Table, Tabs, Tile, type Paged } from '../lib/ui';
 import { useMe } from './me';
 import { Score, Status, useGoal } from './shared';
-import { TABS, WHERE } from './stage';
+import { leadTabs, WHERE } from './stage';
 
 type Source = { id: number; type: string; source_url: string; collected_at: string; evidence: { title?: string; description?: string; excerpt?: string } | null };
 type Lead = { id: number; company: string; country: string | null; business_type: string | null; fit_score: number; status: string; follow_up_on: string | null; sources: Source[]; value: number | null; currency: string | null; owner_id: number | null };
@@ -15,7 +15,7 @@ type Event = { id: number; type: string; text: string | null; created_at: string
 type FullLead = Lead & { crm: { url: string; at: string } | null; crm_ready: boolean; crm_waits: boolean; website: string | null; contact_channel: string | null; description: string | null; notes: string | null; icp_id: number | null; icp: { name: string } | null; score_reasons: { label: string; points: number; max: number }[] | null; events: Event[]; message: { id: number; title: string; body: string; status: string; warnings: string[] | null } | null };
 type Icp = { id: number; name: string; product_category: string; company_size: string | null; use_case: string | null; keywords: string[] | null; countries: string[] | null; business_types: string[] | null; exclusions: string[] | null };
 
-const SOURCE: Record<string, string> = { manual: 'Added by hand', import: 'From a file', directory: 'OpenStreetMap', website: 'Its own website' };
+const SOURCE: Record<string, string> = { manual: 'Added by hand', import: 'From a file', directory: 'OpenStreetMap', website: 'Its own website', enquiry: 'It wrote to you' };
 const useIcps = () => useGet<Icp[]>('/icps').data ?? [];
 const icpOptions = (list: Icp[]): [string | number, string][] => [['', 'None'], ...list.map((i): [number, string] => [i.id, i.name])];
 
@@ -44,7 +44,7 @@ export function Leads() {
             actions={<>{can('data.export') && <Button href={download('/leads/export')}>Export CSV</Button>}{can('content.write') && <><Button onClick={() => setImporting(!importing)}>Import a file</Button><Button kind="main" to="/leads/find">Find companies</Button></>}</>}
             agent={goal.can ? { text: 'The agent can search for companies that fit, read their websites and write a message for each. You approve and send them.', action: 'Find buyers for me', busy: goal.busy, onClick: () => goal.ask('Find shops that could stock my products and write a message for each') } : null}>
             <How steps={['The agent describes your ideal customer. You can change it.', 'Find companies in the directory, import a file or add one by hand.', 'Open a good one, check why it fits and approve the message. You send it yourself.', 'Tick the task once the message is sent. A reminder is set for one week later.', 'Open **Stages** to see who is where and what the open orders are worth.', 'Mark who replied, bought or said no. After three answers, similar companies get a better or lower score.']} />
-            <Tabs items={TABS} />
+            <Tabs items={leadTabs(useMe().has)} />
             {importing && <Import icps={icps} close={() => setImporting(false)} />}
             <Card>
                 <form onSubmit={(e) => { e.preventDefault(); set('search', words); }}>
@@ -306,7 +306,7 @@ export function Ideal() {
     const [adding, setAdding] = useState(false);
     return (
         <Page title="Ideal customers" lead="Who you want to sell to. Every company is scored against this." actions={can('content.write') && <Button onClick={() => setAdding(true)}>Add another</Button>}>
-            <Tabs items={TABS} />
+            <Tabs items={leadTabs(useMe().has)} />
             {adding && <IcpForm close={() => setAdding(false)} />}
             <Load q={q}>{(list) => <>{list.map((i) => <IcpForm key={i.id} icp={i} />)}{!list.length && !adding && <Card><Mut>None yet. The AI agent describes your ideal customers during setup, or add one yourself.</Mut><Row>{can('content.write') && <Button kind="main" onClick={() => setAdding(true)}>Describe one</Button>}<Link className="link" to="/start">Run the setup</Link></Row></Card>}</>}</Load>
         </Page>
@@ -353,7 +353,7 @@ export function Results() {
     const q = useGet<ResultsData>(`/leads/results?days=${days}`);
     return (
         <Page title="Buyer results" lead="What came out of writing to companies." back={['Lead Finder', '/leads']}>
-            <Tabs items={TABS} />
+            <Tabs items={leadTabs(useMe().has)} />
             <div className="max-w-60"><Select label="Period" value={days} onValue={setDays} options={[['30', 'Last 30 days'], ['90', 'Last 90 days'], ['365', 'Last 12 months']]} /></div>
             <Load q={q}>
                 {(d) => (

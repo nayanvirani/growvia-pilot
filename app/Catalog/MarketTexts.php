@@ -74,6 +74,30 @@ class MarketTexts
         return ['name' => $name, 'score' => (int) round(100 * array_sum(array_map(fn ($c) => $c[2] ? $c[3] : 0, $checks)) / $most), 'checks' => array_map(fn ($c) => ['label' => $c[0], 'text' => $c[1], 'passed' => $c[2]], $checks)];
     }
 
+    /** The same product in a shop on this marketplace that takes texts by itself. Null means: as a file. */
+    public static function live(ContentItem $item): ?Product
+    {
+        $p = $item->product;
+        $there = $p ? Matches::of($p)->with('store')->whereHas('store', fn ($q) => $q->where('platform', $item->channel)->where('mode', 'live')->where('status', '!=', 'disconnected'))->orderBy('id')->first() : null;
+
+        return $there && Markets::takes($there->store, 'texts') ? $there : null;
+    }
+
+    /** What is sent. Only Amazon has own places for the short points and the hidden words. */
+    public static function change(ContentItem $item, Product $there): array
+    {
+        $points = $item->meta['bullets'] ?? [];
+        $own = $item->channel === 'amazon';
+        $known = array_column(array_filter($there->specs ?? [], fn ($s) => ($s['name'] ?? '') === 'Point'), 'value');
+
+        return [
+            'product_id' => $there->id,
+            'before' => $there->only(['title', 'description']) + ($own ? ['points' => implode("\n", $known)] : []),
+            'changes' => ['title' => $item->title] + ($own ? ['description' => $item->body, 'points' => implode("\n", $points), 'search_words' => $item->meta['search_words'] ?? null]
+                : ['description' => trim(implode("\n", array_map(fn ($b) => "- {$b}", $points))."\n\n".$item->body)]),
+        ];
+    }
+
     public static function ofItem(ContentItem $item): array
     {
         return ['title' => $item->title, 'body' => $item->body, 'bullets' => $item->meta['bullets'] ?? [], 'words' => $item->meta['search_words'] ?? ''];

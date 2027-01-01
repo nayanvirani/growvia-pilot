@@ -9,6 +9,7 @@ use App\Models\Approval;
 use App\Models\AuditLog;
 use App\Models\Contact;
 use App\Models\ContentItem;
+use App\Models\Enquiry;
 use App\Models\Lead;
 use App\Models\Order;
 use App\Models\Task;
@@ -57,11 +58,15 @@ class Clean extends Command
     /** Only companies nobody works with. The do-not-contact list always stays. */
     private function leads($before): int
     {
-        return $this->each(Lead::acrossTenants()->whereIn('status', ['new', 'lost'])->where('updated_at', '<', $before), function (array $ids) {
+        // An enquiry that became a company goes together with that company.
+        $asked = $this->each(Enquiry::acrossTenants()->whereNull('lead_id')->where('updated_at', '<', $before), fn ($ids) => Enquiry::acrossTenants()->whereIn('id', $ids)->delete());
+
+        return $asked + $this->each(Lead::acrossTenants()->whereIn('status', ['new', 'lost'])->where('updated_at', '<', $before), function (array $ids) {
             $items = ContentItem::acrossTenants()->whereIn('lead_id', $ids)->pluck('id');
             Approval::acrossTenants()->whereIn('content_item_id', $items)->delete();
             ContentItem::acrossTenants()->whereIn('id', $items)->delete();
             Task::acrossTenants()->whereIn('link', array_map(fn ($id) => "/leads/{$id}", $ids))->delete();
+            Enquiry::acrossTenants()->whereIn('lead_id', $ids)->delete();
             Lead::acrossTenants()->whereIn('id', $ids)->delete();
         });
     }

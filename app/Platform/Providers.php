@@ -7,21 +7,23 @@ use App\Support\UserError;
 /** Which stores and channels a super admin has switched on and fully set up. */
 class Providers
 {
-    public const STORES = ['shopify', 'woocommerce', 'etsy', 'alibaba'];
+    public const STORES = ['shopify', 'woocommerce', 'etsy', 'alibaba', 'amazon', 'flipkart', 'ebay'];
 
     public const CHANNELS = ['meta', 'google', 'pinterest', 'mailchimp', 'klaviyo', 'linkedin', 'youtube', 'hubspot'];
 
     /** Connected by signing in at the other website. */
-    public const SIGN_IN = ['shopify', 'etsy', 'alibaba', ...self::CHANNELS];
+    public const SIGN_IN = ['shopify', 'etsy', 'alibaba', 'amazon', 'flipkart', 'ebay', ...self::CHANNELS];
 
-    private const NAMES = ['shopify' => 'Shopify', 'woocommerce' => 'WooCommerce', 'etsy' => 'Etsy', 'alibaba' => 'Alibaba.com', 'meta' => 'Facebook', 'google' => 'Google', 'pinterest' => 'Pinterest', 'mailchimp' => 'Mailchimp', 'klaviyo' => 'Klaviyo', 'linkedin' => 'LinkedIn', 'youtube' => 'YouTube', 'hubspot' => 'HubSpot', 'directory' => 'The business directory'];
+    private const NAMES = ['shopify' => 'Shopify', 'woocommerce' => 'WooCommerce', 'etsy' => 'Etsy', 'alibaba' => 'Alibaba.com', 'amazon' => 'Amazon', 'flipkart' => 'Flipkart', 'ebay' => 'eBay', 'indiamart' => 'IndiaMART', 'meta' => 'Facebook', 'google' => 'Google', 'pinterest' => 'Pinterest', 'mailchimp' => 'Mailchimp', 'klaviyo' => 'Klaviyo', 'linkedin' => 'LinkedIn', 'youtube' => 'YouTube', 'hubspot' => 'HubSpot', 'directory' => 'The business directory'];
 
     public static function configured(string $provider): bool
     {
         $config = config("growvia.{$provider}");
 
         return match ($provider) {
-            'woocommerce' => true,
+            'woocommerce', 'indiamart' => true, // Each customer brings their own key.
+            'amazon' => $config['app_id'] && $config['client_id'] && $config['client_secret'],
+            'ebay' => $config['ru_name'] && $config['client_id'] && $config['client_secret'],
             'directory' => (bool) $config['endpoint'],
             default => $config['client_id'] && $config['client_secret'],
         };

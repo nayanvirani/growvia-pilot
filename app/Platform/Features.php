@@ -10,9 +10,10 @@ class Features
     /** Key => name and what customers lose without it. */
     public const LIST = [
         'alone' => ['Work alone within limits', 'The agent may publish and change things without asking, inside the limits of the owner'],
-        'prices' => ['Price changes', 'Changing a price in Shopify or WooCommerce after approval'],
+        'prices' => ['Price changes', 'Changing a price in the shop after approval'],
         'markets' => ['Marketplace reports', 'Uploading order, stock, return and view reports from Amazon, Flipkart, Meesho and others'],
         'catalogue' => ['One catalogue', 'The same product on several channels, sets, texts for each marketplace and changing many titles'],
+        'enquiries' => ['Enquiries from buyers', 'IndiaMART and contact form enquiries in one list, with answer drafts'],
         'plan' => ['Weekly plan', 'A plan for each week with the tasks that help most'],
         'watch' => ['Watching other shops', 'A weekly look at the public pages of chosen shops'],
         'pages' => ['Google check', 'Checking the own shop pages for search engines'],

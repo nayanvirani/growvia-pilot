@@ -5,6 +5,7 @@ namespace App\Catalog;
 use App\Approvals\Approvals;
 use App\Models\ContentItem;
 use App\Models\Product;
+use App\Stores\Markets;
 use App\Support\UserError;
 use Illuminate\Support\Facades\DB;
 
@@ -36,7 +37,7 @@ class BulkChange
                 isset($waiting[$p->id]) => 'A new text is already waiting', default => null,
             };
             if ($problem !== 'Nothing changes') {
-                $rows[] = ['id' => $p->id, 'store' => $p->store->name, 'direct' => $p->store->mode === 'live', 'now' => $p->title, 'after' => $problem ? null : $new, 'problem' => $problem];
+                $rows[] = ['id' => $p->id, 'store' => $p->store->name, 'direct' => Markets::takes($p->store, 'texts'), 'now' => $p->title, 'after' => $problem ? null : $new, 'problem' => $problem];
             }
         }
 
@@ -97,7 +98,7 @@ class BulkChange
     /** Approved titles for places without a direct connection. */
     public function rows(): iterable
     {
-        $newest = ContentItem::where('type', 'listing')->where('status', 'approved')->whereHas('product.store', fn ($q) => $q->where('mode', 'file')->where('platform', '!=', 'web'))->groupBy('product_id')->selectRaw('MAX(id)');
+        $newest = ContentItem::where('type', 'listing')->where('status', 'approved')->whereHas('product.store', fn ($q) => $q->where('platform', '!=', 'web')->where(fn ($q) => $q->where('mode', 'file')->orWhereNotIn('platform', Markets::with('texts'))))->groupBy('product_id')->selectRaw('MAX(id)');
         foreach (ContentItem::with('product.store:id,name')->whereIn('id', $newest)->orderBy('id')->lazy(200) as $i) {
             yield [$i->product->store->name, $i->product->sku ?? $i->product->external_id, $i->title, $i->body ?: $i->product->description];
         }

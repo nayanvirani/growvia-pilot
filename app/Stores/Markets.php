@@ -2,6 +2,7 @@
 
 namespace App\Stores;
 
+use App\Models\Store;
 use App\Platform\Providers;
 
 /** Every place to sell, and what this app may do there. Nothing is assumed: what is not listed is not possible. */
@@ -37,6 +38,9 @@ class Markets
         'woocommerce' => ['products' => 'yes', 'orders' => 'yes', 'texts' => 'approval', 'prices' => 'approval'],
         'etsy' => ['products' => 'yes', 'orders' => 'yes', 'texts' => 'approval'],
         'alibaba' => ['products' => 'yes', 'texts' => 'approval'],
+        'amazon' => ['products' => 'yes', 'orders' => 'yes', 'texts' => 'approval', 'prices' => 'approval'],
+        'flipkart' => ['products' => 'yes', 'orders' => 'yes', 'texts' => 'file', 'prices' => 'approval'],
+        'ebay' => ['products' => 'yes', 'orders' => 'yes', 'texts' => 'approval', 'prices' => 'approval'],
     ];
 
     private const FILE = ['products' => 'file', 'orders' => 'file', 'views' => 'file', 'texts' => 'file', 'prices' => 'no', 'refund' => 'no'];
@@ -44,6 +48,18 @@ class Markets
     public static function name(string $key): string
     {
         return self::REPORTS[$key][0] ?? Providers::name($key);
+    }
+
+    /** @return list<string> Live connections where this works without files */
+    public static function with(string $action): array
+    {
+        return array_keys(array_filter(self::LIVE, fn ($can) => in_array($can[$action] ?? 'no', ['yes', 'approval'], true)));
+    }
+
+    /** Whether an approved text or price goes to this shop by itself. */
+    public static function takes(Store $store, string $action): bool
+    {
+        return $store->mode === 'live' && in_array($store->platform, self::with($action), true);
     }
 
     /** @return array<string, string> Action => yes, approval, file or no */

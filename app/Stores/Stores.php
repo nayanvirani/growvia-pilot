@@ -27,6 +27,9 @@ class Stores
             'woocommerce' => app(WooCommerceConnector::class),
             'etsy' => app(EtsyConnector::class),
             'alibaba' => app(AlibabaConnector::class),
+            'amazon' => app(AmazonConnector::class),
+            'flipkart' => app(FlipkartConnector::class),
+            'ebay' => app(EbayConnector::class),
             default => throw new ConnectorException('This shop is not connected live.', 'validation'),
         };
     }
@@ -193,7 +196,7 @@ class Stores
 
     private function remember(Product $product, array $texts): void
     {
-        $product->fill($texts);
+        $product->fill(array_intersect_key($texts, array_flip(['title', 'description', 'meta_title', 'meta_description']))); // Short points and hidden words come back with the next sync.
         $product->score = Catalog::score($product)['score'];
         $product->save();
     }

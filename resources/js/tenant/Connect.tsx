@@ -6,6 +6,7 @@ import { useForm } from '../lib/form';
 import { many, number, when } from '../lib/format';
 import { Bullets, Button, Card, Field, Files, Grid, How, Load, Mut, Note, Page, Pill, Rich, Row, Select, Split, Steps, Table, type Step } from '../lib/ui';
 import { GUIDES, rich, type Guide } from './guides';
+import { IndiaMartKey } from './Enquiries';
 import { MarketCards } from './Markets';
 import { useMe } from './me';
 import { AreaTabs, Status } from './shared';
@@ -17,6 +18,9 @@ type Choice = { id: string; name: string };
 type Channel = { id: number; provider: string; name: string; status: string; options: Record<string, Choice[]> | null; selected: Record<string, string | null> | null; last_error: string | null; synced_at: string | null; allowed: Allowed };
 type SyncRun = { id: number; store_id: number; resource: string; status: string; processed: number; error: string | null; created_at: string; store: { name: string } | null };
 type State = { problem: { provider: string; text: string } | null; providers: Record<string, boolean>; stores: Store[]; channels: Channel[]; history: SyncRun[]; waiting: Record<string, number> };
+
+/** Marketplaces that work with reports until they are connected. */
+const MARKETS = ['amazon', 'flipkart', 'ebay'];
 
 const loading = (d?: State) => (d?.history.some((h) => ['queued', 'running', 'retrying'].includes(h.status)) ? 3000 : (false as const));
 const useConnections = () => useGet<State>('/connect', loading);
@@ -62,8 +66,8 @@ export function Integrations() {
                     ];
                     const cards = (kind: Guide['kind']) => (
                         <Grid min={250}>
-                            {Object.entries(GUIDES).filter(([, g]) => g.kind === kind).map(([key, g]) => {
-                                const used = kind === 'store' ? d.stores.some((s) => s.platform === key) : d.channels.some((c) => c.provider === key);
+                            {Object.entries(GUIDES).filter(([key, g]) => g.kind === kind && (key !== 'indiamart' || has('enquiries'))).map(([key, g]) => {
+                                const used = kind === 'store' ? d.stores.some((s) => s.platform === key && (s.mode === 'live' || key === 'csv')) : d.channels.some((c) => c.provider === key);
                                 const verb = key === 'csv' ? 'Upload' : used ? 'Open' : ready(d, key) ? 'Connect' : 'How it works';
                                 return (
                                     <Card key={key} title={g.name} action={used ? <Pill tone="ok">Connected</Pill> : !ready(d, key) && <Pill>Not available yet</Pill>}>
@@ -85,7 +89,7 @@ export function Integrations() {
                             {has('markets') && <MarketCards />}
                             <h2 className="text-xl font-bold">Marketing channels</h2>
                             {cards('channel')}
-                            <h2 className="text-xl font-bold">Customer list</h2>
+                            <h2 className="text-xl font-bold">Buyers and customer lists</h2>
                             {cards('crm')}
                             {d.history.length > 0 && <Card title="Update history"><Table head={['Time', 'Connection', 'Result']} rows={d.history.map((h) => [when(h.created_at), h.store?.name, h.error ? <span className="text-bad">{h.error}</span> : h.status === 'succeeded' ? `${number(h.processed)} ${h.resource}` : <><Status of={h.status} /> {h.processed > 0 && `${number(h.processed)} ${h.resource} so far`}</>])} /></Card>}
                         </>
@@ -107,7 +111,7 @@ export function Connect() {
         <Page title={provider === 'csv' ? 'Upload a CSV file' : `Connect ${g.name}`} lead={g.lead} back={['Integrations', '/connect']}>
             <Load q={q}>
                 {(d) => {
-                    const stores = d.stores.filter((s) => s.platform === provider);
+                    const stores = d.stores.filter((s) => s.platform === provider && (s.mode === 'live' || provider === 'csv'));
                     const channels = d.channels.filter((c) => c.provider === provider);
                     const fine = [...stores, ...channels].some((x) => x.status === 'connected');
                     const edit = can('stores.manage');
@@ -115,7 +119,7 @@ export function Connect() {
                         <>
                             {params.get('error') && d.problem?.provider === provider && <Note tone="bad"><b>{d.problem.text}</b> Nothing was changed. You can start again below.</Note>}
                             {params.get('connected') && fine && <Note tone="ok"><b>{g.name} is connected.</b> {g.kind === 'store' ? 'Your products are loading now.' : ''}</Note>}
-                            {!ready(d, provider) && <Note tone="wait">Your provider has not switched {g.name} on yet. You can read the steps now and connect later. {g.kind === 'store' && <Link className="font-bold underline" to="/connect/csv">Use a CSV file until then</Link>}</Note>}
+                            {!ready(d, provider) && <Note tone="wait">Your provider has not switched {g.name} on yet. You can read the steps now and connect later. {g.kind === 'store' && <Link className="font-bold underline" to={MARKETS.includes(provider) ? `/connect/report/${provider}` : '/connect/csv'}>{MARKETS.includes(provider) ? 'Upload its reports until then' : 'Use a CSV file until then'}</Link>}</Note>}
                             {!edit && <Note>An owner or admin can connect this.</Note>}
                             <Split side={
                                 <>
@@ -127,7 +131,7 @@ export function Connect() {
                             }>
                                 {provider !== 'csv' && stores.map((s) => <StoreCard key={s.id} s={s} history={d.history.filter((h) => h.store_id === s.id)} edit={edit} />)}
                                 {channels.map((c) => <ChannelCard key={`${c.id}-${JSON.stringify(c.selected)}`} c={c} g={g} edit={edit} />)}
-                                {provider === 'csv' ? <Csv names={stores.map((s) => s.name)} edit={edit} /> : provider === 'woocommerce' ? <Woo broken={stores.find((s) => s.status !== 'connected')} edit={edit} done={fine} /> : <Oauth key={provider} provider={provider} g={g} done={fine} allowed={edit && ready(d, provider)} />}
+                                {provider === 'csv' ? <Csv names={stores.map((s) => s.name)} edit={edit} /> : provider === 'indiamart' ? <IndiaMartKey done={fine} allowed={edit && ready(d, provider)} /> : provider === 'woocommerce' ? <Woo broken={stores.find((s) => s.status !== 'connected')} edit={edit} done={fine} /> : <Oauth key={provider} provider={provider} g={g} done={fine} allowed={edit && ready(d, provider)} />}
                             </Split>
                         </>
                     );
@@ -203,7 +207,7 @@ function ChannelCard({ c, g, edit }: { c: Channel; g: Guide; edit: boolean }) {
                 {g.make && <Button to={`/studio/new?type=${g.make}`}>Make something for it</Button>}
                 {edit && <Button kind="danger" disabled={busy} onClick={() => void remove()}>Disconnect</Button>}
             </Row>
-            <Mut small>{g.kind === 'crm' ? 'Companies are sent from the Lead Finder.' : ['linkedin', 'youtube'].includes(c.provider) ? 'Results are not read from here. Look at them there.' : c.synced_at ? `Results read ${when(c.synced_at)}` : 'Results appear within an hour.'}</Mut>
+            <Mut small>{c.provider === 'indiamart' ? `Read ${when(c.synced_at)}. Every 15 minutes.` : g.kind === 'crm' ? 'Companies are sent from the Lead Finder.' : ['linkedin', 'youtube'].includes(c.provider) ? 'Results are not read from here. Look at them there.' : c.synced_at ? `Results read ${when(c.synced_at)}` : 'Results appear within an hour.'}</Mut>
         </Card>
     );
 }
