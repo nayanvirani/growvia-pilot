@@ -4,7 +4,10 @@ namespace App\Http\Controllers\Tenant;
 
 use App\Http\Controllers\Controller;
 use App\Models\Picture;
+use App\Models\Product;
 use App\Pictures\Library;
+use App\Pictures\Pictures;
+use App\Tenancy\TenantContext;
 use Illuminate\Http\Request;
 
 /** Every picture of the workspace in one place. */
@@ -16,7 +19,16 @@ class FileController extends Controller
     {
         $f = $request->validate(['show' => 'nullable|in:all,own,ai,ending', 'search' => 'nullable|string|max:100']);
 
-        return $this->library->list($f['show'] ?? 'all', $f['search'] ?? null);
+        return $this->library->list($f['show'] ?? 'all', $f['search'] ?? null) + ['can_make' => Pictures::ready(), 'picture_credits' => (int) config('growvia.ai.picture_credits')];
+    }
+
+    /** A banner from an idea in words. */
+    public function banner(Request $request, Pictures $pictures, TenantContext $context)
+    {
+        $data = $request->validate(['idea' => 'required|string|min:5|max:500', 'shape' => 'required|in:wide,square,tall', 'product_id' => 'nullable|integer']);
+        set_time_limit(300);
+
+        return response()->json($pictures->banner($context->id(), $data['idea'], $data['shape'], isset($data['product_id']) ? Product::findOrFail($data['product_id']) : null)->only(['id']), 201);
     }
 
     public function store(Request $request)

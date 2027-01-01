@@ -4,11 +4,12 @@ import { search, useGet, useSend } from '../lib/api';
 import { ask, toast } from '../lib/feedback';
 import { useForm } from '../lib/form';
 import { day, many, number } from '../lib/format';
-import { Button, Card, Check, Field, Files as FileField, Load, Mut, Note, Out, Page, Pager, Pill, Row, Select, Tabs, type Paged } from '../lib/ui';
+import { Area, Button, Card, Check, Field, Files as FileField, Load, Mut, Note, Out, Page, Pager, Pill, Row, Select, Tabs, type Paged } from '../lib/ui';
 import { useMe } from './me';
+import { PickProduct } from './shared';
 
 type Picture = { id: number; source: 'ai' | 'photo'; name: string | null; prompt: string | null; maker: string | null; rights: string | null; rights_note: string | null; rights_until: string | null; over: boolean; created_at: string; content_item_id: number | null; sizes: Record<string, string> };
-type Data = { ending: number; page: Paged<Picture> };
+type Data = { ending: number; can_make: boolean; picture_credits: number; page: Paged<Picture> };
 const SHOW: [string, string][] = [['all', 'All'], ['own', 'Your pictures'], ['ai', 'Made by AI'], ['ending', 'Permission ends']];
 const RIGHTS: [string, string][] = [['own', 'We made it. We may use it everywhere'], ['allowed', 'Somebody else made it and allowed us to use it'], ['limited', 'Only for some places or for some time']];
 const SIZE: Record<string, string> = { '1080x1080': 'Square post', '1080x1350': 'Tall post', '1080x1920': 'Story', '1000x1500': 'Pin', '1200x630': 'Link and e-mail' };
@@ -38,11 +39,13 @@ export function FileList() {
     const [words, setWords] = useState('');
     const [page, setPage] = useState(1);
     const [adding, setAdding] = useState(false);
+    const [making, setMaking] = useState(false);
     const q = useGet<Data>(`/files${search({ show, search: words.trim(), page })}`);
     return (
-        <Page title="Files" lead="Every picture in one place, with who made it and where it may be used." actions={edit && !adding && <Button kind="main" onClick={() => setAdding(true)}>Upload a picture</Button>}>
+        <Page title="Files" lead="Every picture in one place, with who made it and where it may be used." actions={edit && !adding && !making && <><Button onClick={() => setMaking(true)}>{q.data?.can_make ? `Make a banner, ${many(q.data.picture_credits, 'credit')}` : 'Make a banner'}</Button><Button kind="main" onClick={() => setAdding(true)}>Upload a picture</Button></>}>
             <Tabs items={[['Texts', '/studio'], ['Calendar', '/studio/calendar'], ['Brand voice', '/studio/brand'], ['Files', '/studio/files', true], ['Word list', '/studio/words']]} />
             {adding && <Card title="Upload a picture" action={<Button onClick={() => setAdding(false)}>Cancel</Button>}><Details done={() => setAdding(false)} /></Card>}
+            {making && <Banner ready={!!q.data?.can_make} credits={q.data?.picture_credits ?? 0} done={() => setMaking(false)} />}
             <Row>{SHOW.map(([key, name]) => <Button key={key} kind={key === show ? 'main' : 'plain'} onClick={() => { setShow(key); setPage(1); }}>{key === 'ending' && q.data?.ending ? `${name} (${number(q.data.ending)})` : name}</Button>)}</Row>
             <Field label="Search" value={words} onValue={(v: string) => { setWords(v); setPage(1); }} placeholder="Name, maker or description" />
             <Load q={q}>
@@ -55,6 +58,24 @@ export function FileList() {
                 )}
             </Load>
         </Page>
+    );
+}
+
+function Banner({ ready, credits, done }: { ready: boolean; credits: number; done: () => void }) {
+    const { send, busy, errors } = useSend();
+    const f = useForm({ idea: '', shape: 'wide' }, errors);
+    const [product, setProduct] = useState<{ id: number; title: string } | null>(null);
+    return (
+        <Card title="Make a banner" action={<Button onClick={done}>Cancel</Button>}>
+            {!ready ? <Note>AI pictures are not set up yet. Your provider can switch them on. Until then, upload a picture of your own.</Note> : (
+                <form className="flex flex-col gap-4" onSubmit={f.submit((v) => send({ path: '/files/banner', body: { ...v, product_id: product?.id ?? null }, say: 'Your banner is ready', then: done }))}>
+                    <Area label="What should it show?" rows={2} {...f.at('idea')} required placeholder="A table set for a family dinner in warm evening light" hint="One part stays calm, so that you can put words there. The AI does not write on it, because it makes spelling mistakes." />
+                    <Select label="Shape" {...f.at('shape')} options={[['wide', 'Wide: top of a page, e-mail or link'], ['square', 'Square: post'], ['tall', 'Tall: story or Pin']]} />
+                    {product ? <Row><span>About <b>{product.title}</b></span><Button onClick={() => setProduct(null)}>Remove</Button></Row> : <details><summary className="link min-h-8 w-fit">Is it about one product?</summary><div className="pt-3"><PickProduct pick={setProduct} busy={busy} action="Choose" /></div></details>}
+                    <Row><Button submit kind="main" busy={busy}>Make it</Button><Mut small>Uses {many(credits, 'AI credit')} and can take a minute. You get them back if it does not work. Your product may look different on it, so check it before you use it.</Mut></Row>
+                </form>
+            )}
+        </Card>
     );
 }
 

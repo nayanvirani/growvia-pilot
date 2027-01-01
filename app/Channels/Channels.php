@@ -110,6 +110,7 @@ class Channels
             $rows = array_map(fn ($r) => ['tenant_id' => $account->tenant_id, 'channel_account_id' => $account->id, 'source' => $r['source'], 'campaign_name' => mb_substr($r['campaign_name'], 0, 250), 'figures' => json_encode($r['figures']), 'created_at' => $now, 'updated_at' => $now], $channel->metrics($account));
             if ($channel instanceof GoogleChannel && ! empty($account->selected['analytics'])) {
                 ProductPages::visits($channel->pages($account));
+                rescue(fn () => $account->update(['funnel' => $channel->funnel($account)])); // An extra: the other figures count without it.
             }
             if ($channel instanceof GoogleChannel && config('growvia.google.search') && ! empty($account->selected['search'])) {
                 app(SearchWords::class)->save($account, $channel->searches($account));

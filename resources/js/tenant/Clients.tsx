@@ -1,12 +1,13 @@
 import { useState } from 'react';
-import { chooseWorkspace, queries, useGet, useSend } from '../lib/api';
+import { chooseWorkspace, download, queries, useGet, useSend } from '../lib/api';
 import { useForm } from '../lib/form';
-import { number } from '../lib/format';
+import { money, number } from '../lib/format';
 import { Bar, Button, Card, Field, Grid, How, Load, Mut, Note, Pill, Row, Table } from '../lib/ui';
 import { useMe } from './me';
 import { SettingsFrame } from './Settings';
 
 type Client = { id: number; name: string; status: string; users_count: number; mine: boolean; onboarded: boolean; products: number; pending: number; credits: number; credit_limit: number | null };
+type Figures = { id: number; name: string; money: { currency: string; orders: number; sales: number; before: number | null; ads: number | null; back: number }[]; products: number; weak: number; posts: number; leads: number; pending: number };
 type Data = { clients: Client[]; limit: number; white_label: boolean; branding: { name: string | null; logo_url: string | null; support_email: string | null } };
 
 const open = (id: number, path = '/') => { chooseWorkspace(id); void queries.resetQueries(); location.assign(path); };
@@ -45,11 +46,39 @@ export function Clients() {
                                 <Mut small>To remove a client, open its workspace and delete it under Settings.</Mut>
                             </Card>
                         )}
+                        {d.clients.some((c) => c.mine) && <AllClients />}
                         {d.white_label && <Brand key={JSON.stringify(d.branding)} b={d.branding} edit={owner} />}
                     </>
                 )}
             </Load>
         </SettingsFrame>
+    );
+}
+
+/** Loaded on request, because it counts the orders of every client. */
+function AllClients() {
+    const { can } = useMe();
+    const [show, setShow] = useState(false);
+    const q = useGet<{ days: number; clients: Figures[] }>(show ? '/clients/report' : null);
+    return (
+        <Card title="All clients side by side" action={show && can('data.export') && <Button href={download('/clients/report/export')}>Export CSV</Button>}>
+            {!show ? <><Mut>Sales, ads and work of the last 30 days for every client in one table.</Mut><Row><Button onClick={() => setShow(true)}>Show the report</Button></Row></> : (
+                <Load q={q}>{(d) => {
+                    const sums = new Map<string, { sales: number; ads: number }>();
+                    for (const m of d.clients.flatMap((c) => c.money)) { const s = sums.get(m.currency) ?? { sales: 0, ads: 0 }; sums.set(m.currency, { sales: s.sales + m.sales, ads: s.ads + (m.ads ?? 0) }); }
+                    return (
+                        <>
+                            <p>{[...sums].map(([c, s]) => `${money(s.sales, c)} in sales${s.ads ? ` and ${money(s.ads, c)} for ads` : ''}`).join(', ') || 'No sales in this time.'}</p>
+                            <Table head={['Client', 'Sales', '30 days before', 'Ads', 'Given back', 'Weak listings', 'Posts', 'New leads', 'Waiting']} keys={d.clients.map((c) => c.id)} rows={d.clients.map((c) => {
+                                const each = (f: (m: Figures['money'][number]) => string | null) => { const all = c.money.map(f).filter((x) => x !== null); return all.length ? all.join(', ') : ''; };
+                                return [c.name, each((m) => money(m.sales, m.currency)) || 'None', each((m) => (m.before === null ? null : money(m.before, m.currency))), each((m) => (m.ads === null ? null : money(m.ads, m.currency))), each((m) => (m.back ? money(m.back, m.currency) : null)), `${number(c.weak)} of ${number(c.products)}`, number(c.posts), number(c.leads), number(c.pending)];
+                            })} />
+                            <Mut small>An empty field means that nothing is connected or there is not enough history. Only clients you can open are listed.</Mut>
+                        </>
+                    );
+                }}</Load>
+            )}
+        </Card>
     );
 }
 

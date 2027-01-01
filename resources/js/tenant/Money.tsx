@@ -184,7 +184,7 @@ function Next({ f }: { f: Forecast }) {
 type Total = { currency: string | null; spend: number; week_spend: number; sales: number | null; results: number | null; return: number | null; week_return: number | null; planned: number | null };
 type Campaign = { id: number; ref?: string; on?: boolean; budget?: number | null; name: string; source: string; currency: string; spend: number; sales?: number; clicks?: number; return: number | null; state: 'good' | 'fair' | 'bad' | 'unknown' };
 type Fix = { source: string; campaign: string; what: 'off' | 'on' | 'budget'; budget?: number };
-type AdsData = { wasted: { word: string; campaign: string; clicks: number; spend: number; currency: string | null }[]; connected: boolean; read_at: string | null; totals: Total[]; plan: { amount: number; currency: string } | null; warnings: { key: string; level: 'bad' | 'wait' | 'ok'; title: string; text: string; steps: string[]; fix: Fix | null }[]; campaigns: Campaign[]; can_change: string[]; ads_up: number };
+type AdsData = { new_customers: { new: number | null; why: string | null; cost?: number | null; few?: boolean; currency: string | null } | null; wasted: { word: string; campaign: string; clicks: number; spend: number; currency: string | null }[]; connected: boolean; read_at: string | null; totals: Total[]; plan: { amount: number; currency: string } | null; warnings: { key: string; level: 'bad' | 'wait' | 'ok'; title: string; text: string; steps: string[]; fix: Fix | null }[]; campaigns: Campaign[]; can_change: string[]; ads_up: number };
 const LEVEL: Record<string, [string, Tone]> = { bad: ['Losing money', 'bad'], wait: ['Look at this', 'wait'], ok: ['Chance', 'ok'] };
 const STATE: Record<Campaign['state'], [string, Tone]> = { good: ['Good', 'ok'], fair: ['Thin', 'wait'], bad: ['Bad', 'bad'], unknown: ['Not counted', 'off'] };
 
@@ -212,6 +212,10 @@ export function Ads() {
                             </Grid>
                         ))}
                         {!d.totals.length && <Card><Mut>No ad ran in the last 30 days.</Mut></Card>}
+                        {d.new_customers && <Card title="What one new customer costs">
+                            {d.new_customers.new === null ? <Mut>{d.new_customers.why}.</Mut> : <p><span className="text-[28px] leading-tight font-bold">{d.new_customers.cost == null ? 'Not known' : money(d.new_customers.cost, d.new_customers.currency)}</span><br />{many(d.new_customers.new, 'person', 'people')} bought for the first time in 30 days.{d.new_customers.few && ' That is too few to work out a cost.'}</p>}
+                            {d.new_customers.new !== null && <Mut small>All ad spending divided by all new customers. Some of them came without an ad, and some ads reached old customers, so compare it from month to month.</Mut>}
+                        </Card>}
                         {d.warnings.length > 0 && (
                             <Card title="Needs attention">
                                 <Rows>{d.warnings.map((w) => <li key={w.key} className="flex flex-col gap-2 py-3.5 first:pt-0 last:pb-0"><Row between><b className="min-w-0 flex-[1_1_240px] break-words">{w.title}</b><Pill tone={LEVEL[w.level][1]}>{LEVEL[w.level][0]}</Pill></Row><Mut>{w.text}</Mut><details><summary className="link min-h-7 w-fit">Show me what to do</summary><ol className="flex list-decimal flex-col gap-1 pt-2 pl-5">{w.steps.map((s) => <li key={s}>{s}</li>)}</ol></details>{w.fix && can('content.write') && d.can_change.includes(w.fix.source) && <Row><Button disabled={busy} onClick={() => change(w.fix!)} label={`${fixName(w.fix)}: ${w.title}`}>{fixName(w.fix)}</Button></Row>}</li>)}</Rows>

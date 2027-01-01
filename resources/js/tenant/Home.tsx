@@ -362,13 +362,32 @@ type Metric = { id: number; source: string; campaign_name: string; figures: Reco
 type Report = { id: number; period_start: string; period_end: string; metrics: { compare: Record<string, [number, number]>; revenue: Money[]; pending: number }; summary: { headline: string; next_actions: string[] } | null };
 type Money = { currency: string; total: number; orders: number };
 
-const INSIDE = ['currency', 'results', 'week_spend', 'week_sales', 'budget_lost'];
+const INSIDE = ['currency', 'results', 'week_spend', 'week_sales', 'budget_lost', 'ref', 'on', 'budget'];
 export const figures = (f: Metric['figures']) => Object.entries(f).filter(([k, v]) => !INSIDE.includes(k) && v !== null).map(([k, v]) => `${sentence(k)} ${k === 'spend' || k === 'revenue' || k === 'sales' ? money(v, f.currency as string) : number(v)}`).join(', ');
+
+type FunnelData = { steps: { key: string; name: string; people: number | null; share: number | null; share_before: number | null }[]; fell: string | null; tips: Record<string, string[]>; read_at: string };
+
+function Funnel({ f }: { f: FunnelData | null }) {
+    const { has } = useMe();
+    if (!f || !f.steps.some((s) => s.people)) return <Card title="Where visitors leave"><Mut>Connect Google Analytics and choose your shop there. Then you see how many people look, use the basket and buy.</Mut><Button to="/connect/google">Connect Google</Button></Card>;
+    const top = Math.max(...f.steps.map((s) => s.people ?? 0));
+    const fell = f.steps.find((s) => s.key === f.fell);
+    return (
+        <Card title="Where visitors leave">
+            {f.steps.map((s) => s.people === null
+                ? <p key={s.key}><b>{s.name}:</b> <span className="text-mut">Google does not get this from your shop</span></p>
+                : <div key={s.key} className="flex flex-col gap-1"><Bar label={s.name} value={s.people} max={top} text={many(s.people, 'person', 'people')} />{s.share !== null && <Mut small>{number(s.share)} of 100 went on to this step{s.share_before !== null && `, ${number(s.share_before)} in the 30 days before`}</Mut>}</div>)}
+            {fell && <Note tone="wait"><b>Fewer people get to “{fell.name}” than a month ago.</b> Look here first:<Bullets items={f.tips[fell.key] ?? []} /></Note>}
+            {!fell && <details><summary className="link min-h-7 w-fit">What can I do at each step?</summary><div className="flex flex-col gap-2 pt-2">{f.steps.filter((s) => f.tips[s.key]).map((s) => <div key={s.key}><b>{s.name}</b><Bullets items={f.tips[s.key]} /></div>)}</div></details>}
+            <Mut small>Google Analytics, 30 days until yesterday. Read {when(f.read_at)}. Visitors who refuse cookies are not counted.{has('review') && <> <Link className="link" to="/products/pages">Check my product pages</Link></>}</Mut>
+        </Card>
+    );
+}
 
 export function Analytics() {
     const { can } = useMe();
     const [params] = useSearchParams();
-    const q = useGet<{ scores: { good: number; fair: number; weak: number }; channels: Metric[]; sales: SalesData; listings: Change[]; has_orders: boolean; reports: Report[] }>(`/analytics${search({ days: params.get('days') })}`);
+    const q = useGet<{ scores: { good: number; fair: number; weak: number }; channels: Metric[]; sales: SalesData; brands: string[]; stores: { id: number; name: string }[]; funnel: FunnelData | null; listings: Change[]; has_orders: boolean; reports: Report[] }>(`/analytics${search({ days: params.get('days'), from: params.get('from'), to: params.get('to'), brand: params.get('brand'), store: params.get('store') })}`);
     const { send, busy } = useSend();
     const goal = useGoal();
     const [open, setOpen] = useState<number | null>(null);
@@ -393,7 +412,8 @@ export function Analytics() {
                                     </>
                                 ) : <Mut>Your first report comes next Monday. You can also create one now. It uses 1 AI credit.</Mut>}
                             </Card>
-                            {d.has_orders || d.sales.currencies.length ? <SalesCards sales={d.sales} changes={d.listings} /> : <Card title="Sales"><Mut>Connect Shopify, WooCommerce or Etsy to see your sales here.</Mut><Button to="/connect">Connect a store</Button></Card>}
+                            {d.has_orders || d.sales.currencies.length ? <SalesCards sales={d.sales} changes={d.listings} brands={d.brands} stores={d.stores} /> : <Card title="Sales"><Mut>Connect Shopify, WooCommerce or Etsy to see your sales here.</Mut><Button to="/connect">Connect a store</Button></Card>}
+                            <Funnel f={d.funnel} />
                             <Split side={
                                 <>
                                     <Card title="Listing scores">

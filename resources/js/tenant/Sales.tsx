@@ -1,13 +1,14 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { day, many, money, number, when } from '../lib/format';
-import { Card, Mut, Table, Tabs } from '../lib/ui';
+import { Button, Card, Field, Grid, Mut, Row, Select, Table } from '../lib/ui';
 import { Score } from './shared';
 
 type Line = { currency: string; orders: number; total: number; earlier: number; earlier_orders: number; points: number[] };
-export type SalesData = { comparable: boolean; days: number; step: number; dates: string[]; currencies: Line[]; best: { id: number | null; title: string; score: number | null; units: number; total: number; currency: string }[] };
+export type SalesData = { comparable: boolean; days: number; step: number; dates: string[]; currencies: Line[]; from: string; to: string; refunds: { currency: string; total: number; cases: number }[] | null; best: { id: number | null; title: string; score: number | null; units: number; total: number; currency: string }[] };
 export type Change = { id: number; title: string; changed_at: string; days: number; before: number | null; after: number };
 
+const today = () => new Date().toLocaleDateString('en-CA');
 const PERIODS: [number, string][] = [[7, '7 days'], [30, '30 days'], [91, '13 weeks']];
 
 function compare(now: number, before: number) {
@@ -20,7 +21,7 @@ function compare(now: number, before: number) {
 export function Columns({ dates, points, step, currency }: { dates: string[]; points: number[]; step: number; currency: string }) {
     const [at, setAt] = useState<number | null>(null);
     const top = Math.max(...points);
-    const name = (i: number) => (step > 1 ? `Week from ${day(dates[i])}` : day(dates[i]));
+    const name = (i: number) => (step > 7 ? `4 weeks from ${day(dates[i])}` : step > 1 ? `Week from ${day(dates[i])}` : day(dates[i]));
     const move = (by: number) => setAt(Math.min(points.length - 1, Math.max(0, (at ?? (by > 0 ? -1 : points.length)) + by)));
     return (
         <div className="flex flex-col gap-1.5">
@@ -33,24 +34,55 @@ export function Columns({ dates, points, step, currency }: { dates: string[]; po
                     </div>
                 ))}
             </div>
-            <div className="text-mut flex justify-between text-sm"><span>{day(dates[0])}</span><span>{step > 1 ? `Week from ${day(dates.at(-1)!)}` : 'Today'}</span></div>
-            <details><summary className="link min-h-7 w-fit">Show as a table</summary><Table head={[step > 1 ? 'Week from' : 'Day', 'Sales']} rows={dates.map((d, i) => [day(d), money(points[i], currency)])} /></details>
+            <div className="text-mut flex justify-between text-sm"><span>{day(dates[0])}</span><span>{step > 1 ? name(dates.length - 1) : dates.at(-1) === today() ? 'Today' : day(dates.at(-1)!)}</span></div>
+            <details><summary className="link min-h-7 w-fit">Show as a table</summary><Table head={[step > 7 ? '4 weeks from' : step > 1 ? 'Week from' : 'Day', 'Sales']} rows={dates.map((d, i) => [day(d), money(points[i], currency)])} /></details>
         </div>
     );
 }
 
-export function SalesCards({ sales, changes }: { sales: SalesData; changes: Change[] }) {
+type Choice = { brands: string[]; stores: { id: number; name: string }[] };
+
+/** Everything stands in the address, so a view can be kept as a bookmark. */
+function Filters({ sales, brands, stores }: { sales: SalesData } & Choice) {
+    const [params, setParams] = useSearchParams();
+    const own = params.has('from');
+    const [open, setOpen] = useState(own);
+    const [from, setFrom] = useState(sales.from);
+    const [to, setTo] = useState(sales.to);
+    const at = (change: Record<string, string>) => { const p = new URLSearchParams(params); for (const [k, v] of Object.entries(change)) { if (v) p.set(k, v); else p.delete(k); } return p; };
+    const pick = (d: string) => { setOpen(false); setParams(at({ days: d, from: '', to: '' })); };
+    return (
+        <div className="flex flex-col gap-3">
+            <Row>{PERIODS.map(([d, label]) => <Button key={d} kind={!own && !open && sales.days === d ? 'main' : 'plain'} onClick={() => pick(String(d))}>{label}</Button>)}<Button kind={own || open ? 'main' : 'plain'} onClick={() => setOpen(true)}>Choose dates</Button></Row>
+            {open && (
+                <form className="flex flex-wrap items-end gap-3" onSubmit={(e) => { e.preventDefault(); setParams(at({ days: '', from, to })); }}>
+                    <Field label="First day" type="date" value={from} onValue={setFrom} max={today()} required /><Field label="Last day" type="date" value={to} onValue={setTo} min={from} max={today()} required /><Button submit>Show</Button>
+                </form>
+            )}
+            {(brands.length > 1 || stores.length > 1) && (
+                <Grid min={200}>
+                    {stores.length > 1 && <Select label="Shop" value={params.get('store') ?? ''} onValue={(v) => setParams(at({ store: v }))} options={[['', 'All shops'], ...stores.map((s): [string, string] => [String(s.id), s.name])]} />}
+                    {brands.length > 1 && <Select label="Brand" value={params.get('brand') ?? ''} onValue={(v) => setParams(at({ brand: v }))} options={[['', 'All brands'], ...brands.map((b): [string, string] => [b, b])]} />}
+                </Grid>
+            )}
+        </div>
+    );
+}
+
+export function SalesCards({ sales, changes, ...choice }: { sales: SalesData; changes: Change[] } & Choice) {
+    const branded = sales.refunds === null;
     return (
         <>
             <Card title="Sales">
-                <Tabs label="Period" items={PERIODS.map(([d, label]) => [label, `/analytics?days=${d}`, sales.days === d])} />
+                <Filters key={`${sales.from}${sales.to}`} sales={sales} {...choice} />
                 {sales.currencies.filter((c) => c.orders || c.earlier_orders).map((c) => (
                     <div key={c.currency} className="flex flex-col gap-3">
                         <div><span className="text-[32px] leading-tight font-bold">{money(c.total, c.currency)}</span><p>{many(c.orders, 'order')}. {sales.comparable ? compare(c.total, c.earlier) : 'Your orders do not go back far enough to compare yet'}.</p></div>
-                        {c.orders > 0 && <Columns key={sales.days} dates={sales.dates} points={c.points} step={sales.step} currency={c.currency} />}
+                        {c.orders > 0 && <Columns key={`${sales.from}${sales.to}`} dates={sales.dates} points={c.points} step={sales.step} currency={c.currency} />}
                     </div>
                 ))}
                 {!sales.currencies.some((c) => c.orders || c.earlier_orders) && <Mut>No orders in this time.</Mut>}
+                {branded ? <Mut small>Only the products of this brand are counted, not the delivery. Brands come from your shop.</Mut> : sales.refunds!.map((r) => <p key={r.currency}><b>Given back:</b> {money(r.total, r.currency)} in {many(r.cases, 'case')}</p>)}
             </Card>
             {sales.best.length > 0 && (
                 <Card title="Sold most often">

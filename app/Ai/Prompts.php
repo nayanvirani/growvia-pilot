@@ -206,11 +206,22 @@ class Prompts
     /** A picture request is plain text. It carries the idea and the look of the shop, never prices or people's names. */
     public function picture(ContentItem $item, string $idea): string
     {
+        return $this->scene($idea, $item->product?->title);
+    }
+
+    /** One side stays calm, because the owner writes on it later. An AI cannot write reliably. */
+    public function banner(string $idea, ?string $product): string
+    {
+        return $this->scene($idea, $product)."\nIt is a banner: keep about one third of it calm and empty, so that words can be put there later.";
+    }
+
+    private function scene(string $idea, ?string $product): string
+    {
         $look = $this->brand()?->visual_guidelines;
 
         return implode("\n", array_filter([
             'A photo for a small online shop. '.Str::limit(preg_replace('/\s+/', ' ', $idea), 500),
-            $item->product ? "It is about this product: {$item->product->title}." : null, $look ? 'Look: '.Str::limit($look, 300) : null,
+            $product ? "It is about this product: {$product}." : null, $look ? 'Look: '.Str::limit($look, 300) : null,
             ($colors = $this->brand()?->colors) ? 'Use these colours of the brand for the background or small things around the product, never on the product itself: '.implode(', ', $colors).'.' : null,
             'Realistic, natural light. No text, letters, logos, watermarks, certificates or recognisable people.',
         ]));

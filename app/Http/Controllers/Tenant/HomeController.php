@@ -23,6 +23,7 @@ use App\Notifications\TaskAssigned;
 use App\Platform\Opinions;
 use App\Platform\Trouble;
 use App\Reports\Buyers;
+use App\Reports\Funnel;
 use App\Reports\Metrics;
 use App\Reports\Sales;
 use App\Reports\Unusual;
@@ -144,12 +145,18 @@ class HomeController extends Controller
 
     public function analytics(Request $request, TenantContext $context)
     {
-        $days = (int) ($request->validate(['days' => 'nullable|in:7,30,91'])['days'] ?? 30);
+        $tz = $context->tenant()->timezone;
+        $f = $request->validate([
+            'days' => 'nullable|in:7,30,91', 'from' => 'nullable|required_with:to|date_format:Y-m-d|after:-5 years|before_or_equal:'.now($tz)->toDateString(), 'to' => 'nullable|required_with:from|date_format:Y-m-d|after_or_equal:from', 'brand' => 'nullable|string|max:120',
+            'store' => 'nullable|integer',
+        ], ['from.before_or_equal' => 'The first day cannot be in the future.', 'to.after_or_equal' => 'The last day must not be before the first day.']);
+        $store = isset($f['store']) ? Store::findOrFail($f['store'])->id : null;
 
         return [
             'scores' => Metrics::counts(Product::class, ['good' => 'score >= 80', 'fair' => 'score >= 50 AND score < 80', 'weak' => 'score < 50']),
             'channels' => Channels::results(),
-            'sales' => Sales::period($days, $context->tenant()->timezone),
+            'sales' => Sales::period((int) ($f['days'] ?? 30), $tz, $store, isset($f['from']) ? [$f['from'], $f['to']] : null, $f['brand'] ?? null),
+            'brands' => Product::whereNotNull('brand')->distinct()->orderBy('brand')->limit(200)->pluck('brand'), 'stores' => Store::where('status', '!=', 'disconnected')->orderBy('name')->get(['id', 'name']), 'funnel' => Funnel::show(),
             'listings' => Sales::listings(),
             'has_orders' => Store::whereIn('platform', Markets::with('orders'))->where('status', 'connected')->exists(),
             'reports' => Report::latest('id')->limit(12)->get(),

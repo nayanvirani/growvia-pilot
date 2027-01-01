@@ -3,6 +3,7 @@
 namespace App\Channels;
 
 use App\Models\ChannelAccount;
+use App\Reports\Funnel;
 use App\Stores\ApiCalls;
 use App\Stores\ConnectorException;
 
@@ -202,6 +203,25 @@ class GoogleChannel implements ChangesAds, Channel
         }
 
         return $views;
+    }
+
+    /** How many people reached each step until they bought, in 30 days and in the 30 days before. */
+    public function funnel(ChannelAccount $account): array
+    {
+        $json = $this->call('Google Analytics', fn ($http) => $http->withToken($this->accessToken($account))->post("https://analyticsdata.googleapis.com/v1beta/{$account->selected['analytics']}:runReport", [
+            'dateRanges' => [['startDate' => '30daysAgo', 'endDate' => 'yesterday', 'name' => 'now'], ['startDate' => '60daysAgo', 'endDate' => '31daysAgo', 'name' => 'before']],
+            'dimensions' => [['name' => 'eventName']], 'metrics' => [['name' => 'totalUsers']],
+            'dimensionFilter' => ['filter' => ['fieldName' => 'eventName', 'inListFilter' => ['values' => array_keys(Funnel::STEPS)]]], 'limit' => 50,
+        ]));
+        $steps = ['now' => [], 'before' => []];
+        foreach ($json['rows'] ?? [] as $r) {
+            [$event, $when] = array_column($r['dimensionValues'], 'value') + [1 => 'now'];
+            if (isset($steps[$when])) {
+                $steps[$when][$event] = (int) $r['metricValues'][0]['value'];
+            }
+        }
+
+        return $steps + ['read_at' => now()->toIso8601String()];
     }
 
     private function accessToken(ChannelAccount $account): string

@@ -7,6 +7,7 @@ use App\Ai\Prompts;
 use App\Billing\PlanLimits;
 use App\Models\ContentItem;
 use App\Models\Picture;
+use App\Models\Product;
 use App\Models\ServiceProvider;
 use App\Platform\ProviderPool;
 use App\Support\Audit;
@@ -29,23 +30,39 @@ class Pictures
 
     public function generate(ContentItem $item, string $idea): Picture
     {
-        if (! self::ready()) {
-            throw new UserError('AI pictures are not set up yet. You can use a photo of your product instead.');
-        }
-        $prompt = $this->prompts->picture($item, $idea);
         $shape = match (Resizer::FOR_TYPE[$item->type] ?? '') {
             '1000x1500' => 'tall', '1200x630' => 'wide', default => 'square'
         };
+        $picture = $this->make($this->prompts->picture($item, $idea), $shape, ['content_item_id' => $item->id, 'tenant_id' => $item->tenant_id, 'prompt' => $idea]);
+        $this->use($item, $picture);
+
+        return $picture;
+    }
+
+    /** A banner that belongs to no text yet. It waits under Files. */
+    public function banner(int $tenant, string $idea, string $shape, ?Product $product): Picture
+    {
+        $picture = $this->make($this->prompts->banner($idea, $product?->title), $shape, ['tenant_id' => $tenant, 'prompt' => $idea, 'name' => Str::limit($idea, 180)]);
+        Audit::log('file.made', $picture->name);
+
+        return $picture;
+    }
+
+    /** Asks one provider after the other. The credits come back when none of them delivers. */
+    private function make(string $prompt, string $shape, array $data): Picture
+    {
+        if (! self::ready()) {
+            throw new UserError('AI pictures are not set up yet. You can use a photo of your product instead.');
+        }
         $usage = $this->limits->spend((int) config('growvia.ai.picture_credits'), ['user_id' => Audit::userId(), 'agent_run_id' => $this->ai->agentRunId, 'task' => 'picture']);
         try {
             [$bytes, $provider] = $this->ai->picture(fn (ServiceProvider $p) => app(PictureClient::class)->make($p, $prompt, $shape));
-            $picture = $this->store($item, Resizer::all($bytes, crop: true), ['source' => 'ai', 'prompt' => $idea, 'provider' => $provider->name]);
+            $picture = $this->store(Resizer::all($bytes, crop: true), $data + ['source' => 'ai', 'provider' => $provider->name]);
         } catch (\Throwable $e) {
             $this->limits->refund($usage);
             throw $e;
         }
         $usage->update(['status' => 'succeeded', 'provider' => $provider->name, 'model' => $provider->config['model'], 'cost' => $provider->config['price'] ?? 0]);
-        $this->use($item, $picture);
 
         return $picture;
     }
@@ -57,7 +74,7 @@ class Pictures
         if (! $response->successful() || ! Resizer::readable($response->body())) {
             throw new UserError('This address is not a photo we can use. It must be a JPG, PNG or WebP picture of at least 200 by 200 pixels.');
         }
-        $picture = $this->store($item, Resizer::all($response->body(), crop: false), ['source' => 'photo']);
+        $picture = $this->store(Resizer::all($response->body(), crop: false), ['content_item_id' => $item->id, 'tenant_id' => $item->tenant_id, 'source' => 'photo']);
         $this->use($item, $picture);
 
         return $picture;
@@ -106,12 +123,12 @@ class Pictures
         }
     }
 
-    private function store(ContentItem $item, array $files, array $data): Picture
+    private function store(array $files, array $data): Picture
     {
         if (! $files) {
             throw new UserError('This picture could not be read.');
         }
-        $picture = new Picture($data + ['content_item_id' => $item->id, 'tenant_id' => $item->tenant_id, 'token' => Str::random(40), 'sizes' => array_keys($files)]);
+        $picture = new Picture($data + ['token' => Str::random(40), 'sizes' => array_keys($files)]);
         foreach ($files as $size => $bytes) {
             Storage::put($picture->path($size), $bytes) ?: throw new UserError('The picture could not be saved. Try again later.');
         }

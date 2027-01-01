@@ -366,6 +366,7 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['picture', '
         Route::get('/', 'index');
         Route::middleware('can.do:content.write')->group(function () {
             Route::post('/', 'store')->middleware('throttle:60,1');
+            Route::post('/banner', 'banner')->middleware('throttle:ai');
             Route::put('/{picture}', 'update');
             Route::delete('/{picture}', 'destroy');
         });
@@ -457,6 +458,8 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['picture', '
         Route::put('/brand', 'brand');
         Route::post('/{client}/join', 'join');
         Route::put('/{client}/limit', 'limit');
+        Route::get('/report', 'report');
+        Route::get('/report/export', 'exportReport')->middleware('can.do:data.export');
     });
     Route::controller(WorkspaceController::class)->prefix('workspace')->group(function () {
         Route::get('/', 'show');

@@ -6,7 +6,9 @@ use App\Models\Approval;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
+use App\Models\ProductReturn;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 
 /** What the shops really sold. Sums stay split by currency, and nothing is estimated. */
 class Sales
@@ -14,23 +16,38 @@ class Sales
     /** Days before and after a new listing that are compared. */
     private const COMPARE = 28;
 
-    /** Sums per day, or per week for the long period, with the same length of time before it. */
-    public static function period(int $days, string $tz, ?int $store = null): array
+    /**
+     * Sums per day, or per week for a long time, with the same length of time before it.
+     *
+     * @param  array{0: string, 1: string}|null  $range  First and last day, instead of the last days
+     */
+    public static function period(int $days, string $tz, ?int $store = null, ?array $range = null, ?string $brand = null): array
     {
-        $step = $days > 31 ? 7 : 1;
-        $count = intdiv($days, $step);
         $end = CarbonImmutable::now($tz)->startOfDay()->addDay();
-        $starts = array_map(fn ($i) => $end->subDays(($count - $i) * $step), range(0, $count));
+        if ($range) {
+            [$from, $end] = [CarbonImmutable::parse($range[0], $tz)->startOfDay(), CarbonImmutable::parse($range[1], $tz)->startOfDay()->addDay()->min($end)];
+            $days = max(1, (int) round($from->diffInDays($end)));
+        }
+        $step = match (true) {
+            $days <= 31 => 1, $days <= 220 => 7, default => 28
+        };
+        $count = (int) ($range ? ceil($days / $step) : intdiv($days, $step));
+        $from ??= $end->subDays($count * $step);
+        $length = $range ? $days : $count * $step;
+        $starts = [...array_map(fn ($i) => $from->addDays($i * $step), range(0, $count - 1)), $end];
         $utc = array_map(fn ($d) => $d->utc(), $starts);
-        $length = $count * $step;
-        $before = [$utc[0]->subDays($length), CarbonImmutable::now('UTC')->subDays($length)];
+        $before = [$utc[0]->subDays($length), CarbonImmutable::now('UTC')->min($utc[$count])->subDays($length)];
 
         // Each order goes into one bar: -1 is the time before, -2 the rest between the two.
         $bar = 'CASE WHEN placed_at < ? THEN -1 WHEN placed_at < ? THEN -2'.str_repeat(' WHEN placed_at < ? THEN %d', $count).' END';
         $bar = sprintf($bar, ...range(0, $count - 1));
-        $bars = Order::whereNotIn('status', Order::LOST)->when($store, fn ($q) => $q->where('store_id', $store))->where('placed_at', '>=', $before[0])->where('placed_at', '<', $utc[$count])
-            ->select(['tenant_id', 'currency', 'total'])->selectRaw("{$bar} as bar", [$before[1], $utc[0], ...array_slice($utc, 1)]);
-        $rows = Order::fromSub($bars, 'orders')->groupBy('currency', 'bar')->selectRaw('currency, bar, COUNT(*) as n, SUM(total) as total')->toBase()->get()->groupBy('currency');
+        // For one brand only its own lines of an order count, not the whole order.
+        $source = $brand === null
+            ? Order::whereNotIn('status', Order::LOST)->select(['tenant_id', 'currency', 'total', 'id as order_id'])
+            : self::ofBrand(OrderItem::sold(), $brand)->select(['orders.tenant_id', 'orders.currency', 'order_items.total', 'order_items.order_id']);
+        $bars = $source->when($store, fn ($q) => $q->where('orders.store_id', $store))->where('placed_at', '>=', $before[0])->where('placed_at', '<', $utc[$count])
+            ->selectRaw("{$bar} as bar", [$before[1], $utc[0], ...array_slice($utc, 1)]);
+        $rows = Order::fromSub($bars, 'orders')->groupBy('currency', 'bar')->selectRaw(($brand === null ? 'currency, bar, COUNT(*) as n,' : 'currency, bar, COUNT(DISTINCT order_id) as n,').' SUM(total) as total')->toBase()->get()->groupBy('currency');
 
         $first = Order::when($store, fn ($q) => $q->where('store_id', $store))->min('placed_at');
 
@@ -43,14 +60,30 @@ class Sales
 
                 return ['currency' => (string) $currency, 'orders' => (int) $group->where('bar', '>=', 0)->sum('n'), 'total' => round(array_sum($points), 2), 'earlier' => round((float) ($group[-1]->total ?? 0), 2), 'earlier_orders' => (int) ($group[-1]->n ?? 0), 'points' => $points];
             })->sortByDesc('orders')->values()->all(),
-            'best' => $store ? [] : self::best($utc[0]),
+            'best' => self::best($utc[0], $utc[$count], $store, $brand), 'from' => $starts[0]->toDateString(), 'to' => $end->subDay()->toDateString(),
+            'refunds' => $brand === null ? self::refunds($utc[0], $utc[$count], [$starts[0]->toDateString(), $end->subDay()->toDateString()], $store) : null,
         ];
     }
 
-    /** The products sold most often. */
-    private static function best(CarbonImmutable $from): array
+    private static function ofBrand(Builder $q, string $brand): Builder
     {
-        $rows = OrderItem::sold()->where('placed_at', '>=', $from)->whereNotNull('product_ref')->groupBy('orders.store_id', 'product_ref', 'currency')
+        return $q->whereExists(fn ($p) => $p->from('products')->whereColumn('products.tenant_id', 'orders.tenant_id')->whereColumn('products.store_id', 'orders.store_id')->whereColumn('products.external_id', 'order_items.product_ref')->where('products.brand', $brand));
+    }
+
+    /** Orders paid back in full, and money given back for single products. An order that was paid back in part already counts with the rest only. @return list<array{currency: string, total: float, cases: int}> */
+    private static function refunds(CarbonImmutable $from, CarbonImmutable $to, array $dates, ?int $store): array
+    {
+        $whole = Order::whereIn('status', ['refunded', 'fully refunded'])->when($store, fn ($q) => $q->where('store_id', $store))->where('placed_at', '>=', $from)->where('placed_at', '<', $to)->groupBy('currency')->selectRaw('currency, COUNT(*) as n, SUM(total) as total')->toBase()->get();
+        $parts = ProductReturn::join('stores', 'stores.id', '=', 'product_returns.store_id')->when($store, fn ($q) => $q->where('product_returns.store_id', $store))->whereNotNull('amount')->whereBetween('returned_on', $dates)
+            ->groupBy('stores.currency')->selectRaw('stores.currency as currency, COUNT(*) as n, SUM(amount) as total')->toBase()->get();
+
+        return $whole->concat($parts)->groupBy('currency')->map(fn ($g, $currency) => ['currency' => (string) $currency, 'total' => round((float) $g->sum('total'), 2), 'cases' => (int) $g->sum('n')])->sortByDesc('cases')->values()->all();
+    }
+
+    /** The products sold most often. */
+    private static function best(CarbonImmutable $from, CarbonImmutable $to, ?int $store, ?string $brand): array
+    {
+        $rows = OrderItem::sold()->when($brand !== null, fn ($q) => self::ofBrand($q, $brand))->when($store, fn ($q) => $q->where('orders.store_id', $store))->where('placed_at', '>=', $from)->where('placed_at', '<', $to)->whereNotNull('product_ref')->groupBy('orders.store_id', 'product_ref', 'currency')
             ->selectRaw('orders.store_id, product_ref, currency, MAX(order_items.title) as title, SUM(quantity) as units, SUM(order_items.total) as total')
             ->orderByDesc('units')->orderBy('product_ref')->limit(10)->toBase()->get();
         $products = Product::whereIn('external_id', $rows->pluck('product_ref')->unique())->get(['id', 'store_id', 'external_id', 'title', 'score'])->keyBy(fn ($p) => "{$p->store_id}:{$p->external_id}");
