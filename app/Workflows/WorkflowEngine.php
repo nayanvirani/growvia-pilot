@@ -3,20 +3,24 @@
 namespace App\Workflows;
 
 use App\Ai\AiException;
+use App\Ai\Prompts;
 use App\Ai\Writer;
 use App\Approvals\Approvals;
 use App\Billing\Billing;
+use App\Catalog\Prices;
 use App\Guard\Rules;
 use App\Jobs\RunWorkflow;
 use App\Models\Campaign;
 use App\Models\ContentItem;
 use App\Models\Lead;
 use App\Models\Order;
+use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\Task;
 use App\Models\Workflow;
 use App\Models\WorkflowRun;
 use App\Reports\Metrics;
+use App\Reports\Unusual;
 use App\Support\Audit;
 use App\Support\UserError;
 use App\Tenancy\TenantContext;
@@ -26,14 +30,25 @@ use Illuminate\Support\Facades\DB;
 
 class WorkflowEngine
 {
-    public const TRIGGERS = ['manual', 'schedule', 'product.created', 'product.updated', 'product.low_stock', 'order.created', 'lead.status_changed', 'campaign.status_changed'];
+    public const TRIGGERS = ['manual', 'schedule', 'product.created', 'product.updated', 'product.low_stock', 'order.created', 'lead.status_changed', 'campaign.status_changed', 'lead.replied', 'campaign.ended', 'sales.dropped', 'hook'];
 
     /** None of these reach outside the workspace: ask_approval only queues a decision for a person. */
-    public const ACTIONS = ['create_task', 'notify', 'draft_listing', 'draft_content', 'ask_approval', 'create_report'];
+    public const ACTIONS = ['create_task', 'notify', 'draft_listing', 'draft_content', 'ask_approval', 'create_report', 'pause_posts'];
 
     public const OPERATORS = ['eq', 'neq', 'gt', 'lt', 'contains'];
 
-    public const FIELDS = ['score', 'stock', 'price', 'title', 'total', 'status', 'company', 'country'];
+    public const FIELDS = ['score', 'stock', 'price', 'title', 'total', 'status', 'company', 'country', 'sold_30', 'margin', 'change'];
+
+    private const NAMES = ['sold_30' => 'Sold in 30 days', 'margin' => 'Margin', 'change' => 'Drop in percent', 'total' => 'Order total'];
+
+    /** Minutes until a step that broke down is tried again. After the last one a person is told. */
+    private const AGAIN = [1, 5, 15];
+
+    /** Read again for every question, because a wait may lie between. */
+    private const FRESH = ['stock', 'price', 'score', 'title'];
+
+    /** What another system may tell an automation. */
+    public const TOLD = ['title', 'total', 'currency', 'status', 'company', 'country'];
 
     /** Ready-made automations. */
     public const TEMPLATES = [
@@ -51,16 +66,19 @@ class WorkflowEngine
         $this->fireAll([[$trigger, $context, $key]]);
     }
 
-    /** @param list<array{0: string, 1: array, 2: string}> $events trigger, context, key that makes the event unique */
+    /** @param list<array{0: string, 1: array, 2: string, 3?: \Closure(Workflow): bool}> $events trigger, context, key that makes the event unique, and whether an automation wants it */
     public function fireAll(array $events): void
     {
         if (! $events) {
             return;
         }
         $workflows = Workflow::where('status', 'active')->whereIn('trigger', array_unique(array_column($events, 0)))->get()->groupBy('trigger');
-        foreach ($workflows->isEmpty() ? [] : $events as [$trigger, $context, $key]) {
+        foreach ($workflows->isEmpty() ? [] : $events as $event) {
+            [$trigger, $context, $key] = $event;
             foreach ($workflows[$trigger] ?? [] as $workflow) {
-                $this->start($workflow, $context, $key);
+                if (! isset($event[3]) || $event[3]($workflow)) {
+                    $this->start($workflow, $context, $key);
+                }
             }
         }
     }
@@ -107,6 +125,11 @@ class WorkflowEngine
             }
             $step = $run->steps[$run->step];
             try {
+                if ($step['type'] === 'question') {
+                    $this->choose($run, $step);
+
+                    continue;
+                }
                 [$outcome, $message, $patch] = $this->step($step, $run->context ?? []);
             } catch (AiException $e) {
                 if ($e->retryAt) {
@@ -117,12 +140,16 @@ class WorkflowEngine
                 $this->failed($run, $step, $e);
 
                 return;
+            } catch (UserError $e) {
+                $this->failed($run, $step, $e); // Trying again would not change it.
+
+                return;
             } catch (\Throwable $e) {
-                $this->failed($run, $step, $e);
+                $this->later($run, $step, $e);
 
                 return;
             }
-            $run->update(['step' => $run->step + 1, 'context' => $patch + ($run->context ?? []), 'log' => $this->append($run, $step, $outcome, $message)]);
+            $run->update(['step' => $run->step + 1, 'tries' => 0, 'context' => $patch + ($run->context ?? []), 'log' => $this->append($run, $step, $outcome, $message)]);
             if ($outcome === 'stopped') {
                 break;
             }
@@ -135,10 +162,31 @@ class WorkflowEngine
         $run->update(['status' => 'succeeded', 'finished_at' => now(), 'error' => null]);
     }
 
+    /** The answer decides which steps come next. They take their place in the list, so waiting and trying again work as always. */
+    private function choose(WorkflowRun $run, array $step): void
+    {
+        [$yes, $message] = $this->answer($step, $run->context ?? []);
+        $steps = $run->steps;
+        array_splice($steps, $run->step + 1, 0, $step[$yes ? 'yes' : 'no'] ?? []);
+        $run->update(['steps' => $steps, 'step' => $run->step + 1, 'tries' => 0, 'log' => $this->append($run, $step, 'done', $message)]);
+    }
+
+    private function later(WorkflowRun $run, array $step, \Throwable $e): void
+    {
+        $minutes = self::AGAIN[$run->tries] ?? null;
+        if ($minutes === null) {
+            $this->failed($run, $step, $e);
+
+            return;
+        }
+        report($e);
+        $run->update(['status' => 'waiting', 'resume_at' => now()->addMinutes($minutes), 'tries' => $run->tries + 1, 'log' => $this->append($run, $step, 'retrying', 'Something went wrong on our side. It is tried again in '.$minutes.($minutes === 1 ? ' minute' : ' minutes').' ('.($run->tries + 1).' of '.count(self::AGAIN).')')]);
+    }
+
     /** Continues from the step that failed; finished steps are not repeated. */
     public function retry(WorkflowRun $run): void
     {
-        if (! WorkflowRun::whereKey($run->id)->where('status', 'failed')->update(['status' => 'queued', 'error' => null, 'finished_at' => null])) {
+        if (! WorkflowRun::whereKey($run->id)->where('status', 'failed')->update(['status' => 'queued', 'tries' => 0, 'error' => null, 'finished_at' => null])) {
             throw new UserError('Only failed runs can be tried again.');
         }
         RunWorkflow::dispatch($run->id, $run->tenant_id);
@@ -198,6 +246,10 @@ class WorkflowEngine
                 $item = ContentItem::find($context['content_item_id'] ?? 0) ?? throw new UserError('There is no draft to approve. Add a step that writes one first.');
 
                 return ['done', app(Approvals::class)->offer($item, 'Your automation wrote this.', ask: true) ? 'Approval requested' : 'Kept as a draft, because your rules say the AI never does this', []];
+            case 'pause_posts':
+                $approval = app(Approvals::class)->pausePosts($this->product($context), 'Your automation suggests this.');
+
+                return ['done', $approval ? 'Asked you to pause the planned posts' : 'No post about this product is planned', []];
             case 'create_report':
                 app(Metrics::class)->weekly();
 
@@ -216,21 +268,65 @@ class WorkflowEngine
     /** @return array{0: string, 1: string} */
     private function condition(array $step, array $context): array
     {
-        $actual = $context[$step['field']] ?? null;
-        $pass = $actual !== null && match ($step['operator']) {
-            'eq' => mb_strtolower((string) $actual) === mb_strtolower((string) $step['value']),
-            'neq' => mb_strtolower((string) $actual) !== mb_strtolower((string) $step['value']),
-            'gt' => is_numeric($actual) && (float) $actual > (float) $step['value'],
-            'lt' => is_numeric($actual) && (float) $actual < (float) $step['value'],
-            'contains' => mb_stripos((string) $actual, (string) $step['value']) !== false,
-        };
+        [$pass, $message, $text] = $this->answer($step, $context);
 
-        return [$pass ? 'done' : 'stopped', ucfirst($step['field']).' is '.($actual ?? 'not known').($pass ? ', so it continues' : ', so nothing more to do')];
+        return [$pass ? 'done' : 'stopped', $text.($pass ? ', so it continues' : ', so nothing more to do')];
+    }
+
+    /** @return array{0: bool, 1: string, 2: string} the answer, in words for the log, and the value alone */
+    private function answer(array $step, array $context): array
+    {
+        $actual = $this->value($step['field'], $context);
+        $wanted = (string) $step['value'];
+        $pass = $actual !== null && match ($step['operator']) {
+            'eq' => is_numeric($actual) && is_numeric($wanted) ? (float) $actual === (float) $wanted : mb_strtolower((string) $actual) === mb_strtolower($wanted),
+            'neq' => is_numeric($actual) && is_numeric($wanted) ? (float) $actual !== (float) $wanted : mb_strtolower((string) $actual) !== mb_strtolower($wanted),
+            'gt' => is_numeric($actual) && (float) $actual > (float) $wanted,
+            'lt' => is_numeric($actual) && (float) $actual < (float) $wanted,
+            'contains' => mb_stripos((string) $actual, $wanted) !== false,
+        };
+        $text = (self::NAMES[$step['field']] ?? ucfirst($step['field'])).' is '.($actual ?? 'not known');
+
+        return [$pass, $text.($pass ? ', so the answer is yes' : ', so the answer is no'), $text];
+    }
+
+    /** Figures are read at the moment of the question. They stay in the workspace: no text for an AI can contain the margin. */
+    private function value(string $field, array $context): mixed
+    {
+        if (! in_array($field, [...self::FRESH, 'sold_30', 'margin'], true) || ! $product = Product::find($context['product_id'] ?? 0)) {
+            return $context[$field] ?? null;
+        }
+
+        return match ($field) {
+            'sold_30' => (int) OrderItem::sold()->where('orders.store_id', $product->store_id)->where('product_ref', $product->external_id)->where('placed_at', '>=', now()->subDays(30))->sum('quantity'),
+            'margin' => $this->context->tenant()->pricing ? (Prices::check($product, Prices::rules($this->context->tenant()))['margin'] ?? null) : null,
+            default => $product->{$field},
+        };
+    }
+
+    /**
+     * Orders of the last 7 days against the 7 days before. Null when nothing can be said.
+     *
+     * @return array{change: int, sales: float, before: float, currency: string}|null
+     */
+    public static function drop(): ?array
+    {
+        if (! Unusual::current()) {
+            return null;
+        }
+        $week = now()->subDays(7);
+        $row = Order::where('placed_at', '>=', now()->subDays(14))->where('placed_at', '<=', now())->whereNotIn('status', Order::LOST)->groupBy('currency')
+            ->selectRaw('currency, SUM(CASE WHEN placed_at >= ? THEN total ELSE 0 END) as sales, SUM(CASE WHEN placed_at < ? THEN total ELSE 0 END) as earlier, SUM(CASE WHEN placed_at < ? THEN 1 ELSE 0 END) as n', [$week, $week, $week])->toBase()->get()->sortByDesc('earlier')->first();
+        if (! $row || $row->n < 5 || $row->earlier <= 0) {
+            return null; // With only a few orders a drop is chance.
+        }
+
+        return ['change' => (int) round(100 * (1 - $row->sales / $row->earlier)), 'sales' => round((float) $row->sales, 2), 'before' => round((float) $row->earlier, 2), 'currency' => (string) $row->currency];
     }
 
     private function text(array $step, array $context): string
     {
-        return preg_replace_callback('/\{(\w+)\}/', fn ($m) => (string) ($context[$m[1]] ?? ''), (string) ($step['text'] ?? ''));
+        return trim(preg_replace_callback('/\{(\w+)\}/', fn ($m) => (string) ($context[$m[1]] ?? ''), (string) ($step['text'] ?? '')));
     }
 
     private function due(array $step): ?string
@@ -243,10 +339,11 @@ class WorkflowEngine
     {
         return match (true) {
             $trigger === 'product.low_stock' => self::about(Product::whereNotNull('stock')->orderBy('stock')->first()),
+            $trigger === 'sales.dropped' => self::drop() ?? [],
             str_starts_with($trigger, 'product.') => self::about(Product::latest('id')->first()),
             $trigger === 'order.created' => ($o = Order::latest('id')->first()) ? ['order_id' => $o->id, 'total' => $o->total, 'currency' => $o->currency, 'status' => $o->status] : [],
-            $trigger === 'lead.status_changed' => ($l = Lead::where('status', '!=', 'suppressed')->latest('updated_at')->first()) ? ['lead_id' => $l->id, 'company' => $l->company, 'country' => $l->country, 'status' => $l->status, 'score' => $l->fit_score] : [],
-            $trigger === 'campaign.status_changed' => ($c = Campaign::latest('id')->first()) ? ['campaign_id' => $c->id, 'title' => $c->name, 'status' => $c->status] : [],
+            in_array($trigger, ['lead.status_changed', 'lead.replied'], true) => ($l = Lead::where('status', '!=', 'suppressed')->latest('updated_at')->first()) ? ['lead_id' => $l->id, 'company' => $l->company, 'country' => $l->country, 'status' => $l->status, 'score' => $l->fit_score] : [],
+            in_array($trigger, ['campaign.status_changed', 'campaign.ended'], true) => ($c = Campaign::latest('id')->first()) ? ['campaign_id' => $c->id, 'title' => $c->name, 'status' => $c->status] : [],
             default => [],
         };
     }
@@ -260,13 +357,22 @@ class WorkflowEngine
     /**
      * Says what every step would do. Writes nothing and uses no AI.
      *
-     * @return list<array{outcome: string, message: string}>
+     * @return list<array{path: string, outcome: string, message: string}>
      */
     public function preview(array $steps, array $context): array
     {
         $out = [];
         $drafted = false;
-        foreach ($steps as $step) {
+        $next = self::paths($steps, '');
+        while ($next) {
+            [$path, $step] = array_shift($next);
+            if ($step['type'] === 'question') {
+                [$yes, $message] = $this->answer($step, $context);
+                $out[] = ['path' => $path, 'outcome' => $yes ? 'yes' : 'no', 'message' => $message];
+                $next = [...self::paths($step[$yes ? 'yes' : 'no'] ?? [], $path.($yes ? '.yes.' : '.no.')), ...$next];
+
+                continue;
+            }
             $text = $this->text($step, $context);
             $empty = preg_match_all('/\{(\w+)\}/', (string) ($step['text'] ?? ''), $m) ? array_values(array_filter(array_unique($m[1]), fn ($k) => ($context[$k] ?? '') === '')) : [];
             $say = $text === '' ? '' : ": \"{$text}\"";
@@ -277,7 +383,8 @@ class WorkflowEngine
                     'create_task' => ['done', 'Would create a task'.($say ?: ': "Follow up"').(($due = $this->due($step)) ? ', due '.CarbonImmutable::parse($due)->format('j M Y') : '')],
                     'notify' => ['done', 'Would show a notice'.($say ?: ': "An automation ran"')],
                     'draft_listing' => isset($context['product_id']) ? ['done', "Would write a better listing for {$context['title']}. Uses 1 AI credit"] : ['failed', 'This step needs a product, but there is none'],
-                    'draft_content' => ['done', 'Would write a text'.($say ?: (isset($context['title']) ? " about {$context['title']}" : '')).'. Uses 1 AI credit'],
+                    'draft_content' => ['done', 'Would write a text'.($say ?: (isset($context['title']) ? " about {$context['title']}" : '')).'. Uses '.(($n = Prompts::CREDITS[$step['content_type'] ?? ''] ?? 1) === 1 ? '1 AI credit' : "{$n} AI credits")],
+                    'pause_posts' => isset($context['product_id']) ? ['done', "Would ask you to pause planned posts about {$context['title']}"] : ['failed', 'This step needs a product, but there is none'],
                     'ask_approval' => $drafted ? ['done', 'Would ask you for approval'] : ['failed', 'There is no draft to approve. Add a step that writes one first'],
                     'create_report' => ['done', 'Would create the weekly report'],
                 },
@@ -286,13 +393,18 @@ class WorkflowEngine
                 $message .= '. Not known here, so left empty: '.implode(', ', $empty);
             }
             $drafted = $drafted || ($outcome === 'done' && in_array($step['action'] ?? '', ['draft_listing', 'draft_content'], true));
-            $out[] = compact('outcome', 'message');
+            $out[] = compact('path', 'outcome', 'message');
             if ($outcome !== 'done') {
                 break;
             }
         }
 
         return $out;
+    }
+
+    private static function paths(array $steps, string $before): array
+    {
+        return array_map(fn ($s, $i) => [$before.$i, $s], $steps, array_keys($steps));
     }
 
     private function product(array $context): Product

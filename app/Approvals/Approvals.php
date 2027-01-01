@@ -2,6 +2,7 @@
 
 namespace App\Approvals;
 
+use App\Ai\Prompts;
 use App\Catalog\Prices;
 use App\Channels\Channels;
 use App\Guard\Rules;
@@ -22,6 +23,7 @@ use App\Support\Audit;
 use App\Support\UserError;
 use App\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
@@ -128,11 +130,34 @@ class Approvals
     }
 
     /** What goes on the product page: the description and, unless switched off, the questions below it. */
+    /** Planned posts about a product go back to drafts. A person always decides about this. Null when none is planned. */
+    public function pausePosts(Product $product, string $reason): ?Approval
+    {
+        $posts = self::planned($product->id)->orderBy('scheduled_at')->get(['title', 'scheduled_at']);
+        $open = Approval::where('action_type', 'pause_posts')->where('status', 'pending')->where('payload->product_id', $product->id)->first();
+        if ($posts->isEmpty() || $open) {
+            return $open;
+        }
+        $n = count($posts);
+        $tz = $this->context->tenant()->timezone;
+        $approval = Approval::create(['action_type' => 'pause_posts', 'risk' => 2, 'title' => mb_substr("Pause {$n} planned ".($n === 1 ? 'post' : 'posts')." about {$product->title}", 0, 250), 'reason' => $reason, 'payload' => ['product_id' => $product->id, 'body' => $posts->map(fn ($p) => $p->scheduled_at?->setTimezone($tz)->format('j M, H:i').": {$p->title}")->implode("\n")]]);
+        Audit::log('approval.requested', $approval->title);
+
+        return $approval->refresh();
+    }
+
+    private static function planned(int $product): Builder
+    {
+        return ContentItem::where('product_id', $product)->where('status', 'scheduled');
+    }
+
     public static function withFaqs(ContentItem $item): string
     {
-        $faqs = in_array($item->type, ['listing', 'translated_listing'], true) && empty($item->meta['faqs_off']) ? ($item->meta['faqs'] ?? []) : [];
+        $faqs = in_array($item->type, ['listing', 'translated_listing', ...Prompts::PAGES], true) && empty($item->meta['faqs_off']) ? ($item->meta['faqs'] ?? []) : [];
 
-        return trim($item->body.($faqs ? "\n\nCommon questions\n\n".implode("\n\n", array_map(fn ($f) => "{$f['question']}\n{$f['answer']}", $faqs)) : ''));
+        $scenes = array_map(fn ($s) => "{$s['seconds']} seconds: {$s['picture']}\n“{$s['words']}”", $item->meta['scenes'] ?? []);
+
+        return trim($item->body.($scenes ? "\n\nScenes\n\n".implode("\n\n", $scenes) : '').($faqs ? "\n\nCommon questions\n\n".implode("\n\n", array_map(fn ($f) => "{$f['question']}\n{$f['answer']}", $faqs)) : ''));
     }
 
     private function channelRequest(ContentItem $item): array
@@ -358,6 +383,10 @@ class Approvals
                 'publish_product' => $this->publishProduct($approval),
                 'restore_product' => $this->restoreProduct($approval),
                 'change_price' => $this->changePrice($approval),
+                'pause_posts' => self::planned($approval->payload['product_id'])->get()->each(function ($item) {
+                    $this->withdraw($item);
+                    $item->update(['status' => 'draft']);
+                }),
                 'send_outreach' => $this->prepareOutreach($approval),
                 'publish_channel' => $this->publishChannel($approval, $at),
                 'approve_content' => $approval->contentItem?->update(['status' => $approval->contentItem->scheduled_at?->isFuture() ? 'scheduled' : 'approved']),

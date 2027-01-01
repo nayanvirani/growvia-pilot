@@ -44,7 +44,9 @@ class Leads
         }
         Audit::log($status === 'suppressed' ? 'lead.suppressed' : 'lead.status_changed', $lead->company, ['status' => $status]);
         if ($status !== 'suppressed') {
-            $this->workflows->fire('lead.status_changed', ['lead_id' => $lead->id, 'company' => $lead->company, 'country' => $lead->country, 'status' => $status, 'score' => $lead->fit_score], "lead:{$lead->id}:{$status}:".$lead->updated_at->getTimestamp());
+            $about = ['lead_id' => $lead->id, 'company' => $lead->company, 'country' => $lead->country, 'status' => $status, 'score' => $lead->fit_score];
+            $key = "lead:{$lead->id}:{$status}:".$lead->updated_at->getTimestamp();
+            $this->workflows->fireAll([['lead.status_changed', $about, $key], ...($status === 'replied' ? [['lead.replied', $about, $key]] : [])]);
         }
     }
 

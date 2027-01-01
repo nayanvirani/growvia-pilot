@@ -58,8 +58,13 @@ class Catalog
                 $version = $p->id.':'.md5(json_encode($p->only(self::TRACKED)).$p->updated_at?->getTimestamp());
                 $context = WorkflowEngine::about($p);
                 $events[] = $isNew ? ['product.created', $context, "product:{$p->id}"] : ['product.updated', $context, "product:{$version}"];
-                if ($p->stock !== null && $p->stock <= $threshold && ($isNew || $oldStock === null || $oldStock > $threshold)) {
-                    $events[] = ['product.low_stock', $context, "stock:{$version}"];
+                if ($p->stock !== null && ($isNew || $oldStock === null || $oldStock > $p->stock)) {
+                    // Each automation may have its own idea of "low".
+                    $events[] = ['product.low_stock', $context, "stock:{$version}", function ($w) use ($p, $isNew, $oldStock, $threshold) {
+                        $low = $w->trigger_config['below'] ?? $threshold + 1;
+
+                        return $p->stock < $low && ($isNew || $oldStock === null || $oldStock >= $low);
+                    }];
                 }
             }
         });

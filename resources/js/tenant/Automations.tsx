@@ -1,36 +1,46 @@
-import { Fragment, useState } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { search, useGet, useSend } from '../lib/api';
+import { useGet, useSend } from '../lib/api';
 import { ask } from '../lib/feedback';
 import { useForm } from '../lib/form';
-import { many, when } from '../lib/format';
-import { Area, Button, Card, Field, Grid, How, Line, Load, Mut, Note, Page, Pager, Pill, Row, Rows, Select, Table, Tabs, type Paged } from '../lib/ui';
+import { many, number, when } from '../lib/format';
+import { Area, Button, Card, Code, CopyLine, Field, Grid, How, Line, Load, More, Mut, Note, Page, Pager, Pill, Row, Rows, Select, Split, Table, Tabs, type Paged } from '../lib/ui';
 import { useMe } from './me';
 import { NotForYou } from './NotForYou';
-import { Status } from './shared';
-import { TYPES } from './types';
+import { PickProduct, Status } from './shared';
+import { CREDITS, TYPES } from './types';
 
-type StepOf = { type: 'condition' | 'action' | 'delay'; field?: string; operator?: string; value?: string; minutes?: number | string; action?: string; text?: string; content_type?: string; due_in?: number | string | null };
-type Tried = { with: string | null; steps: { outcome: 'done' | 'stopped' | 'failed'; message: string }[] };
-type Config = { frequency: string; time: string; weekday?: number };
+type StepOf = { type: 'condition' | 'question' | 'action' | 'delay'; yes?: StepOf[]; no?: StepOf[]; field?: string; operator?: string; value?: string; minutes?: number | string; action?: string; text?: string; content_type?: string; due_in?: number | string | null };
+type Tried = { with: string | null; steps: { path: string; outcome: 'done' | 'stopped' | 'failed' | 'yes' | 'no'; message: string }[] };
+type Config = { frequency?: string; time?: string; weekday?: number; below?: number; percent?: number };
 type Workflow = { id: number; name: string; trigger: string; trigger_config: Config | null; steps: StepOf[]; status: string; daily_limit: number; runs_count?: number; next_run_at: string | null };
 type Draft = Pick<Workflow, 'name' | 'trigger' | 'trigger_config' | 'steps' | 'daily_limit'>;
+type Full = Workflow & { version: number; draft: Draft | null; address: string | null; versions: { number: number; created_at: string; by: string | null; in_use: boolean }[] };
 type RunOf = { id: number; status: string; log: { name: string; outcome: string; message: string; at: string }[] | null; error: string | null; created_at: string; workflow: { id: number; name: string } | null };
 
 const TABS: [string, string][] = [['Automations', '/automations'], ['Run history', '/automations/runs']];
-const TRIGGERS: [string, string][] = [['product.created', 'A product is added'], ['product.updated', 'A product changes'], ['product.low_stock', 'Stock gets low'], ['order.created', 'An order arrives'], ['lead.status_changed', 'A lead changes status'], ['campaign.status_changed', 'A campaign changes status'], ['schedule', 'At a set time'], ['manual', 'When I start it']];
-const ACTIONS: Record<string, [string, string]> = { draft_listing: ['Write a better listing', 'Uses 1 AI credit each time'], draft_content: ['Write a text', 'Uses 1 AI credit each time'], ask_approval: ['Ask for approval', 'For the text written before'], create_task: ['Create a task', 'It appears under Tasks'], notify: ['Show a notice', 'In the bell at the top'], create_report: ['Create the weekly report', 'Uses 1 AI credit each time'] };
-const FIELDS: [string, string][] = [['score', 'Score'], ['stock', 'Stock'], ['price', 'Price'], ['title', 'Title'], ['total', 'Order total'], ['status', 'Status'], ['company', 'Company'], ['country', 'Country of the company']];
+const TRIGGERS: [string, string][] = [['product.created', 'A product is added'], ['product.updated', 'A product changes'], ['product.low_stock', 'Stock gets low'], ['order.created', 'An order arrives'], ['sales.dropped', 'Sales drop'], ['lead.replied', 'A lead replies'], ['lead.status_changed', 'A lead changes status'], ['campaign.ended', 'A campaign ends'], ['campaign.status_changed', 'A campaign changes status'], ['schedule', 'At a set time'], ['hook', 'Another system calls'], ['manual', 'When I start it']];
+const ACTIONS: Record<string, [string, string]> = { draft_listing: ['Write a better listing', 'Uses 1 AI credit each time'], draft_content: ['Write a text', 'Uses AI credits each time'], ask_approval: ['Ask for approval', 'For the text written before'], create_task: ['Create a task', 'It appears under Tasks'], notify: ['Show a notice', 'In the bell at the top'], pause_posts: ['Pause posts about it', 'Asks you first, every time'], create_report: ['Create the weekly report', 'Uses 1 AI credit each time'] };
+const FIELDS: [string, string][] = [['score', 'Score'], ['stock', 'Stock'], ['price', 'Price'], ['title', 'Title'], ['total', 'Order total'], ['status', 'Status'], ['company', 'Company'], ['country', 'Country of the company'], ['sold_30', 'Sold in 30 days'], ['margin', 'Margin in percent'], ['change', 'Drop in percent']];
 const OPS: [string, string][] = [['lt', 'is less than'], ['gt', 'is more than'], ['eq', 'is'], ['neq', 'is not'], ['contains', 'contains']];
 const DAYS: [number, string][] = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].map((d, i) => [i, d]);
 const label = (list: [string, string][], key?: string) => list.find(([k]) => k === key)?.[1] ?? '';
 
-function describe(w: Draft): string {
-    const c = w.trigger_config;
-    const start = w.trigger === 'schedule' && c ? `${c.frequency === 'weekly' ? `Every ${DAYS[c.weekday ?? 1][1]}` : 'Every day'} at ${c.time}` : label(TRIGGERS, w.trigger);
-    const steps = w.steps.map((s) => (s.type === 'condition' ? `if ${label(FIELDS, s.field).toLowerCase()} ${label(OPS, s.operator)} ${s.value}` : s.type === 'delay' ? `wait ${s.minutes} minutes` : (ACTIONS[s.action!]?.[0] ?? '').toLowerCase()));
-    return `${start}: ${steps.join(', then ')}`;
+const asks = (s: StepOf) => `${label(FIELDS, s.field)} ${label(OPS, s.operator)} ${s.value || '…'}`;
+const wait = (m: number) => (m >= 1440 && m % 1440 === 0 ? many(m / 1440, 'day') : m >= 60 && m % 60 === 0 ? many(m / 60, 'hour') : many(m, 'minute'));
+function starts(trigger: string, c: Config | null): string {
+    if (trigger === 'schedule' && c) return `${c.frequency === 'weekly' ? `Every ${DAYS[c.weekday ?? 1][1]}` : 'Every day'} at ${c.time}`;
+    if (trigger === 'product.low_stock' && c?.below) return `Stock falls below ${number(c.below)}`;
+    if (trigger === 'sales.dropped') return `Sales drop by ${c?.percent ?? 20}% or more`;
+    return label(TRIGGERS, trigger);
 }
+function says(s: StepOf): string {
+    if (s.type === 'condition' || s.type === 'question') return asks(s);
+    if (s.type === 'delay') return `Wait ${wait(Number(s.minutes) || 0)}`;
+    const text = s.action === 'draft_content' ? `Write: ${TYPES[s.content_type ?? 'social_caption']}` : (ACTIONS[s.action!]?.[0] ?? '');
+    return s.text ? `${text}: ${s.text}` : text;
+}
+const describe = (w: Draft) => `${starts(w.trigger, w.trigger_config)}: ${w.steps.map((s) => (s.type === 'condition' ? `only if ${says(s).toLowerCase()}` : s.type === 'question' ? `ask “${asks(s)}?”` : says(s).toLowerCase())).join(', then ')}`;
 
 export function Automations() {
     const { can } = useMe();
@@ -58,7 +68,7 @@ export function Automations() {
                                             <Button disabled={busy} onClick={() => send({ path: `/automations/${w.id}/status`, body: { status: w.status === 'active' ? 'paused' : 'active' }, say: w.status === 'active' ? 'Paused' : 'On' })}>{w.status === 'active' ? 'Pause' : 'Turn on'}</Button>
                                         </>}
                                     </Line>
-                                    {starting === w.id && <li className="py-3"><PickProduct busy={busy} pick={(id) => start(w, id)} /></li>}
+                                    {starting === w.id && <li className="py-3"><PickProduct busy={busy} pick={(p) => start(w, p.id)} /></li>}
                                     </Fragment>
                                 ))}</Rows>
                             ) : <Mut>None yet. Turn on one below.</Mut>}
@@ -71,49 +81,144 @@ export function Automations() {
     );
 }
 
-const usesProduct = (steps: StepOf[]) => steps.some((s) => s.action === 'draft_listing' || /\{(title|stock|price|score)\}/.test(s.text ?? '') || ['title', 'stock', 'price', 'score'].includes(s.type === 'condition' ? (s.field ?? '') : ''));
-
-/** An automation you start yourself does not know a product until you name one. */
-function PickProduct({ pick, busy }: { pick: (id: number) => void; busy: boolean }) {
-    const [words, setWords] = useState('');
-    const q = useGet<{ page: Paged<{ id: number; title: string }> }>(`/products${search({ search: words.trim() })}`);
-    return (
-        <div className="border-line bg-ground flex flex-col gap-3 rounded-lg border p-4">
-            <Field label="For which product?" value={words} onValue={setWords} placeholder="Search by name or SKU" autoFocus />
-            <Load q={q}>{(d) => (d.page.data.length ? <Rows>{d.page.data.slice(0, 6).map((p) => <Line key={p.id} title={p.title}><Button disabled={busy} onClick={() => pick(p.id)} label={`Start with ${p.title}`}>Start</Button></Line>)}</Rows> : <Mut>No product has this name.</Mut>)}</Load>
-        </div>
-    );
-}
+const usesProduct = (steps: StepOf[]): boolean => steps.some((s) => ['draft_listing', 'pause_posts'].includes(s.action ?? '') || /\{(title|stock|price|score)\}/.test(s.text ?? '') || (['condition', 'question'].includes(s.type) && ['title', 'stock', 'price', 'score', 'sold_30', 'margin'].includes(s.field ?? '')) || usesProduct([...(s.yes ?? []), ...(s.no ?? [])]));
 
 const EMPTY: Draft = { name: '', trigger: 'product.created', trigger_config: null, steps: [{ type: 'action', action: 'draft_listing' }, { type: 'action', action: 'ask_approval' }], daily_limit: 50 };
 
 export function Builder() {
     const { can } = useMe();
     const { id } = useParams();
-    const q = useGet<Workflow>(id === 'new' ? null : `/automations/${id}`);
+    const q = useGet<Full>(id === 'new' ? null : `/automations/${id}`);
     const [draft, setDraft] = useState<{ n: number; d: Draft } | null>(null);
     if (id === 'new' && !can('workflows.manage')) return <NotForYou need="workflows.manage" />;
-    if (id !== 'new') return <Load q={q}>{(w) => <BuilderForm key={w.id} start={w} id={w.id} status={w.status} />}</Load>;
+    if (id !== 'new') return <Load q={q}>{(w) => <BuilderForm key={`${w.id}-${w.version}-${JSON.stringify(w.draft)}`} start={w.draft ?? w} live={w} />}</Load>;
     return <BuilderForm key={draft?.n ?? 0} start={draft?.d ?? EMPTY} built={!!draft} build={(d) => setDraft({ n: (draft?.n ?? 0) + 1, d })} />;
 }
 
-function BuilderForm({ start, id, status, build, built }: { start: Draft; id?: number; status?: string; build?: (d: Draft) => void; built?: boolean }) {
+/* A step is named by its place: "0", or "0.yes.1" for the second step behind the answer yes. The server names them the same way. */
+type Change = (list: StepOf[], i: number) => StepOf[];
+function edit(list: StepOf[], path: string, change: Change): StepOf[] {
+    const [i, side, ...rest] = path.split('.');
+    return side ? list.map((s, k) => (k === Number(i) ? { ...s, [side]: edit(s[side as 'yes' | 'no'] ?? [], rest.join('.'), change) } : s)) : change(list, Number(i));
+}
+const NEW: [string, string, StepOf][] = [['Action', 'Something is done', { type: 'action', action: 'create_task', text: '' }], ['Question', 'Two ways to go on', { type: 'question', field: 'stock', operator: 'lt', value: '', yes: [], no: [] }], ['Wait', 'Minutes, hours or days', { type: 'delay', minutes: 1440 }], ['Only if', 'Otherwise it ends here', { type: 'condition', field: 'score', operator: 'lt', value: '' }]];
+const DEEPEST = 3;
+const KIND: Record<string, string> = { question: 'Question', condition: 'Only if', delay: 'Wait', action: 'Do' };
+
+type Flow = { open: string | null; setOpen: (p: string | null) => void; change: (path: string, c: Change) => void; tried: Record<string, Tried['steps'][number]> | null; locked: boolean };
+
+function Box({ kind, text, path, flow, children }: { kind: string; text: string; path: string; flow: Flow; children: ReactNode }) {
+    const open = flow.open === path;
+    const t = flow.tried?.[path];
+    const edge = t ? (t.outcome === 'failed' ? 'border-bad' : t.outcome === 'stopped' ? 'border-wait' : 'border-ok') : open ? 'border-blue' : 'border-line';
+    return (
+        <div className={`rounded-xl border-2 bg-white ${edge} ${flow.tried && !t && path !== 'start' ? 'opacity-60' : ''}`}>
+            <button type="button" aria-expanded={open} onClick={() => flow.setOpen(open ? null : path)} className="flex min-h-14 w-full items-center justify-between gap-3 px-4 py-3 text-left">
+                <span className="min-w-0"><span className="text-mut block text-sm">{kind}</span><span className="font-semibold break-words">{text}</span></span>
+                <span className="text-blue flex-none text-sm font-semibold">{open ? 'Close' : flow.locked ? 'Look' : 'Change'}</span>
+            </button>
+            {t && <p className={`px-4 pb-3 text-sm ${t.outcome === 'failed' ? 'text-bad' : t.outcome === 'stopped' ? 'text-wait' : 'text-ok'}`}>{t.message}</p>}
+            {open && <fieldset disabled={flow.locked} className="border-line flex flex-col gap-3.5 border-t p-4">{children}</fieldset>}
+        </div>
+    );
+}
+
+const Down = () => <div aria-hidden className="bg-edge mx-auto h-5 w-0.5" />;
+
+function Steps({ list, before, depth, flow }: { list: StepOf[]; before: string; depth: number; flow: Flow }) {
+    const [adding, setAdding] = useState(false);
+    const add = (s: StepOf) => {
+        const at = `${before}${list.length}`;
+        flow.change(at, (l) => [...l, structuredClone(s)]);
+        flow.setOpen(at);
+        setAdding(false);
+    };
+    return (
+        <div className="flex flex-col">
+            {list.map((s, i) => (
+                <div key={i} className="flex flex-col"><Down /><StepBox s={s} i={i} last={i === list.length - 1} path={`${before}${i}`} depth={depth} flow={flow} /></div>
+            ))}
+            {!flow.locked && (
+                <>
+                    <Down />
+                    {adding ? (
+                        <div className="border-line flex flex-col gap-2 rounded-xl border bg-white p-4">
+                            <Row between><b>What comes next?</b><Button onClick={() => setAdding(false)}>Cancel</Button></Row>
+                            {NEW.filter(([, , s]) => s.type !== 'question' || depth < DEEPEST).map(([name, about, s]) => <button key={name} type="button" onClick={() => add(s)} className="border-line hover:bg-ground rounded-lg border px-3.5 py-2.5 text-left"><b>{name}</b><span className="text-mut block text-sm">{about}</span></button>)}
+                        </div>
+                    ) : <div className="flex justify-center"><Button onClick={() => setAdding(true)}>{list.at(-1)?.type === 'question' ? 'Add a step after both answers' : 'Add a step'}</Button></div>}
+                </>
+            )}
+            {flow.locked && !list.length && <><Down /><p className="text-mut text-center text-sm">Nothing happens here</p></>}
+        </div>
+    );
+}
+
+function StepBox({ s, i, last, path, depth, flow }: { s: StepOf; i: number; last: boolean; path: string; depth: number; flow: Flow }) {
+    const { has } = useMe();
+    const set = (patch: Partial<StepOf>) => flow.change(path, (l, k) => l.map((x, n) => (n === k ? { ...x, ...patch } : x)));
+    const move = (by: number) => { flow.change(path, (l, k) => { const next = [...l]; [next[k], next[k + by]] = [next[k + by], next[k]]; return next; }); flow.setOpen(path.replace(/\d+$/, String(i + by))); };
+    const inner = (s.yes?.length ?? 0) + (s.no?.length ?? 0);
+    const remove = async () => {
+        if (inner && (await ask({ title: 'Remove this question?', text: `The ${many(inner, 'step')} behind its answers are removed too.`, action: 'Remove', danger: true })) === null) return;
+        flow.change(path, (l, k) => l.filter((_, n) => n !== k));
+        flow.setOpen(null);
+    };
+    const asksMe = s.action === 'ask_approval' || s.action === 'pause_posts';
+    return (
+        <>
+            <Box kind={asksMe ? 'Asks you' : KIND[s.type]} text={says(s) + (s.type === 'question' ? '?' : '')} path={path} flow={flow}>
+                {(s.type === 'condition' || s.type === 'question') && <Grid min={150}><Select label="Look at" value={s.field} onValue={(x) => set({ field: x })} options={FIELDS} /><Select label="Is it" value={s.operator} onValue={(x) => set({ operator: x })} options={OPS} /><Field label="Value" value={s.value} onValue={(x) => set({ value: x })} /></Grid>}
+                {s.field === 'margin' && <Mut small>Needs your costs under Products, Check your prices. The margin is never sent to an AI.</Mut>}
+                {s.type === 'delay' && <Field label="Minutes" type="number" min={1} max={43200} value={s.minutes} onValue={(x) => set({ minutes: x })} hint="60 minutes are one hour, 1,440 are one day" />}
+                {s.type === 'action' && (
+                    <>
+                        <Select label="Action" value={s.action} onValue={(x) => set({ action: x })} options={Object.entries(ACTIONS).map(([k, [t]]) => [k, t])} hint={ACTIONS[s.action!]?.[1]} />
+                        {s.action === 'draft_content' && <Select label="Kind of text" value={s.content_type ?? 'social_caption'} onValue={(x) => set({ content_type: x })} options={Object.entries(TYPES).filter(([k]) => !['listing', 'translated_listing', 'outreach'].includes(k) && (has('long') || !CREDITS[k] || s.content_type === k)).map(([k, t]) => [k, `${t}, ${many(CREDITS[k] ?? 1, 'credit')}`])} />}
+                        {['create_task', 'notify', 'draft_content'].includes(s.action!) && <Field label={s.action === 'draft_content' ? 'What is it about?' : 'Text'} value={s.text} onValue={(x) => set({ text: x })} hint="You can use {title}, {stock}, {price}, {total}, {company}, {country}, {change} and {status}" />}
+                        {s.action === 'create_task' && <Field label="Due after how many days? (optional)" type="number" min={0} max={365} value={s.due_in} onValue={(x) => set({ due_in: x === '' ? null : x })} hint="0 is the same day" />}
+                    </>
+                )}
+                {!flow.locked && <Row>{i > 0 && <Button onClick={() => move(-1)}>Move up</Button>}{!last && <Button onClick={() => move(1)}>Move down</Button>}<Button kind="danger" onClick={() => void remove()}>Remove</Button></Row>}
+            </Box>
+            {s.type === 'question' && (
+                <div className={`mt-3 grid gap-4 ${depth === 0 ? 'md:grid-cols-2' : ''}`}>
+                    {(['yes', 'no'] as const).map((side) => (
+                        <div key={side} role="group" aria-label={`When the answer is ${side}`} className={`border-l-4 pl-3 ${side === 'yes' ? 'border-ok' : 'border-edge'}`}>
+                            <Pill tone={side === 'yes' ? 'ok' : 'off'}>{side === 'yes' ? 'Yes' : 'No'}</Pill>
+                            <Steps list={s[side] ?? []} before={`${path}.${side}.`} depth={depth + 1} flow={flow} />
+                        </div>
+                    ))}
+                </div>
+            )}
+        </>
+    );
+}
+
+function BuilderForm({ start, live, build, built }: { start: Draft; live?: Full; build?: (d: Draft) => void; built?: boolean }) {
     const go = useNavigate();
-    const { can } = useMe();
+    const { can, has } = useMe();
     const { send, busy, now, errors } = useSend();
-    const f = useForm({ name: start.name, trigger: start.trigger, daily_limit: String(start.daily_limit), frequency: start.trigger_config?.frequency ?? 'weekly', time: start.trigger_config?.time ?? '09:00', weekday: String(start.trigger_config?.weekday ?? 1) }, errors);
-    const [steps, setSteps] = useState<StepOf[]>(start.steps);
+    const c = start.trigger_config;
+    const f = useForm({ name: start.name, trigger: start.trigger, daily_limit: String(start.daily_limit), frequency: c?.frequency ?? 'weekly', time: c?.time ?? '09:00', weekday: String(c?.weekday ?? 1), below: c?.below ? String(c.below) : '', percent: String(c?.percent ?? 20) }, errors);
+    const [steps, setStepsOnly] = useState<StepOf[]>(start.steps);
     const [sentence, setSentence] = useState('');
     const [tried, setTried] = useState<Tried | null>(null);
+    const [open, setOpen] = useState<string | null>(null);
     const v = f.values;
-    const change = (i: number, patch: Partial<StepOf>) => setSteps(steps.map((s, k) => (k === i ? { ...s, ...patch } : s)));
-    const move = (i: number, by: number) => { const next = [...steps]; [next[i], next[i + by]] = [next[i + by], next[i]]; setSteps(next); };
-    const save = (to: string) => send({ method: id ? 'PUT' : 'POST', path: id ? `/automations/${id}` : '/automations', body: { name: v.name, trigger: v.trigger, daily_limit: Number(v.daily_limit), status: to, steps, trigger_config: v.trigger === 'schedule' ? { frequency: v.frequency, time: v.time, weekday: Number(v.weekday) } : null }, say: to === 'active' ? 'Saved and turned on' : 'Saved as paused', then: () => go('/automations') });
-    const remove = async () => { if ((await ask({ title: `Delete “${start.name}”?`, text: 'Its run history is deleted too.', action: 'Delete', danger: true })) !== null) send({ method: 'DELETE', path: `/automations/${id}`, then: () => go('/automations') }); };
+    const locked = !can('workflows.manage');
+    const config: Config | null = v.trigger === 'schedule' ? { frequency: v.frequency, time: v.time, weekday: Number(v.weekday) } : v.trigger === 'product.low_stock' && v.below ? { below: Number(v.below) } : v.trigger === 'sales.dropped' ? { percent: Number(v.percent) } : null;
+    const path = live ? `/automations/${live.id}` : '/automations';
+    const body = (status: string) => ({ name: v.name, trigger: v.trigger, daily_limit: Number(v.daily_limit), status, steps, trigger_config: config });
+    const save = (status: string, say: string) => send({ method: live ? 'PUT' : 'POST', path, body: body(status), say, then: (w) => go(v.trigger === 'hook' ? `/automations/${w.id}` : '/automations') });
+    const remove = async () => { if ((await ask({ title: `Delete “${start.name}”?`, text: 'Its run history is deleted too.', action: 'Delete', danger: true })) !== null) send({ method: 'DELETE', path, then: () => go('/automations') }); };
     const stepError = Object.entries(errors).find(([k]) => k.startsWith('steps'))?.[1];
-    if (!can('workflows.manage')) return <Note tone="wait">Your role can look at automations, but not change them.</Note>;
+    const on = live?.status === 'active';
+    const flow: Flow = { open, setOpen, locked, tried: tried && Object.fromEntries(tried.steps.map((s) => [s.path, s])), change: (p, change) => { setTried(null); setStepsOnly((l) => edit(l, p, change)); } };
     return (
-        <Page title={id ? start.name : 'Build an automation'} lead="Read it from top to bottom, like a sentence." back={['Automations', '/automations']} actions={id && <Button kind="danger" onClick={() => void remove()}>Delete</Button>}>
+        <Page title={live ? start.name : 'Build an automation'} lead={locked ? 'Your role can look at automations, but not change them.' : 'Press a box to change it. Test it first: nothing is written or sent.'} back={['Automations', '/automations']}
+            actions={!locked && <><Button busy={now === '/automations/test'} onClick={() => send({ path: '/automations/test', body: { trigger: v.trigger, steps }, then: (t) => { setTried(t); setOpen(null); } })}>Test it</Button>{live && <Button kind="danger" onClick={() => void remove()}>Delete</Button>}</>}>
+            {live?.draft && <Note tone="wait">This is a draft. {on ? `Version ${live.version} goes on working until you use the draft.` : 'It is not used yet.'}</Note>}
             {build && (
                 <Card title="Say it in your own words">
                     <form className="flex flex-col gap-3.5" onSubmit={(e) => { e.preventDefault(); send({ path: '/automations/draft', body: { sentence }, then: build }); }}>
@@ -123,38 +228,62 @@ function BuilderForm({ start, id, status, build, built }: { start: Draft; id?: n
                     {built && <Note tone="ok">Built from your sentence. Check the steps below, then turn it on.</Note>}
                 </Card>
             )}
-            <form className="flex flex-col gap-5" onSubmit={(e) => { e.preventDefault(); save('active'); }}>
-                <Card><Field label="Name" {...f.at('name')} required /></Card>
-                <Card title="When this happens">
-                    <Select label="Start" {...f.at('trigger')} options={TRIGGERS} />
-                    {v.trigger === 'schedule' && <Grid min={160}><Select label="How often" {...f.at('frequency')} options={[['daily', 'Every day'], ['weekly', 'Every week']]} />{v.frequency === 'weekly' && <Select label="Day" {...f.at('weekday')} options={DAYS} />}<Field label="Time" type="time" {...f.at('time')} required /></Grid>}
-                </Card>
-                {steps.map((s, i) => (
-                    <Card key={i} title={s.type === 'condition' ? 'Only if' : s.type === 'delay' ? 'Wait' : 'Do this'} action={<Row>{i > 0 && <Button onClick={() => move(i, -1)} label="Move up">↑</Button>}{i < steps.length - 1 && <Button onClick={() => move(i, 1)} label="Move down">↓</Button>}{steps.length > 1 && <Button kind="danger" onClick={() => setSteps(steps.filter((_, k) => k !== i))}>Remove</Button>}</Row>}>
-                        {s.type === 'condition' && <Grid min={170}><Select label="Field" value={s.field} onValue={(x) => change(i, { field: x })} options={FIELDS} /><Select label="Test" value={s.operator} onValue={(x) => change(i, { operator: x })} options={OPS} /><Field label="Value" value={s.value} onValue={(x) => change(i, { value: x })} required /></Grid>}
-                        {s.type === 'delay' && <Field label="Minutes" type="number" min={1} max={43200} value={s.minutes} onValue={(x) => change(i, { minutes: x })} hint="1,440 minutes are one day" required />}
-                        {s.type === 'action' && (
-                            <>
-                                <Select label="Action" value={s.action} onValue={(x) => change(i, { action: x })} options={Object.entries(ACTIONS).map(([k, [t]]) => [k, t])} hint={ACTIONS[s.action!]?.[1]} />
-                                {s.action === 'draft_content' && <Select label="Kind of text" value={s.content_type ?? 'social_caption'} onValue={(x) => change(i, { content_type: x })} options={Object.entries(TYPES).filter(([k]) => !['listing', 'outreach'].includes(k))} />}
-                                {['create_task', 'notify', 'draft_content'].includes(s.action!) && <Field label={s.action === 'draft_content' ? 'What is it about?' : 'Text'} value={s.text} onValue={(x) => change(i, { text: x })} hint="You can use {title}, {stock}, {price}, {total}, {company}, {country} and {status}" />}
-                                {s.action === 'create_task' && <Field label="Due after how many days? (optional)" type="number" min={0} max={365} value={s.due_in} onValue={(x) => change(i, { due_in: x === '' ? null : x })} hint="0 is the same day" />}
-                            </>
+            {tried && <Note tone={tried.steps.some((s) => s.outcome === 'failed') ? 'bad' : 'ok'}><Row between><span>{tried.with ? `Tried with: ${tried.with}. ` : 'There is nothing to try it with yet, so some steps cannot work. '}The coloured boxes show what would happen. Nothing was written or sent.</span><Button onClick={() => setTried(null)}>Close the test</Button></Row></Note>}
+            {stepError && <Note tone="bad">{stepError}</Note>}
+            <form onSubmit={(e) => { e.preventDefault(); save('active', 'Saved and turned on'); }}>
+                <Split side={
+                    <>
+                        <Card title="Name and limit">
+                            <fieldset disabled={locked} className="flex flex-col gap-3.5">
+                                <Field label="Name" {...f.at('name')} required />
+                                <Field label="At most this many runs a day" type="number" min={1} max={500} {...f.at('daily_limit')} required />
+                            </fieldset>
+                            {!locked && (
+                                <Row>
+                                    <Button submit kind="main" busy={busy && now === path}>{on ? (live?.draft ? 'Use this draft' : 'Save and use') : 'Save and turn on'}</Button>
+                                    {on ? <Button disabled={busy} onClick={() => send({ method: 'PUT', path, body: { ...body('active'), as_draft: true }, say: 'Saved as a draft' })}>Save as draft</Button> : <Button disabled={busy} onClick={() => save('paused', 'Saved as paused')}>Save as paused</Button>}
+                                    {live?.draft && <Button disabled={busy} onClick={() => send({ method: 'DELETE', path: `${path}/draft`, say: 'Draft thrown away' })}>Throw the draft away</Button>}
+                                </Row>
+                            )}
+                            <Mut small>If a step breaks down, it is tried again 3 times. Then you get a notice.</Mut>
+                        </Card>
+                        {v.trigger === 'hook' && <Address live={live} busy={busy} renew={() => send({ path: `${path}/address`, say: 'New address made' })} />}
+                        {live && live.versions.length > 0 && (
+                            <Card title="Versions">
+                                <Rows>{live.versions.map((x) => <Line key={x.number} title={`Version ${x.number}`} text={`${when(x.created_at)}${x.by ? `, ${x.by}` : ''}`}>{x.in_use ? <Pill tone={on ? 'ok' : 'off'}>{on ? 'In use' : 'Newest'}</Pill> : !locked && <Button disabled={busy} onClick={() => send({ path: `${path}/versions/${x.number}/restore`, say: `Version ${x.number} is open as a draft` })} label={`Open version ${x.number} as a draft`}>Restore</Button>}</Line>)}</Rows>
+                            </Card>
                         )}
-                    </Card>
-                ))}
-                {stepError && <Note tone="bad">{stepError}</Note>}
-                {tried && (
-                    <Card title="Test result" action={<Button onClick={() => setTried(null)}>Close</Button>}>
-                        <Mut>{tried.with ? `Tried with: ${tried.with}. ` : 'There is nothing to try it with yet, so some steps cannot work. '}Nothing was written or sent.</Mut>
-                        <Rows>{tried.steps.map((r, i) => <Line key={i} title={`Step ${i + 1}`} text={r.message}><Pill tone={{ done: 'ok', stopped: 'off', failed: 'bad' }[r.outcome] as 'ok' | 'off' | 'bad'}>{{ done: 'Works', stopped: 'Stops here', failed: 'Would fail' }[r.outcome]}</Pill></Line>)}</Rows>
-                    </Card>
-                )}
-                <Row><Button onClick={() => setSteps([...steps, { type: 'action', action: 'create_task', text: '' }])}>Add an action</Button><Button onClick={() => setSteps([...steps, { type: 'condition', field: 'score', operator: 'lt', value: '' }])}>Add a condition</Button><Button onClick={() => setSteps([...steps, { type: 'delay', minutes: 60 }])}>Add a wait</Button></Row>
-                <Card title="Safety limit"><Field label="At most this many runs a day" type="number" min={1} max={500} {...f.at('daily_limit')} required /></Card>
-                <Row><Button submit kind="main" busy={busy && now !== '/automations/draft' && now !== '/automations/test'}>{status === 'active' ? 'Save' : 'Save and turn on'}</Button>{status !== 'active' && <Button disabled={busy} onClick={() => save('paused')}>Save as paused</Button>}<Button busy={now === '/automations/test'} onClick={() => send({ path: '/automations/test', body: { trigger: v.trigger, steps }, then: setTried })}>Test it</Button></Row>
+                    </>
+                }>
+                    <div className="bg-ground flex flex-col">
+                        <Box kind="Starts when" text={starts(v.trigger, config)} path="start" flow={flow}>
+                            <Select label="Start" {...f.at('trigger')} onValue={(x) => { f.set('trigger', x); setTried(null); }} options={TRIGGERS.filter(([k]) => k !== 'hook' || has('hooks') || v.trigger === 'hook')} />
+                            {v.trigger === 'schedule' && <Grid min={150}><Select label="How often" {...f.at('frequency')} options={[['daily', 'Every day'], ['weekly', 'Every week']]} />{v.frequency === 'weekly' && <Select label="Day" {...f.at('weekday')} options={DAYS} />}<Field label="Time" type="time" {...f.at('time')} /></Grid>}
+                            {v.trigger === 'product.low_stock' && <Field label="Stock is below (optional)" type="number" min={1} max={100000} {...f.at('below')} error={errors['trigger_config.below']} hint="Leave empty for the usual limit" />}
+                            {v.trigger === 'sales.dropped' && <Field label="Drop in percent" type="number" min={5} max={90} {...f.at('percent')} error={errors['trigger_config.percent']} hint="The last 7 days against the 7 days before, looked at every morning. It starts at most once a week and needs at least 5 orders." />}
+                        </Box>
+                        <Steps list={steps} before="" depth={0} flow={flow} />
+                    </div>
+                </Split>
             </form>
         </Page>
+    );
+}
+
+/** Where another system calls. Whoever knows the address can start the automation, so it can be changed. */
+function Address({ live, busy, renew }: { live?: Full; busy: boolean; renew: () => void }) {
+    if (live?.trigger !== 'hook' || !live.address) return <Card title="Secret address"><Mut>{live?.trigger === 'hook' ? 'Owners and admins see the address here.' : 'Save the automation first. Then its secret address appears here.'}</Mut></Card>;
+    const again = async () => { if ((await ask({ title: 'Make a new address?', text: 'The old one stops working at once. Enter the new one in your other system.', action: 'Make a new one', danger: true })) !== null) renew(); };
+    return (
+        <Card title="Secret address">
+            <CopyLine label="Your other system calls this address" value={live.address} />
+            <More title="What can it send?">
+                <Mut small>A POST with JSON. All fields are optional: sku finds your product, and id makes sure the same event starts only once.</Mut>
+                <Code>{'{\n  "id": "1001",\n  "sku": "TR-01",\n  "title": "Table runner",\n  "total": "2400",\n  "currency": "INR",\n  "status": "paid",\n  "company": "Gift House",\n  "country": "Germany"\n}'}</Code>
+            </More>
+            <Mut small>Keep it secret, like a password.</Mut>
+            <span><Button disabled={busy} onClick={() => void again()}>Make a new address</Button></span>
+        </Card>
     );
 }
 
@@ -163,7 +292,7 @@ export function Runs() {
     const [page, setPage] = useState(1);
     const q = useGet<Paged<RunOf>>(`/automations/runs?page=${page}`);
     const { send, busy } = useSend();
-    const words: Record<string, string> = { condition: 'Checked', delay: 'Waited' };
+    const words: Record<string, string> = { condition: 'Checked', question: 'Asked', delay: 'Waited' };
     return (
         <Page title="Run history" lead="Every run, step by step. A failed run goes on from the step that failed.">
             <Tabs items={TABS} />
@@ -172,7 +301,7 @@ export function Runs() {
                     <>
                         {d.data.filter((r) => r.status === 'failed').map((r) => (
                             <Card key={r.id} title={`${r.workflow?.name}, ${when(r.created_at)}`} action={<Pill tone="bad">Stopped</Pill>}>
-                                <Rows>{(r.log ?? []).map((l, i) => <Line key={i} title={ACTIONS[l.name]?.[0] ?? words[l.name] ?? l.name} text={l.message}><Pill tone={l.outcome === 'failed' ? 'bad' : 'ok'}>{l.outcome === 'failed' ? 'Failed' : 'Done'}</Pill></Line>)}</Rows>
+                                <Rows>{(r.log ?? []).map((l, i) => <Line key={i} title={ACTIONS[l.name]?.[0] ?? words[l.name] ?? l.name} text={l.message}><Pill tone={l.outcome === 'failed' ? 'bad' : l.outcome === 'retrying' ? 'wait' : 'ok'}>{l.outcome === 'failed' ? 'Failed' : l.outcome === 'retrying' ? 'Tried again' : 'Done'}</Pill></Line>)}</Rows>
                                 {can('workflows.manage') && <Button kind="main" busy={busy} onClick={() => send({ path: `/automations/runs/${r.id}/retry`, say: 'Trying again' })}>Try again</Button>}
                             </Card>
                         ))}

@@ -30,7 +30,10 @@ export type Item = {
 export const LANGUAGES = ['English', 'Hindi', 'Gujarati', 'Marathi', 'Bengali', 'Tamil', 'Telugu', 'German', 'French', 'Spanish', 'Italian', 'Dutch', 'Portuguese', 'Polish', 'Swedish', 'Danish', 'Turkish', 'Arabic', 'Japanese', 'Korean', 'Chinese'];
 /** Kept the same as Ratings::REASONS on the server. */
 export const REASONS: Record<string, string> = { fact: 'It said something that is not true', long: 'It was too long', short: 'It was too short', tone: 'It did not sound like us', general: 'It was too general' };
-export const TYPES: Record<string, string> = { listing: 'Product text', translated_listing: 'Translated product text', social_caption: 'Social post', pin: 'Pin', email: 'E-mail', blog_outline: 'Blog outline', ad_copy: 'Ad copy', creative_brief: 'Photo brief', outreach: 'Message to a buyer' };
+export const TYPES: Record<string, string> = { listing: 'Product text', translated_listing: 'Translated product text', social_caption: 'Social post', pin: 'Pin', email: 'E-mail', blog_outline: 'Blog outline', ad_copy: 'Ad copy', creative_brief: 'Photo brief', outreach: 'Message to a buyer', blog_post: 'Blog post', landing_page: 'Landing page', video_script: 'Video script' };
+/** Kept the same as Prompts::CREDITS on the server. Every other text uses 1. */
+export const CREDITS: Record<string, number> = { blog_post: 3, landing_page: 3, video_script: 2 };
+export type Scene = { seconds: number; picture: string; words: string };
 export const PROVIDERS: Record<string, string> = { shopify: 'Shopify', woocommerce: 'WooCommerce', etsy: 'Etsy', alibaba: 'Alibaba.com', csv: 'CSV file', web: 'Read from your website', meta: 'Facebook', google: 'Google', pinterest: 'Pinterest', mailchimp: 'Mailchimp' };
 export const STATUS: Record<string, [string, Tone]> = {
     draft: ['Draft', 'off'], review: ['Needs approval', 'wait'], approved: ['Approved', 'info'], scheduled: ['Scheduled', 'ok'], published: ['Published', 'ok'], rejected: ['Rejected', 'off'], failed: ['Did not work', 'bad'],

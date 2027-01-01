@@ -85,7 +85,7 @@ class Unusual
     }
 
     /** Without fresh orders from every shop, a drop could just be a broken connection. */
-    private static function current(): bool
+    public static function current(): bool
     {
         $shops = Order::where('placed_at', '>=', now()->subWeeks(self::WEEKS + 1))->distinct()->pluck('store_id');
 

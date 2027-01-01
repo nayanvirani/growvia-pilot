@@ -33,7 +33,7 @@ class AiRouter
         if (config('growvia.stopped')) {
             throw new AiException('Your provider has paused all AI work for a moment. Try again later.');
         }
-        $usage = $this->limits->spend(1, ['user_id' => Audit::userId(), 'agent_run_id' => $this->agentRunId, 'task' => $request->task, 'prompt_version' => Prompts::version()]);
+        $usage = $this->limits->spend($request->credits, ['user_id' => Audit::userId(), 'agent_run_id' => $this->agentRunId, 'task' => $request->task, 'prompt_version' => Prompts::version()]);
         try {
             $result = $this->answer($request);
         } catch (\Throwable $e) {

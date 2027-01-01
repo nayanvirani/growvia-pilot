@@ -10,9 +10,12 @@ class Workflow extends Model
 {
     use BelongsToTenant;
 
+    /** The secret part of its address must not end up in lists or exports. */
+    protected $hidden = ['hook'];
+
     protected function casts(): array
     {
-        return ['trigger_config' => 'array', 'steps' => 'array', 'next_run_at' => 'datetime'];
+        return ['trigger_config' => 'array', 'steps' => 'array', 'draft' => 'array', 'hook' => 'encrypted', 'next_run_at' => 'datetime'];
     }
 
     public function runs(): HasMany

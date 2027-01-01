@@ -3,16 +3,16 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useGet, useSend } from '../lib/api';
 import { ask, toast } from '../lib/feedback';
 import { lines, useForm } from '../lib/form';
-import { day, forInput, fromInput, money, number, when } from '../lib/format';
+import { day, forInput, fromInput, many, money, number, when } from '../lib/format';
 import { Area, Bar, Bullets, Button, Card, Check, CopyButton, CopyLine, Field, Grid, How, Line, Load, More, Mut, Note, Out, Page, Pill, Row, Rows, Select, Split, Table, Tabs, type Tone } from '../lib/ui';
 import { figures } from './Home';
 import { useMe } from './me';
 import { CampaignTests } from './Tests';
-import { AreaTabs, Status, useGoal } from './shared';
-import { FIGURES, LANGUAGES, PROVIDERS, REASONS, STATUS, TYPES, type Item, type Version } from './types';
+import { AreaTabs, PickProduct, Status, useGoal } from './shared';
+import { CREDITS, FIGURES, LANGUAGES, PROVIDERS, REASONS, STATUS, TYPES, type Item, type Scene, type Version } from './types';
 
 type Small = { id: number; type: string; channel: string | null; title: string; status: string; scheduled_at: string | null; published_at: string | null; campaign_id: number | null; product_id: number | null };
-const TABS: [string, string][] = [['Texts', '/studio'], ['Calendar', '/studio/calendar'], ['Brand voice', '/studio/brand']];
+const TABS: [string, string][] = [['Texts', '/studio'], ['Calendar', '/studio/calendar'], ['Brand voice', '/studio/brand'], ['Word list', '/studio/words']];
 const BG: Record<Tone, string> = { ok: 'bg-ok-soft text-ok', wait: 'bg-wait-soft text-wait', bad: 'bg-bad-soft text-bad', info: 'bg-sky text-info', off: 'bg-off-soft text-off' };
 
 export function Studio() {
@@ -139,36 +139,101 @@ function BrandForm({ b }: { b: Record<string, any> }) {
     );
 }
 
+const GOALS: [string, string][] = [['', 'Not chosen'], ...['Visit the product page', 'Buy now', 'Ask for a price list', 'Write to us', 'Follow us', 'Sign up for our e-mails'].map((g): [string, string] => [g, g])];
+const ABOUT: Record<string, string> = { blog_post: 'With sources and questions', landing_page: 'One page with one goal', video_script: 'With scenes and subtitles', social_caption: 'For Facebook or Instagram', pin: 'For Pinterest', email: 'For people who agreed', blog_outline: 'Headings and key points', ad_copy: 'Three short texts', creative_brief: 'For your photographer' };
+const ORDER = ['social_caption', 'pin', 'email', 'ad_copy', 'blog_post', 'landing_page', 'video_script', 'blog_outline', 'creative_brief'];
+
 export function Create() {
     const go = useNavigate();
+    const { has } = useMe();
     const [params] = useSearchParams();
     const id = (key: string) => Number(params.get(key)) || null;
-    const product = useGet<{ id: number; title: string }>(id('product') ? `/products/${id('product')}` : null);
+    const wanted = useGet<{ id: number; title: string }>(id('product') ? `/products/${id('product')}` : null);
     const campaigns = useGet<{ id: number; name: string }[]>('/campaigns');
     const ideas = useGet<{ type: string; brief: string; product_id: number | null }[]>('/content/ideas');
     const { send, busy, errors } = useSend<{ id: number }>();
     const [picked, setPicked] = useState<string | null>(null);
-    const f = useForm({ type: params.get('type') ?? 'social_caption', brief: params.get('brief') ?? '', campaign_id: params.get('campaign') ?? '', language: '' }, errors);
-    const write = (body: { type: string; brief: string; product_id?: number | null }) => { setPicked(body.brief); send({ path: '/content', body: { ...body, campaign_id: f.values.campaign_id || null, language: f.values.language || null }, then: (r) => go(`/studio/${r.id}`) }); };
+    const [chosen, setChosen] = useState<{ id: number; title: string } | null | undefined>();
+    const product = chosen === undefined ? (wanted.data ?? null) : chosen;
+    const [types, setTypes] = useState<string[]>([params.get('type') ?? 'social_caption']);
+    const f = useForm({ brief: params.get('brief') ?? '', campaign_id: params.get('campaign') ?? '', language: '', goal: '' }, errors);
+    const v = f.values;
+    const list = ORDER.filter((t) => has('long') || !CREDITS[t]);
+    const credits = types.reduce((n, t) => n + (CREDITS[t] ?? 1), 0);
+    const write = (types: string[], idea: string, product_id: number | null, goal = '') => {
+        setPicked(idea);
+        const body = { brief: goal ? `${idea}\nWhat readers should do: ${goal}` : idea, product_id, campaign_id: v.campaign_id || null, language: v.language || null };
+        // One short text is ready in a moment. Everything else is written in the background.
+        if (types.length === 1 && !CREDITS[types[0]]) send({ path: '/content', body: { ...body, type: types[0] }, then: (r) => go(`/studio/${r.id}`) });
+        else send({ path: '/content/several', body: { ...body, types }, then: (r) => go(`/agent/plan/${r.id}`) });
+    };
     return (
-        <Page title="What should we make?" lead={product.data ? `For ${product.data.title}` : 'Ideas for your shop. Press one and the draft is written.'} back={['Marketing Studio', '/studio']}>
-            <Card title="Say what you need">
-                <form className="flex flex-col gap-4" onSubmit={f.submit((v) => write({ type: v.type, brief: v.brief, product_id: id('product') }))}>
-                    <Area label="In your own words" rows={2} {...f.at('brief')} placeholder="A post about our new indigo blanket for next Friday" required />
-                    <Grid min={220}>
-                        <Select label="Kind of text" {...f.at('type')} options={Object.entries(TYPES).filter(([k]) => !['listing', 'translated_listing', 'outreach'].includes(k))} />
-                        <Select label="Campaign (optional)" {...f.at('campaign_id')} options={[['', 'None'], ...(campaigns.data ?? []).map((c): [number, string] => [c.id, c.name])]} />
+        <Page title="What should we make?" lead="Describe one idea. It becomes a text for each place you choose." back={['Marketing Studio', '/studio']}>
+            <form className="grid items-start gap-5 lg:grid-cols-2" onSubmit={f.submit(() => write(types, v.brief, product?.id ?? null, v.goal))}>
+                <Card title="Your idea">
+                    <Area label="What is it about?" rows={3} {...f.at('brief')} placeholder="Set a festive table in ten minutes with our block print runner" required />
+                    {product ? <div><b>Product</b><Row between><span>{product.title}</span><Button onClick={() => setChosen(null)}>Without a product</Button></Row></div> : <More title="Choose a product (optional)"><PickProduct busy={busy} action="Choose" pick={setChosen} /></More>}
+                    <Grid min={200}>
+                        <Select label="What should people do?" {...f.at('goal')} options={GOALS} />
                         <Select label="Language" {...f.at('language')} options={[['', 'The usual one of your shop'], ...LANGUAGES.map((l): [string, string] => [l, l])]} />
+                        <Select label="Campaign (optional)" {...f.at('campaign_id')} options={[['', 'None'], ...(campaigns.data ?? []).map((c): [number, string] => [c.id, c.name])]} />
                     </Grid>
-                    <Button submit kind="main" busy={busy && picked === f.values.brief}>Write it</Button>
-                </form>
-            </Card>
+                </Card>
+                <Card title="What do you need?">
+                    <ul className="divide-line flex flex-col divide-y">
+                        {list.map((t) => <li key={t} className="flex items-start justify-between gap-3 py-2.5 first:pt-0"><Check label={TYPES[t]} hint={ABOUT[t]} value={types.includes(t)} onValue={(on) => setTypes(on ? [...types, t] : types.filter((x) => x !== t))} /><span className="text-mut text-sm whitespace-nowrap">{many(CREDITS[t] ?? 1, 'credit')}</span></li>)}
+                    </ul>
+                    {errors.types && <Note tone="bad">{errors.types}</Note>}
+                    <Button submit kind="main" disabled={!types.length} busy={busy && picked === v.brief}>{types.length ? `Write ${many(types.length, 'text')}, ${many(credits, 'credit')}` : 'Choose at least one'}</Button>
+                    <Mut small>Nothing is published. {(types.length > 1 || credits > 1) && 'Your agent writes in the background, so you can leave the page.'}</Mut>
+                </Card>
+            </form>
             {!id('product') && (
                 <Load q={ideas}>
-                    {(list) => <Grid min={280}>{list.map((i) => <Card key={i.brief + i.type} title={i.brief} action={<Pill tone="info">{TYPES[i.type]}</Pill>}><Button kind="main" disabled={busy} busy={busy && picked === i.brief} onClick={() => write(i)} label={`Write it: ${i.brief}`}>Write it</Button></Card>)}</Grid>}
+                    {(list) => <><h2 className="text-lg font-bold">Or start with an idea for your shop</h2><Grid min={280}>{list.map((i) => <Card key={i.brief + i.type} title={i.brief} action={<Pill tone="info">{TYPES[i.type]}</Pill>}><Button disabled={busy} busy={busy && picked === i.brief} onClick={() => write([i.type], i.brief, i.product_id)} label={`Write it: ${i.brief}`}>Write it, 1 credit</Button></Card>)}</Grid></>}
                 </Load>
             )}
-            <Mut small>Each text uses 1 AI credit. Nothing is published.</Mut>
+        </Page>
+    );
+}
+
+type Word = { word: string; in: Record<string, string> };
+/** How the shop's own words are called in other languages. */
+export function Words() {
+    const q = useGet<Word[]>('/brand/words');
+    return <Load q={q}>{(w) => <WordList key={JSON.stringify(w)} start={w} />}</Load>;
+}
+
+function WordList({ start }: { start: Word[] }) {
+    const { can } = useMe();
+    const edit = can('content.write');
+    const { send, busy, errors } = useSend();
+    const [list, setList] = useState<Word[]>(start.length ? start : [{ word: '', in: {} }]);
+    const [langs, setLangs] = useState(() => { const used = LANGUAGES.filter((l) => start.some((w) => w.in[l])); return used.length ? used : ['Hindi', 'German']; });
+    const change = (k: number, w: Word) => setList(list.map((x, i) => (i === k ? w : x)));
+    return (
+        <Page title="Word list" lead="Your own words in other languages. Every translation uses them.">
+            <Tabs items={TABS} />
+            <How steps={['Add a word your shop uses often, such as “Block print”.', 'Write how it should be called in each language.', 'New texts and translations use exactly this word. If one is missing, the text shows a warning.']} />
+            <form className="flex flex-col gap-5" onSubmit={(e) => { e.preventDefault(); send({ method: 'PUT', path: '/brand/words', body: { words: list.filter((w) => w.word.trim() || Object.values(w.in).some(Boolean)) }, say: 'Saved' }); }}>
+                <fieldset disabled={!edit} className="contents">
+                    <Card title={many(list.filter((w) => w.word.trim()).length, 'word')} action={edit && langs.length < 6 && <div className="w-52"><Select label="Add a language" value="" onValue={(l) => l && setLangs([...langs, l])} options={[['', 'Choose'], ...LANGUAGES.filter((l) => !langs.includes(l)).map((l): [string, string] => [l, l])]} /></div>}>
+                        <ul className="divide-line flex flex-col divide-y">
+                            {list.map((w, k) => (
+                                <li key={k} className="flex flex-col gap-2.5 py-4 first:pt-0">
+                                    <Grid min={170}>
+                                        <Field label="Your word" value={w.word} onValue={(word) => change(k, { ...w, word })} error={errors[`words.${k}.word`]} />
+                                        {langs.map((l) => <Field key={l} label={l} value={w.in[l] ?? ''} onValue={(t) => change(k, { ...w, in: { ...w.in, [l]: t } })} />)}
+                                    </Grid>
+                                    {edit && <span><Button onClick={() => setList(list.filter((_, i) => i !== k))} label={`Remove ${w.word || `line ${k + 1}`}`}>Remove</Button></span>}
+                                </li>
+                            ))}
+                        </ul>
+                        {edit && list.length < 100 && <span><Button onClick={() => setList([...list, { word: '', in: {} }])}>Add a word</Button></span>}
+                    </Card>
+                </fieldset>
+                {edit && <span><Button submit kind="main" busy={busy}>Save</Button></span>}
+            </form>
         </Page>
     );
 }
@@ -189,24 +254,28 @@ function EditorForm({ i }: { i: Item }) {
     const translated = i.type === 'translated_listing';
     const product = listing || translated;
     const outreach = i.type === 'outreach';
+    const webPage = i.type === 'blog_post' || i.type === 'landing_page';
+    const video = i.type === 'video_script';
     const locked = i.status === 'published' || !can('content.write');
     const start = i.destination?.manual ? 'manual' : i.destination?.account_id ? `${i.destination.account_id}|${i.destination.target}` : '';
     const f = useForm({ title: i.title, body: i.body ?? '', link: m.link ?? '', image_url: m.image_url ?? '', scheduled_at: forInput(i.scheduled_at), meta_title: m.meta_title ?? '', meta_description: m.meta_description ?? '', hashtags: (m.hashtags ?? []).join(' '), place: start }, errors);
     const startFaqs: Faq[] = m.faqs ?? [];
     const [faqs, setFaqs] = useState(startFaqs);
+    const startScenes: Scene[] = m.scenes ?? [];
+    const [scenes, setScenes] = useState(startScenes);
     const [faqsOn, setFaqsOn] = useState(!m.faqs_off);
     const [answers, setAnswers] = useState<Record<number, 'yes' | 'no'>>({});
     const [wish, setWish] = useState('');
     const v = f.values;
     const moved = v.scheduled_at !== forInput(i.scheduled_at);
-    const edited = v.title !== i.title || v.body !== (i.body ?? '') || v.place !== start || v.link !== (m.link ?? '') || v.image_url !== (m.image_url ?? '') || v.meta_title !== (m.meta_title ?? '') || v.meta_description !== (m.meta_description ?? '') || v.hashtags !== (m.hashtags ?? []).join(' ') || Object.keys(answers).length > 0 || JSON.stringify(faqs) !== JSON.stringify(startFaqs) || faqsOn === !!m.faqs_off;
+    const edited = v.title !== i.title || v.body !== (i.body ?? '') || v.place !== start || v.link !== (m.link ?? '') || v.image_url !== (m.image_url ?? '') || v.meta_title !== (m.meta_title ?? '') || v.meta_description !== (m.meta_description ?? '') || v.hashtags !== (m.hashtags ?? []).join(' ') || Object.keys(answers).length > 0 || JSON.stringify(faqs) !== JSON.stringify(startFaqs) || JSON.stringify(scenes) !== JSON.stringify(startScenes) || faqsOn === !!m.faqs_off;
     const changed = edited || moved;
     const canMove = moved && !edited && !!v.scheduled_at && (i.status === 'review' || (['approved', 'scheduled'].includes(i.status) && can('approvals.review')));
     const body = () => {
         const [account, target] = v.place.split('|');
         return {
             title: v.title, body: v.body, link: v.link || null, image_url: v.image_url || null, scheduled_at: fromInput(v.scheduled_at), campaign_id: i.campaign_id, meta_title: v.meta_title || null, meta_description: v.meta_description || null, hashtags: v.hashtags.split(/\s+/).filter(Boolean),
-            destination: v.place === 'manual' ? { manual: true } : target ? { account_id: Number(account), target } : null, ...(Object.keys(answers).length ? { answers } : {}), ...(product ? { faqs: faqs.filter((x) => x.question || x.answer), faqs_off: !faqsOn } : {}),
+            destination: v.place === 'manual' ? { manual: true } : target ? { account_id: Number(account), target } : null, ...(Object.keys(answers).length ? { answers } : {}), ...(product || webPage ? { faqs: faqs.filter((x) => x.question || x.answer), faqs_off: !faqsOn } : {}), ...(video ? { scenes } : {}),
         };
     };
     const save = (then?: () => void) => send({ method: 'PUT', path, body: body(), say: then ? undefined : 'Saved', then });
@@ -215,7 +284,7 @@ function EditorForm({ i }: { i: Item }) {
     const open = i.open_approval;
     return (
         <Page title={i.title} back={outreach ? ['Lead Finder', '/leads'] : ['Marketing Studio', '/studio']} lead={<Row>{TYPES[i.type]}{m.language && <Pill tone="info">{m.language}</Pill>}<Status of={open?.status === 'waiting' ? 'waiting' : i.status} />{i.product && <Link className="link" to={`/products/${i.product.id}`}>{i.product.title}</Link>}{i.campaign && <Link className="link" to={`/campaigns/${i.campaign.id}`}>{i.campaign.name}</Link>}{m.language && i.parent_id && <Link className="link" to={`/studio/${i.parent_id}`}>Open the original</Link>}</Row>}
-            actions={<><CopyButton value={`${v.title}\n\n${v.body}${v.hashtags ? `\n\n${v.hashtags}` : ''}`}>Copy text</CopyButton>{!locked && !['review', 'approved', 'scheduled'].includes(i.status) && <Button kind="main" busy={now === `${path}/send`} onClick={submit}>Send for approval</Button>}{i.status === 'review' && <Button kind="main" to="/approvals">Decide now</Button>}</>}>
+            actions={<><CopyButton value={`${v.title}\n\n${v.body}${v.hashtags ? `\n\n${v.hashtags}` : ''}${scenes.map((s, k) => `\n\n${k + 1}. ${s.seconds} seconds: ${s.picture}\n${s.words}`).join('')}`}>Copy text</CopyButton>{webPage && <CopyButton value={html(v.body, faqs)}>Copy for your website</CopyButton>}{!locked && !['review', 'approved', 'scheduled'].includes(i.status) && <Button kind="main" busy={now === `${path}/send`} onClick={submit}>Send for approval</Button>}{i.status === 'review' && <Button kind="main" to="/approvals">Decide now</Button>}</>}>
             {open?.status === 'waiting' && <Note tone="wait">Approved. It goes out after you connect {open.needs === 'store' ? 'your store' : PROVIDERS[open.needs ?? '']}. <Link className="font-bold underline" to={open.needs === 'store' ? '/connect' : `/connect/${open.needs}`}>Connect now</Link></Note>}
             {open?.status === 'failed' && <Note tone="bad">{open.error}</Note>}
             {i.status === 'published' && <Note tone="ok">Published {when(i.published_at)}. {i.external_url && <Out to={i.external_url}>See it online</Out>}</Note>}
@@ -239,6 +308,12 @@ function EditorForm({ i }: { i: Item }) {
                     )}
                     {!outreach && !product && <Pictures i={i} locked={locked || i.status === 'scheduled'} changed={changed} />}
                     {translated && <Card title="How to use it"><Bullets items={['Copy the text into this language in your shop.', 'Your shop is not changed by the app.']} />{i.product && <Mut small>For {i.product.title}</Mut>}</Card>}
+                    {i.type === 'blog_post' && (
+                        <Card title="Sources">
+                            {m.sources?.length ? <Rows>{m.sources.map((s: { title: string; url: string }) => <Line key={s.url} title={<Out to={s.url}>{s.title}</Out>} text={new URL(s.url).hostname} />)}</Rows> : <Mut>No page was used. The text only says what your own data shows.</Mut>}
+                            {!!m.sources?.length && <Mut small>The AI read these pages for general knowledge. Open them and check what the text says.</Mut>}
+                        </Card>
+                    )}
                     <Card title="Check before it goes out">
                         {(i.warnings ?? []).map((w) => <Note key={w} tone="wait">{w}</Note>)}
                         {(i.questions ?? []).map((x, k) => { const a = answers[k] ?? x.answer; return (
@@ -262,20 +337,21 @@ function EditorForm({ i }: { i: Item }) {
                     <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); save(); }}>
                         <fieldset disabled={locked} className="flex flex-col gap-4">
                             <Field label={outreach ? 'Subject' : 'Title'} {...f.at('title')} hint={listing ? `${v.title.length} characters. Best between 20 and 70.` : undefined} required />
-                            <Area label={product ? 'Description' : 'Text'} rows={10} {...f.at('body')} hint={listing ? `${v.body.length} characters. Best 150 or more.` : undefined} />
-                            {product && <><Field label="Title for Google" {...f.at('meta_title')} hint={`${v.meta_title.length} of 60 characters`} /><Area label="Description for Google" rows={2} {...f.at('meta_description')} hint={`${v.meta_description.length} of 155 characters`} /></>}
-                            {['social_caption', 'pin'].includes(i.type) && <Field label="Hashtags" {...f.at('hashtags')} />}
+                            <Area label={product ? 'Description' : 'Text'} rows={webPage ? 22 : 10} {...f.at('body')} hint={webPage ? 'A line that starts with ## is a heading.' : video ? 'This is posted with the video.' : listing ? `${v.body.length} characters. Best 150 or more.` : undefined} />
+                            {(product || webPage) && <><Field label="Title for Google" {...f.at('meta_title')} hint={`${v.meta_title.length} of 60 characters`} /><Area label="Description for Google" rows={2} {...f.at('meta_description')} hint={`${v.meta_description.length} of 155 characters`} /></>}
+                            {['social_caption', 'pin', 'video_script'].includes(i.type) && <Field label="Hashtags" {...f.at('hashtags')} />}
                         </fieldset>
                         {!locked && <Row><Button submit busy={busy && now === path} disabled={!changed}>Save</Button><Button kind="danger" onClick={() => void remove()}>Delete</Button></Row>}
                     </form>
                 </Card>
-                {product && <Faqs list={faqs} set={setFaqs} on={faqsOn} setOn={translated ? undefined : setFaqsOn} locked={locked} errors={errors} />}
+                {video && <Scenes list={scenes} set={setScenes} locked={locked} errors={errors} name={i.title} />}
+                {(product || webPage) && <Faqs list={faqs} set={setFaqs} on={faqsOn} setOn={listing ? setFaqsOn : undefined} locked={locked} errors={errors} />}
                 {!locked && !outreach && !translated && i.status !== 'scheduled' && (
                     <Card title="Not what you wanted?">
                         <form className="flex flex-col gap-3.5" onSubmit={(e) => { e.preventDefault(); send({ path: `${path}/rewrite`, body: { wish: wish || null }, say: 'Written again', then: () => setWish('') }); }}>
                             {!listing && <Field label="What should be different? (optional)" value={wish} onValue={setWish} placeholder="Shorter, and mention free delivery" />}
                             <Button submit busy={now === `${path}/rewrite`}>Write it again</Button>
-                            <Mut small>Uses 1 AI credit and replaces the text above. The old text is kept under Earlier versions.</Mut>
+                            <Mut small>Uses {many(CREDITS[i.type] ?? 1, 'AI credit')} and replaces the text above. The old text is kept under Earlier versions.</Mut>
                         </form>
                     </Card>
                 )}
@@ -285,6 +361,53 @@ function EditorForm({ i }: { i: Item }) {
                 {i.versions.length > 0 && <Versions i={i} locked={locked} changed={changed} />}
             </Split>
         </Page>
+    );
+}
+
+const safe = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+/** Plain text with "## " headings, as code for the editor of a shop or blog. */
+function html(body: string, faqs: Faq[]): string {
+    const parts: string[] = [];
+    let text: string[] = [];
+    const close = () => { if (text.length) parts.push(`<p>${text.map(safe).join('<br>')}</p>`); text = []; };
+    for (const line of body.split('\n').map((x) => x.trim())) {
+        if (line.startsWith('## ')) { close(); parts.push(`<h2>${safe(line.slice(3))}</h2>`); } else if (line) text.push(line); else close();
+    }
+    close();
+    return [...parts, ...(faqs.length ? ['<h2>Common questions</h2>', ...faqs.map((f) => `<h3>${safe(f.question)}</h3>\n<p>${safe(f.answer)}</p>`)] : [])].join('\n');
+}
+
+const clock = (n: number) => `00:${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')},000`;
+/** The parts of a video. What is said also becomes the subtitles. */
+function Scenes({ list, set, locked, errors, name }: { list: Scene[]; set: (l: Scene[]) => void; locked: boolean; errors: Record<string, string>; name: string }) {
+    const change = (k: number, patch: Partial<Scene>) => set(list.map((x, i) => (i === k ? { ...x, ...patch } : x)));
+    const starts = list.map((_, k) => list.slice(0, k).reduce((n, s) => n + (s.seconds || 0), 0));
+    const total = list.reduce((n, s) => n + (s.seconds || 0), 0);
+    const subtitles = () => {
+        const text = list.map((s, k) => ({ ...s, from: starts[k] })).filter((s) => s.words.trim()).map((s, k) => `${k + 1}\n${clock(s.from)} --> ${clock(s.from + s.seconds)}\n${s.words.trim()}\n`).join('\n');
+        const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([text], { type: 'text/plain' })), download: `${name.replace(/[^\p{L}\p{N}]+/gu, '-').slice(0, 60) || 'video'}.srt` });
+        a.click();
+        URL.revokeObjectURL(a.href);
+    };
+    return (
+        <Card title={`Scenes, ${many(total, 'second')}`} action={list.some((s) => s.words.trim()) && <Button onClick={subtitles}>Save subtitles</Button>}>
+            <Mut>Film one scene after the other. Most video apps can open the subtitles file.</Mut>
+            <fieldset disabled={locked} className="flex flex-col gap-4">
+                {list.map((s, k) => {
+                    const fast = s.words.trim().split(/\s+/).filter(Boolean).length > s.seconds * 3;
+                    return (
+                        <div key={k} className="border-line flex flex-col gap-2.5 rounded-lg border p-3.5">
+                            <Row between><b>Scene {k + 1}, {starts[k]} to {starts[k] + (s.seconds || 0)} seconds</b>{!locked && <Button onClick={() => set(list.filter((_, i) => i !== k))} label={`Remove scene ${k + 1}`}>Remove</Button>}</Row>
+                            <Field label="Seconds" type="number" min={1} max={60} value={s.seconds || ''} onValue={(x) => change(k, { seconds: Number(x) })} error={errors[`scenes.${k}.seconds`]} />
+                            <Area label="What you see" rows={2} value={s.picture} onValue={(picture) => change(k, { picture })} />
+                            <Area label="What is said" rows={2} value={s.words} onValue={(words) => change(k, { words })} hint={fast ? 'This is a lot to say in such a short time.' : undefined} />
+                        </div>
+                    );
+                })}
+                {!locked && list.length < 12 && <Button onClick={() => set([...list, { seconds: 5, picture: '', words: '' }])}>Add a scene</Button>}
+            </fieldset>
+            {!locked && <Mut small>Press Save above to keep your changes.</Mut>}
+        </Card>
     );
 }
 
@@ -380,7 +503,7 @@ function Faqs({ list, set, on, setOn, locked, errors }: { list: Faq[]; set: (l: 
     const change = (k: number, patch: Partial<Faq>) => set(list.map((x, i) => (i === k ? { ...x, ...patch } : x)));
     return (
         <Card title="Common questions">
-            <Mut>Buyers read these below the description. Every answer must be true.</Mut>
+            <Mut>People read these below the text. Every answer must be true.</Mut>
             <fieldset disabled={locked} className="flex flex-col gap-4">
                 {list.map((x, k) => (
                     <div key={k} className="border-line flex flex-col gap-2.5 rounded-lg border p-3.5">

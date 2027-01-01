@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Tenant;
 
+use App\Agent\Agent;
 use App\Ai\Prompts;
 use App\Ai\Writer;
 use App\Approvals\Approvals;
@@ -20,6 +21,7 @@ use App\Models\Product;
 use App\Models\ResearchProject;
 use App\Models\TextRating;
 use App\Pictures\Pictures;
+use App\Platform\Features;
 use App\Studio\Comments;
 use App\Studio\Ratings;
 use App\Studio\Versions;
@@ -80,10 +82,42 @@ class StudioController extends Controller
         if ($source && (! in_array($source->status, ['approved', 'scheduled', 'published'], true) || in_array($source->type, ['listing', 'translated_listing', 'outreach'], true))) {
             throw new UserError('Approve this text first. Then it can be reworked for other channels.');
         }
-        $item = $this->writer->content($data['type'], null, $data['brief'], $product, $find(Campaign::class, 'campaign_id'), $source, $data['language'] ?? $source->meta['language'] ?? null);
-        $item->update(['meta' => ($item->meta ?? []) + array_filter(['image_url' => $product?->images[0] ?? null, 'link' => $product?->url])]);
+        $this->assertLong([$data['type']]);
+        $item = $this->writer->idea($data['type'], $data['brief'], $product, $find(Campaign::class, 'campaign_id'), $source, $data['language'] ?? $source->meta['language'] ?? null);
 
         return response()->json($item->only(['id']), 201);
+    }
+
+    /** One idea as several texts. The agent writes them in the background. */
+    public function several(Request $request, Agent $agent)
+    {
+        $data = $request->validate(['types' => 'required|array|min:1|max:9', 'types.*' => ['distinct', Rule::in(array_keys(Prompts::CONTENT_TYPES))], 'brief' => 'required|string|max:1000', 'product_id' => 'nullable|integer', 'campaign_id' => 'nullable|integer', 'language' => ['nullable', Rule::in(Prompts::LANGUAGES)]], ['types.required' => 'Choose at least one text.']);
+        $this->assertLong($data['types']);
+        $product = empty($data['product_id']) ? null : Product::findOrFail($data['product_id']);
+        $campaign = empty($data['campaign_id']) ? null : Campaign::findOrFail($data['campaign_id']);
+
+        return response()->json($agent->texts($data['types'], $data['brief'], $product?->id, $data['language'] ?? null, $campaign?->id)->only(['id']), 201);
+    }
+
+    private function assertLong(array $types): void
+    {
+        if (array_intersect($types, array_keys(Prompts::CREDITS)) && ! Features::on('long', app(TenantContext::class)->tenant())) {
+            throw new UserError('Long texts and video scripts are not part of your plan right now.');
+        }
+    }
+
+    public function words()
+    {
+        return BrandProfile::firstOrCreate()->words ?? [];
+    }
+
+    public function saveWords(Request $request)
+    {
+        $data = $request->validate(['words' => 'present|array|max:100', 'words.*.word' => 'required|string|max:80|distinct:ignore_case', 'words.*.in' => ['present', 'array:'.implode(',', Prompts::LANGUAGES)], 'words.*.in.*' => 'nullable|string|max:80'], ['words.*.word.required' => 'Enter your own word, or remove this line.', 'words.*.word.distinct' => 'This word is in the list twice.']);
+        $words = array_map(fn ($w) => ['word' => trim($w['word']), 'in' => array_filter(array_map(fn ($x) => trim((string) $x), $w['in']))], $data['words']);
+        BrandProfile::firstOrCreate()->update(['words' => $words]);
+
+        return $words;
     }
 
     public function show(ContentItem $item)
@@ -106,6 +140,7 @@ class StudioController extends Controller
             'title' => 'required|string|max:250', 'body' => 'nullable|string|max:20000', 'scheduled_at' => 'nullable|date', 'link' => 'nullable|url:http,https|max:500', 'image_url' => 'nullable|url:http,https|max:1000', 'campaign_id' => 'nullable|integer',
             'meta_title' => 'nullable|string|max:250', 'meta_description' => 'nullable|string|max:500', 'hashtags' => 'nullable|array|max:20', 'hashtags.*' => 'string|max:80',
             'faqs' => 'sometimes|array|max:10', 'faqs.*.question' => 'required|string|max:300', 'faqs.*.answer' => 'required|string|max:1500', 'faqs_off' => 'sometimes|boolean',
+            'scenes' => 'sometimes|array|max:12', 'scenes.*.seconds' => 'required|integer|between:1,60', 'scenes.*.picture' => 'nullable|string|max:500', 'scenes.*.words' => 'nullable|string|max:600',
             'destination' => 'nullable|array:manual,account_id,target', 'destination.manual' => 'boolean', 'destination.account_id' => 'integer', 'destination.target' => 'string|max:190',
             'answers' => 'nullable|array', 'answers.*' => 'in:yes,no',
         ]);
@@ -118,7 +153,8 @@ class StudioController extends Controller
         $before = Versions::wording($item);
         $this->approvals->withdraw($item);
         $meta = array_filter(array_intersect_key($data, array_flip(['link', 'image_url', 'meta_title', 'meta_description', 'hashtags']))) + array_diff_key($item->meta ?? [], array_filter(array_intersect_key($data, array_flip(['link', 'image_url'])), 'is_null'));
-        $meta = array_filter(array_intersect_key($data, ['faqs' => 1, 'faqs_off' => 1])) + array_diff_key($meta, array_intersect_key($data, ['faqs' => 1, 'faqs_off' => 1]));
+        $lists = array_intersect_key($data, ['faqs' => 1, 'faqs_off' => 1, 'scenes' => 1]);
+        $meta = array_filter($lists) + array_diff_key($meta, $lists);
         $place = $data['destination'] ?? null;
         $item->fill(['title' => $data['title'], 'body' => $data['body'] ?? '', 'scheduled_at' => $data['scheduled_at'] ?? null, 'campaign_id' => $data['campaign_id'] ?? null, 'meta' => $meta, 'status' => 'draft', 'due_notified_at' => null]);
         if ($item->questions) {
@@ -144,6 +180,7 @@ class StudioController extends Controller
         if (in_array($item->status, ['published', 'scheduled'], true) || in_array($item->type, ['translated_listing', 'outreach'], true)) {
             throw new UserError('This text cannot be written again.');
         }
+        $this->assertLong([$item->type]);
         $new = $item->type === 'listing' && $item->product ? $this->writer->listing($item->product) : $this->writer->content($item->type, $item->channel, trim(($item->meta['brief'] ?? $item->title)." {$wish}"), $item->product, $item->campaign, null, $item->meta['language'] ?? null);
         $before = Versions::wording($item);
         $this->approvals->withdraw($item);

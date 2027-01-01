@@ -39,7 +39,16 @@ class Prompts
         'social_caption' => 'a social media post', 'pin' => 'a Pinterest Pin with a title of at most 100 characters', 'email' => 'a marketing e-mail for subscribers who agreed to get mail',
         'blog_outline' => 'a blog post outline with section headings and key points', 'ad_copy' => 'three short ad texts',
         'creative_brief' => 'a creative brief for a photographer or designer, with image sizes for the channel',
+        'blog_post' => 'a complete blog post of 700 to 1,000 words', 'landing_page' => 'the full text of one landing page that leads to a single action', 'video_script' => 'a script for a short vertical video of about 30 seconds',
     ];
+
+    public const NAMES = ['social_caption' => 'Social post', 'pin' => 'Pin', 'email' => 'E-mail', 'blog_outline' => 'Blog outline', 'ad_copy' => 'Ad copy', 'creative_brief' => 'Photo brief', 'blog_post' => 'Blog post', 'landing_page' => 'Landing page', 'video_script' => 'Video script'];
+
+    /** Longer work costs more than the usual one credit. Kept the same as CREDITS in resources/js/tenant/types.ts. */
+    public const CREDITS = ['blog_post' => 3, 'landing_page' => 3, 'video_script' => 2];
+
+    /** Texts for a page of their own, with a title for search engines and questions. */
+    public const PAGES = ['blog_post', 'landing_page'];
 
     /** Kept the same as LANGUAGES in resources/js/tenant/types.ts. */
     public const LANGUAGES = ['English', 'Hindi', 'Gujarati', 'Marathi', 'Bengali', 'Tamil', 'Telugu', 'German', 'French', 'Spanish', 'Italian', 'Dutch', 'Portuguese', 'Polish', 'Swedish', 'Danish', 'Turkish', 'Arabic', 'Japanese', 'Korean', 'Chinese'];
@@ -136,13 +145,45 @@ class Prompts
         return ['confirmed_facts' => $p->facts ?? [], 'not_true' => $p->not_true ?? []];
     }
 
-    public function content(string $type, ?string $channel, string $brief, ?Product $product = null, ?Campaign $campaign = null, ?ContentItem $source = null, ?string $language = null): AiRequest
+    /** @param list<array{url: string, title: string, description: string, text: string}> $pages What a blog post may refer to */
+    public function content(string $type, ?string $channel, string $brief, ?Product $product = null, ?Campaign $campaign = null, ?ContentItem $source = null, ?string $language = null, array $pages = []): AiRequest
     {
+        $long = [
+            'blog_post' => ' body starts with a short introduction. Every section begins with its heading on a line of its own that starts with "## "; use no other Markdown. Use sources only for general knowledge about the topic, always in your own words, and never say anything about our products that is only in a source. sources_used lists the index of each source you really used. If sources is empty, write only what follows from the other data.',
+            'landing_page' => ' body has a first line that says what the visitor gets, then 3 to 5 sections. Every section begins with its heading on a line of its own that starts with "## "; use no other Markdown. The last line is the text of the button, at most 5 words.',
+            'video_script' => ' body is the text that is posted with the video. scenes are 3 to 8 parts in order: seconds is how long one lasts as a whole number, picture says what is seen and can be filmed with a phone, words are what is said and shown as subtitles, at most 2 words for each second. The first scene makes people stay and lasts at most 3 seconds.',
+        ][$type] ?? '';
+        $long .= in_array($type, self::PAGES, true) ? ' meta_title has at most 60 characters and meta_description at most 155. faqs are 3 to 5 questions a reader would really ask, answered only from the data and not repeated in body; leave them out if the data cannot answer any.' : '';
         $subject = $product->title ?? $campaign->name ?? Str::limit($brief, 60);
 
-        return $this->make('content', 'Write '.self::CONTENT_TYPES[$type].($channel ? " for {$channel}" : '').'.'.($source ? ' Rework approved_text for this channel: keep its message and its facts, add no new ones, and change length, opening and form so it does not read like a copy.' : ' Follow the brief and the brand voice.').$this->in($language).' image_idea says in one sentence which photo fits. In to_confirm list any fact you used that the data does not clearly state.',
-            ['brief' => $brief, 'team_remarks' => self::remarks(), 'tried' => Experiments::tried(), 'approved_text' => $source?->only(['title', 'body']), 'product' => $product ? $product->only(['title', 'description', 'price', 'currency', 'url']) + self::known($product) : null, 'campaign' => $campaign?->only(['name', 'objective', 'channel', 'landing_url'])],
-            self::contentShape(), fn () => $this->draft($type, $source && $source->body ? Str::limit($source->body, 600) : $brief, $subject, $product->url ?? $campaign->landing_url ?? null));
+        return $this->make('content', 'Write '.self::CONTENT_TYPES[$type].($channel ? " for {$channel}" : '').'.'.$long.($source ? ' Rework approved_text for this channel: keep its message and its facts, add no new ones, and change length, opening and form so it does not read like a copy.' : ' Follow the brief and the brand voice.').$this->in($language).' image_idea says in one sentence which photo fits. In to_confirm list any fact you used that the data does not clearly state.',
+            ['brief' => $brief] + ($type === 'blog_post' ? ['sources' => array_map(fn ($s, $i) => ['index' => $i] + array_intersect_key($s, ['url' => 1, 'title' => 1]) + ['text' => mb_substr($s['text'], 0, 4000)], $pages, array_keys($pages))] : []) + $this->words($language, "{$brief} ".($product ? "{$product->title} {$product->description}" : '')." {$source?->body}") + ['team_remarks' => self::remarks(), 'tried' => Experiments::tried(), 'approved_text' => $source?->only(['title', 'body']), 'product' => $product ? $product->only(['title', 'description', 'price', 'currency', 'url']) + self::known($product) : null, 'campaign' => $campaign?->only(['name', 'objective', 'channel', 'landing_url'])],
+            self::contentShape() + match ($type) {
+                'blog_post' => self::PAGE + ['sources_used' => ['integer']], 'landing_page' => self::PAGE, 'video_script' => ['scenes' => [self::SCENE]], default => [],
+            },
+            fn () => isset(self::CREDITS[$type]) ? throw new UserError('A text of this length needs an AI provider, and none is ready right now. Try again later.')
+                : $this->draft($type, $source && $source->body ? Str::limit($source->body, 600) : $brief, $subject, $product->url ?? $campaign->landing_url ?? null),
+            credits: self::CREDITS[$type] ?? 1);
+    }
+
+    private const PAGE = ['meta_title' => 'string', 'meta_description' => 'string', 'faqs' => [['question' => 'string', 'answer' => 'string']]];
+
+    private const SCENE = ['seconds' => 'integer', 'picture' => 'string', 'words' => 'string'];
+
+    /** The shop's own words in another language, as far as they appear in the text. */
+    private function words(?string $language, string $text): array
+    {
+        $list = self::wordsIn($this->brand(), $language, $text);
+
+        return $list ? ['word_list' => $list, 'about_word_list' => "Use exactly these words in {$language}. Only their grammatical ending may change."] : [];
+    }
+
+    /** @return array<string, string> own word => word in this language */
+    public static function wordsIn(?BrandProfile $brand, ?string $language, string $text): array
+    {
+        $rows = $language ? array_filter($brand->words ?? [], fn ($w) => ! empty($w['in'][$language]) && mb_stripos($text, $w['word']) !== false) : [];
+
+        return array_map(fn ($w) => $w['in'][$language], array_column($rows, null, 'word'));
     }
 
     /** A picture request is plain text. It carries the idea and the look of the shop, never prices or people's names. */
@@ -304,11 +345,12 @@ class Prompts
     /** The same text for buyers who speak another language. There is no simple template for this. */
     public function translate(ContentItem $item, string $language): AiRequest
     {
-        $meta = array_intersect_key($item->meta ?? [], array_flip(['meta_title', 'meta_description', 'hashtags', 'faqs']));
+        $meta = array_intersect_key($item->meta ?? [], array_flip(['meta_title', 'meta_description', 'hashtags', 'faqs', 'scenes']));
+        $scenes = isset($meta['scenes']);
 
-        return $this->make('translate', "Translate text into {$language} for buyers who speak it. It should read as if a native speaker wrote it for a shop, not word for word. Keep every fact, number, price, unit, size, product name, brand name and link exactly as it is, and add nothing. meta_title has at most 60 characters and meta_description at most 155. Leave a field empty when it is empty in text.",
-            ['text' => ['title' => $item->title, 'body' => $item->body] + $meta],
-            ['title' => 'string', 'body' => 'string', 'meta_title' => 'string', 'meta_description' => 'string', 'hashtags' => ['string'], 'faqs' => [['question' => 'string', 'answer' => 'string']]],
+        return $this->make('translate', "Translate text into {$language} for buyers who speak it. It should read as if a native speaker wrote it for a shop, not word for word. Keep every fact, number, price, unit, size, product name, brand name and link exactly as it is, and add nothing. meta_title has at most 60 characters and meta_description at most 155. Leave a field empty when it is empty in text.".($scenes ? ' Keep the scenes in their order, with the same seconds.' : '').' Lines that start with "## " are headings and stay headings.',
+            ['text' => ['title' => $item->title, 'body' => $item->body] + $meta] + $this->words($language, $item->title.' '.$item->body.' '.json_encode($meta, JSON_UNESCAPED_UNICODE)),
+            ['title' => 'string', 'body' => 'string', 'meta_title' => 'string', 'meta_description' => 'string', 'hashtags' => ['string'], 'faqs' => [['question' => 'string', 'answer' => 'string']]] + ($scenes ? ['scenes' => [self::SCENE]] : []),
             fn () => throw new UserError('Translating needs an AI provider, and none is ready right now. Try again later.'));
     }
 
@@ -361,7 +403,7 @@ class Prompts
         ];
     }
 
-    private function make(string $task, string $instruction, array $data, array $shape, Closure $template, bool $personal = false): AiRequest
+    private function make(string $task, string $instruction, array $data, array $shape, Closure $template, bool $personal = false, int $credits = 1): AiRequest
     {
         $tenant = $this->context->tenant();
         // The quality check works with a made-up shop, which has no facts of its own.
@@ -371,6 +413,6 @@ class Prompts
         // JSON_HEX_TAG keeps text copied from websites from closing the data block.
         $json = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE);
 
-        return new AiRequest($task, self::RULES, "<data>\n{$json}\n</data>\n\n{$instruction}", Schema::from($shape), $template, $personal);
+        return new AiRequest($task, self::RULES, "<data>\n{$json}\n</data>\n\n{$instruction}", Schema::from($shape), $template, $personal, $credits);
     }
 }

@@ -9,16 +9,24 @@ use App\Http\Controllers\Controller;
 use App\Models\Product;
 use App\Models\Workflow;
 use App\Models\WorkflowRun;
+use App\Models\WorkflowVersion;
+use App\Platform\Features;
 use App\Support\Audit;
 use App\Support\UserError;
 use App\Tenancy\TenantContext;
+use App\Workflows\Versions;
 use App\Workflows\WorkflowEngine;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class AutomationController extends Controller
 {
+    /** Questions inside questions. */
+    private const DEEP = 3;
+
     public function __construct(private WorkflowEngine $engine, private TenantContext $context, private PlanLimits $limits) {}
 
     public function index()
@@ -31,7 +39,33 @@ class AutomationController extends Controller
 
     public function show(Workflow $workflow)
     {
-        return $workflow;
+        $may = $this->context->can('workflows.manage');
+
+        return $workflow->toArray() + ['versions' => Versions::of($workflow), 'address' => $may && $workflow->hook ? url("/webhooks/automation/{$workflow->id}/{$workflow->hook}") : null];
+    }
+
+    /** A new secret address. The old one stops working at once. */
+    public function address(Workflow $workflow)
+    {
+        $workflow->update(['hook' => Str::random(40)]);
+        Audit::log('automation.address', $workflow->name);
+
+        return $this->show($workflow);
+    }
+
+    /** An earlier version as a draft, to look at before it is used. */
+    public function restore(Workflow $workflow, int $version)
+    {
+        Versions::draft($workflow, WorkflowVersion::where('workflow_id', $workflow->id)->where('number', $version)->firstOrFail()->data);
+
+        return $this->show($workflow);
+    }
+
+    public function dropDraft(Workflow $workflow)
+    {
+        $workflow->update(['draft' => null]);
+
+        return $this->show($workflow);
     }
 
     public function useTemplate(string $key)
@@ -67,36 +101,75 @@ class AutomationController extends Controller
     {
         $data = $request->validate([
             'name' => 'required|string|max:120', 'trigger' => ['required', Rule::in(WorkflowEngine::TRIGGERS)], 'daily_limit' => 'required|integer|between:1,500', 'status' => 'required|in:active,paused',
-            'trigger_config' => 'nullable|array:frequency,time,weekday', 'trigger_config.frequency' => 'required_if:trigger,schedule|in:daily,weekly', 'trigger_config.time' => 'required_if:trigger,schedule|date_format:H:i', 'trigger_config.weekday' => 'nullable|integer|between:0,6',
-            ...self::steps(),
-        ]);
+            'trigger_config' => 'nullable|array:frequency,time,weekday,below,percent', 'trigger_config.frequency' => 'required_if:trigger,schedule|in:daily,weekly', 'trigger_config.time' => 'required_if:trigger,schedule|date_format:H:i', 'trigger_config.weekday' => 'nullable|integer|between:0,6',
+            'trigger_config.below' => 'nullable|integer|between:1,100000', 'trigger_config.percent' => 'nullable|integer|between:5,90', 'as_draft' => 'sometimes|boolean',
+        ]) + ['steps' => self::steps($request)];
+        if ($data['trigger'] === 'hook' && ! Features::on('hooks', $this->context->tenant())) {
+            throw new UserError('Starting an automation from outside is not part of your plan right now.');
+        }
+        $draft = $data['as_draft'] ?? false;
+        unset($data['as_draft']);
         if (! $workflow?->exists) {
             return response()->json($this->create($data), 201);
         }
-        $workflow->update($data + ['next_run_at' => $this->next($data)]);
+        if ($draft) {
+            Versions::draft($workflow, $data);
+
+            return $this->show($workflow);
+        }
+        Versions::use($workflow, $data + ['next_run_at' => $this->next($data)] + ($data['trigger'] === 'hook' && ! $workflow->hook ? ['hook' => Str::random(40)] : []));
         Audit::log('automation.saved', $workflow->name);
 
-        return $workflow;
+        return $this->show($workflow);
     }
 
     /** Shows what the steps on screen would do with the newest real event. Nothing is saved, written or sent. */
     public function test(Request $request)
     {
-        $data = $request->validate(['trigger' => ['required', Rule::in(WorkflowEngine::TRIGGERS)], 'product_id' => 'nullable|integer'] + self::steps());
+        $data = $request->validate(['trigger' => ['required', Rule::in(WorkflowEngine::TRIGGERS)], 'product_id' => 'nullable|integer']);
+        $steps = self::steps($request);
         $context = isset($data['product_id']) ? WorkflowEngine::about(Product::findOrFail($data['product_id'])) : $this->engine->example($data['trigger']);
 
-        return ['with' => $context['title'] ?? $context['company'] ?? (isset($context['order_id']) ? "Order {$context['total']} {$context['currency']}" : null), 'steps' => $this->engine->preview($data['steps'], $context)];
+        return ['with' => $context['title'] ?? $context['company'] ?? (isset($context['order_id']) ? "Order {$context['total']} {$context['currency']}" : null), 'steps' => $this->engine->preview($steps, $context)];
     }
 
-    private static function steps(): array
+    /** Checks every step, also those behind the answers to a question, and keeps only what is known. */
+    private static function steps(Request $request): array
     {
-        return [
-            'steps' => 'required|array|min:1|max:20', 'steps.*.type' => 'required|in:condition,action,delay',
-            'steps.*.field' => ['required_if:steps.*.type,condition', Rule::in(WorkflowEngine::FIELDS)], 'steps.*.operator' => ['required_if:steps.*.type,condition', Rule::in(WorkflowEngine::OPERATORS)], 'steps.*.value' => 'required_if:steps.*.type,condition|max:200',
+        $raw = $request->validate(['steps' => 'required|array|min:1|max:20'], ['steps.required' => 'Add at least one step.'])['steps'] ? $request->input('steps') : [];
+        $flat = [];
+        $open = function (mixed $steps, int $depth) use (&$open, &$flat) {
+            if (! is_array($steps) || ! array_is_list($steps) || $depth > self::DEEP) {
+                throw ValidationException::withMessages(['steps' => 'Put at most '.self::DEEP.' questions inside each other.']);
+            }
+            foreach ($steps as $s) {
+                $flat[] = is_array($s) ? array_diff_key($s, ['yes' => 1, 'no' => 1]) : [];
+                if (is_array($s) && ($s['type'] ?? '') === 'question') {
+                    $open($s['yes'] ?? [], $depth + 1);
+                    $open($s['no'] ?? [], $depth + 1);
+                }
+            }
+        };
+        $open($raw, 0);
+        $clean = Validator::make(['steps' => $flat], [
+            'steps' => 'max:30', 'steps.*.type' => 'required|in:condition,question,action,delay',
+            'steps.*.field' => ['required_if:steps.*.type,condition,question', Rule::in(WorkflowEngine::FIELDS)], 'steps.*.operator' => ['required_if:steps.*.type,condition,question', Rule::in(WorkflowEngine::OPERATORS)], 'steps.*.value' => 'required_if:steps.*.type,condition,question|max:200',
             'steps.*.minutes' => 'required_if:steps.*.type,delay|integer|between:1,43200',
             'steps.*.action' => ['required_if:steps.*.type,action', Rule::in(WorkflowEngine::ACTIONS)], 'steps.*.text' => 'nullable|string|max:1000', 'steps.*.content_type' => ['nullable', Rule::in(array_keys(Prompts::CONTENT_TYPES))],
             'steps.*.due_in' => 'nullable|integer|between:0,365',
-        ];
+        ], ['steps.max' => 'An automation can have 30 steps.', 'steps.*.value.required_if' => 'A question needs a value to compare with.', 'steps.*.minutes.between' => 'A wait can last from 1 minute to 30 days.', 'steps.*.minutes.required_if' => 'Say how long to wait.'])->validate()['steps'];
+        $i = 0;
+        $close = function (array $steps) use (&$close, &$i, $clean) {
+            $out = [];
+            foreach ($steps as $s) {
+                $step = $clean[$i++];
+                $out[] = $step['type'] === 'question' ? $step + ['yes' => $close($s['yes'] ?? []), 'no' => $close($s['no'] ?? [])] : $step;
+            }
+
+            return $out;
+        };
+
+        return $close($raw);
     }
 
     public function status(Request $request, Workflow $workflow)
@@ -142,7 +215,8 @@ class AutomationController extends Controller
 
     private function create(array $data): Workflow
     {
-        $workflow = $this->limits->within('workflows', fn () => Workflow::create($data + ['next_run_at' => $this->next($data)]));
+        $workflow = $this->limits->within('workflows', fn () => Workflow::create($data + ['version' => 0, 'next_run_at' => $this->next($data), 'hook' => $data['trigger'] === 'hook' ? Str::random(40) : null]));
+        Versions::keep($workflow);
         Audit::log('automation.saved', $workflow->name);
 
         return $workflow;
@@ -150,6 +224,10 @@ class AutomationController extends Controller
 
     private function next(array $data): mixed
     {
+        if ($data['trigger'] === 'sales.dropped') {
+            return WorkflowEngine::nextRun(['time' => '08:00'], $this->context->tenant()->timezone);
+        }
+
         return $data['trigger'] === 'schedule' ? WorkflowEngine::nextRun($data['trigger_config'] ?? [], $this->context->tenant()->timezone) : null;
     }
 }

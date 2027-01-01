@@ -2,7 +2,9 @@
 
 namespace App\Ai;
 
+use App\Support\SafeHttp;
 use App\Support\UserError;
+use App\Tenancy\TenantContext;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 
@@ -52,5 +54,33 @@ class WebSearch
         }
 
         return collect($rows)->filter(fn ($r) => preg_match('#^https?://#', $r['url'] ?? ''))->map(fn ($r) => ['url' => $r['url'], 'title' => strip_tags($r['title'] ?? $r['url'])])->unique('url')->take($max)->values()->all();
+    }
+
+    /**
+     * Searches and reads what it finds: one page per website, never the shop's own. Nothing found is no error.
+     *
+     * @param  list<string>  $queries
+     * @param  list<string>  $urls  Chosen pages. Then nothing is searched
+     * @return list<array{url: string, title: string, description: string, text: string}>
+     */
+    public function pages(array $queries, array $urls = [], int $most = 5): array
+    {
+        if (! $urls && self::ready()) {
+            foreach (array_slice(array_filter($queries), 0, 3) as $query) {
+                foreach (rescue(fn () => $this->find($query, 5), [], false) as $hit) {
+                    $urls[parse_url($hit['url'], PHP_URL_HOST)] ??= $hit['url'];
+                }
+            }
+            unset($urls[parse_url((string) app(TenantContext::class)->tenant()->shop_url, PHP_URL_HOST) ?: '-']);
+        }
+        $pages = [];
+        foreach (array_slice(array_values($urls), 0, $most + 3) as $url) {
+            $page = count($pages) < $most ? rescue(fn () => SafeHttp::page($url), report: false) : null;
+            if ($page && mb_strlen($page['text']) > 200) {
+                $pages[] = array_intersect_key($page, ['url' => 1, 'title' => 1, 'description' => 1, 'text' => 1]);
+            }
+        }
+
+        return $pages;
     }
 }

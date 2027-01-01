@@ -1,6 +1,7 @@
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useSend } from '../lib/api';
-import { Pill, Tabs } from '../lib/ui';
+import { search, useGet, useSend } from '../lib/api';
+import { Button, Field, Line, Load, Mut, Pill, Rows, Tabs, type Paged } from '../lib/ui';
 import { useMe } from './me';
 import { scoreTone, STATUS } from './types';
 
@@ -26,4 +27,17 @@ const AREAS = {
 export function AreaTabs({ area, open }: { area: keyof typeof AREAS; open: string }) {
     const { has } = useMe();
     return <Tabs items={(AREAS[area] as [string, string, string?][]).filter(([, , part]) => !part || has(part)).map(([name, to]) => [name, to, to === open])} />;
+}
+
+/** Finds one product by its name or SKU. */
+export function PickProduct({ pick, busy, action = 'Start' }: { pick: (p: { id: number; title: string }) => void; busy: boolean; action?: string }) {
+    const [words, setWords] = useState('');
+    const q = useGet<{ page: Paged<{ id: number; title: string }> }>(`/products${search({ search: words.trim() })}`);
+    return (
+        // Enter only searches here. It must not send the form around it.
+        <div className="flex flex-col gap-3" onKeyDown={(e) => { if (e.key === 'Enter' && e.target instanceof HTMLInputElement) e.preventDefault(); }}>
+            <Field label="Which product?" value={words} onValue={setWords} placeholder="Search by name or SKU" />
+            <Load q={q}>{(d) => (d.page.data.length ? <Rows>{d.page.data.slice(0, 6).map((p) => <Line key={p.id} title={p.title}><Button disabled={busy} onClick={() => pick({ id: p.id, title: p.title })} label={`${action} ${p.title}`}>{action}</Button></Line>)}</Rows> : <Mut>No product has this name.</Mut>)}</Load>
+        </div>
+    );
 }

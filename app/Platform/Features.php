@@ -17,6 +17,8 @@ class Features
         'profit' => ['Profit and planning', 'What stays of all sales, what a new price would mean, and a forecast'],
         'ads' => ['Ads page', 'The ads of Meta and Google side by side, with warnings'],
         'review' => ['Product page check', 'Why visitors may not buy on a product page'],
+        'long' => ['Blog posts, landing pages and video scripts', 'Long texts that use 2 or 3 AI credits each'],
+        'hooks' => ['Automations started from outside', 'Another system can start an automation with a secret web address'],
         'ask' => ['Questions about the shop', 'Answers to questions from the figures of the shop'],
     ];
 

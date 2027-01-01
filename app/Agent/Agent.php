@@ -119,6 +119,14 @@ class Agent
         return $this->start('listings', 'Better listings for '.count($ids).(count($ids) === 1 ? ' product' : ' products'), $steps, []);
     }
 
+    /** One idea as several texts. @param list<string> $types */
+    public function texts(array $types, string $brief, ?int $productId, ?string $language, ?int $campaignId = null): AgentRun
+    {
+        $args = array_filter(['brief' => $brief, 'product_id' => $productId, 'campaign_id' => $campaignId, 'language' => $language]);
+
+        return $this->start('texts', mb_strimwidth("Texts about: {$brief}", 0, 200, '…'), array_map(fn ($type) => ['key' => 'text', 'title' => Prompts::NAMES[$type], 'about' => 'Uses '.(Prompts::CREDITS[$type] ?? 1).' AI credit'.(isset(Prompts::CREDITS[$type]) ? 's' : ''), 'args' => ['type' => $type] + $args, 'status' => 'todo', 'note' => null, 'link' => null], $types), []);
+    }
+
     /** Work from the plan of a week. @param list<array{key: string, args: array, title: string, about: string}> $steps */
     public function tasks(string $title, array $steps): AgentRun
     {
@@ -163,7 +171,7 @@ class Agent
     /** Which rule a step belongs to. Learning about the shop is always allowed: nothing works without it. */
     public static function kindOf(string $step): string
     {
-        return in_array($step, ['listings', 'content', 'outreach'], true) ? 'drafts' : ($step === 'prices' ? 'prices' : 'research');
+        return in_array($step, ['listings', 'content', 'text', 'outreach'], true) ? 'drafts' : ($step === 'prices' ? 'prices' : 'research');
     }
 
     /** Starts a plan the owner has looked at. */

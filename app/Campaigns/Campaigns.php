@@ -23,7 +23,9 @@ class Campaigns
     /** Tells automations about a new status. */
     public function moved(Campaign $campaign): void
     {
-        $this->workflows->fire('campaign.status_changed', ['campaign_id' => $campaign->id, 'title' => $campaign->name, 'status' => $campaign->status], "campaign:{$campaign->id}:{$campaign->status}:".$campaign->updated_at->getTimestamp());
+        $about = ['campaign_id' => $campaign->id, 'title' => $campaign->name, 'status' => $campaign->status];
+        $key = "campaign:{$campaign->id}:{$campaign->status}:".$campaign->updated_at->getTimestamp();
+        $this->workflows->fireAll([['campaign.status_changed', $about, $key], ...($campaign->status === 'finished' ? [['campaign.ended', $about, $key]] : [])]);
     }
 
     /** Starts and ends campaigns on the days their owner chose. A paused one stays as it is. */

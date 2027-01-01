@@ -33,7 +33,6 @@ use App\Models\Workflow;
 use App\Platform\Features;
 use App\Platform\Providers;
 use App\Reports\Metrics;
-use App\Support\SafeHttp;
 use App\Support\UserError;
 use App\Tenancy\TenantContext;
 use App\Workflows\WorkflowEngine;
@@ -65,7 +64,7 @@ class Specialists
 
         return match ($key) {
             'prices' => $this->prices($args), 'business' => $this->business(), 'brand' => $this->brand(), 'market' => $this->market(), 'keywords' => $this->keywords(), 'competitors' => $this->competitors(),
-            'listings' => $this->listings($args), 'buyers' => $this->buyers($args), 'outreach' => $this->outreach($args), 'content' => $this->content($args), 'campaigns' => $this->campaigns($args),
+            'listings' => $this->listings($args), 'buyers' => $this->buyers($args), 'outreach' => $this->outreach($args), 'content' => $this->content($args), 'text' => $this->text($args), 'campaigns' => $this->campaigns($args),
             'automations' => $this->automations(), 'research' => $this->research($args), 'task' => $this->task($args), 'results' => $this->results(), 'plan' => $this->plan(),
         };
     }
@@ -325,6 +324,14 @@ class Specialists
         return [implode(' and ', array_filter([$this->many(count($items) - $mails, 'post'), $mails ? $this->many($mails, 'e-mail') : null])).", from {$scheduled[0]->format('j M')} to ".end($scheduled)->format('j M'), '/studio/calendar'];
     }
 
+    /** One text the owner asked for, out of several from the same idea. */
+    private function text(array $args): array
+    {
+        $item = $this->writer->idea($args['type'], $args['brief'], Product::find($args['product_id'] ?? 0), Campaign::find($args['campaign_id'] ?? 0), language: $args['language'] ?? null);
+
+        return [Str::limit($item->title, 110), "/studio/{$item->id}"];
+    }
+
     private function campaigns(array $args): array
     {
         $text = (string) ($args['text'] ?? '');
@@ -409,27 +416,8 @@ class Specialists
 
     public function investigate(ResearchProject $project, array $queries): void
     {
-        $urls = $project->source_urls ?? [];
-        $web = Agent::rules($this->context->tenant())['sources']['web'];
-        if (! $urls && $web && WebSearch::ready()) {
-            foreach (array_slice(array_filter($queries), 0, 3) as $query) {
-                foreach (rescue(fn () => app(WebSearch::class)->find($query, 5), [], false) as $hit) {
-                    $urls[parse_url($hit['url'], PHP_URL_HOST)] ??= $hit['url']; // One page per website.
-                }
-            }
-            $own = parse_url((string) $this->context->tenant()->shop_url, PHP_URL_HOST);
-            unset($urls[$own]);
-        }
-        $sources = [];
-        foreach (array_slice(array_values($urls), 0, 8) as $url) {
-            if (count($sources) >= 5) {
-                break;
-            }
-            $page = rescue(fn () => SafeHttp::page($url), report: false);
-            if ($page && mb_strlen($page['text']) > 200) {
-                $sources[] = ['url' => $page['url'], 'title' => $page['title'], 'description' => $page['description'], 'text' => $page['text']];
-            }
-        }
+        $chosen = $project->source_urls ?? [];
+        $sources = $chosen || Agent::rules($this->context->tenant())['sources']['web'] ? app(WebSearch::class)->pages($queries, $chosen) : [];
         $before = $project->findings;
         try {
             $findings = $this->ai->run($this->prompts->research((string) $project->question, $project->category, $project->country, $sources, $before))->data;

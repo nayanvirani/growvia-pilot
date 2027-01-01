@@ -11,7 +11,7 @@ class Resizer
     ];
 
     /** The size each kind of text uses first. */
-    public const FOR_TYPE = ['social_caption' => '1080x1080', 'pin' => '1000x1500', 'email' => '1200x630', 'blog_outline' => '1200x630', 'ad_copy' => '1080x1080', 'creative_brief' => '1080x1080'];
+    public const FOR_TYPE = ['social_caption' => '1080x1080', 'pin' => '1000x1500', 'email' => '1200x630', 'blog_outline' => '1200x630', 'ad_copy' => '1080x1080', 'creative_brief' => '1080x1080', 'blog_post' => '1200x630', 'landing_page' => '1200x630', 'video_script' => '1080x1920'];
 
     /** Checked before decoding, so a small file that unfolds into a huge picture cannot fill the memory. */
     public static function readable(string $bytes): bool

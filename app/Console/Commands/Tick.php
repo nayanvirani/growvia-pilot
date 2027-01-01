@@ -67,11 +67,15 @@ class Tick extends Command
                 RunWorkflow::dispatch($run->id, $run->tenant_id);
             }
         }
-        foreach ($on(Workflow::class)->with('tenant')->where('status', 'active')->where('trigger', 'schedule')->where('next_run_at', '<=', now())->get() as $workflow) {
+        foreach ($on(Workflow::class)->with('tenant')->where('status', 'active')->whereIn('trigger', ['schedule', 'sales.dropped'])->where('next_run_at', '<=', now())->get() as $workflow) {
             rescue(fn () => $context->run($workflow->tenant, function () use ($workflow, $engine) {
                 $due = $workflow->next_run_at;
                 $workflow->update(['next_run_at' => WorkflowEngine::nextRun($workflow->trigger_config ?? [], $workflow->tenant->timezone)]);
-                $engine->start($workflow, [], 'schedule:'.$due->getTimestamp());
+                if ($workflow->trigger === 'schedule') {
+                    $engine->start($workflow, [], 'schedule:'.$due->getTimestamp());
+                } elseif (($drop = WorkflowEngine::drop()) && $drop['change'] >= ($workflow->trigger_config['percent'] ?? 20)) {
+                    $engine->start($workflow, $drop, 'drop:'.now()->format('o-W')); // Once a week, however long it lasts.
+                }
             }));
         }
 

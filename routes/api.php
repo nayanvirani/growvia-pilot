@@ -275,6 +275,7 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['competitor'
         Route::post('/content/{item}/comments', 'comment')->middleware('throttle:30,1');
         Route::delete('/content/{item}/comments/{comment}', 'deleteComment')->whereNumber('comment');
         Route::get('/brand', 'brand');
+        Route::get('/brand/words', 'words');
         Route::get('/campaigns', 'campaigns');
         Route::get('/campaigns/{campaign}', 'campaign');
         Route::middleware('can.do:content.write')->group(function () {
@@ -289,7 +290,9 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['competitor'
             Route::post('/content/{item}/posted', 'posted');
             Route::delete('/content/{item}', 'destroy');
             Route::post('/content/{item}/rating', 'rate')->middleware('throttle:30,1');
+            Route::post('/content/several', 'several')->middleware('throttle:ai');
             Route::put('/brand', 'saveBrand');
+            Route::put('/brand/words', 'saveWords');
             Route::delete('/brand/remarks/{rating}', 'forgetRemark')->whereNumber('rating');
             Route::post('/campaigns', 'saveCampaign');
             Route::put('/campaigns/{campaign}', 'saveCampaign');
@@ -308,6 +311,9 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['competitor'
             Route::post('/templates/{key}', 'useTemplate');
             Route::put('/{workflow}', 'save');
             Route::post('/{workflow}/status', 'status');
+            Route::post('/{workflow}/address', 'address')->middleware('feature:hooks');
+            Route::post('/{workflow}/versions/{version}/restore', 'restore')->whereNumber('version');
+            Route::delete('/{workflow}/draft', 'dropDraft');
             Route::post('/{workflow}/run', 'run');
             Route::post('/runs/{run}/retry', 'retry');
             Route::delete('/{workflow}', 'destroy');

@@ -13,7 +13,7 @@ use Illuminate\Http\Request;
 
 class ApprovalController extends Controller
 {
-    private const GROUPS = ['listings' => ['publish_product'], 'posts' => ['publish_channel', 'approve_content'], 'messages' => ['send_outreach'], 'prices' => ['change_price']];
+    private const GROUPS = ['listings' => ['publish_product'], 'posts' => ['publish_channel', 'approve_content', 'pause_posts'], 'messages' => ['send_outreach'], 'prices' => ['change_price']];
 
     public function __construct(private Approvals $approvals) {}
 

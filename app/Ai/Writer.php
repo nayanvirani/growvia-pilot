@@ -2,6 +2,7 @@
 
 namespace App\Ai;
 
+use App\Agent\Agent;
 use App\Catalog\Facts;
 use App\Catalog\Keywords;
 use App\Growth\Knowledge;
@@ -11,6 +12,7 @@ use App\Models\ContentItem;
 use App\Models\Lead;
 use App\Models\Product;
 use App\Support\Audit;
+use App\Tenancy\TenantContext;
 
 /** Turns AI answers into drafts people can review. */
 class Writer
@@ -27,8 +29,14 @@ class Writer
 
     public function content(string $type, ?string $channel, string $brief, ?Product $product = null, ?Campaign $campaign = null, ?ContentItem $parent = null, ?string $language = null): ContentItem
     {
-        $answer = $this->ai->run($this->prompts->content($type, $channel, $brief, $product, $campaign, $parent, $language));
-        $item = $this->piece($type, $channel, $answer->data, ['product_id' => $product?->id, 'campaign_id' => $campaign?->id, 'parent_id' => $parent?->id], $brief);
+        $pages = $type === 'blog_post' ? $this->sources($brief, $product) : [];
+        $answer = $this->ai->run($this->prompts->content($type, $channel, $brief, $product, $campaign, $parent, $language, $pages));
+        $d = $answer->data;
+        $more = array_filter([
+            'meta_title' => mb_substr($d['meta_title'] ?? '', 0, 250), 'meta_description' => mb_substr($d['meta_description'] ?? '', 0, 500), 'faqs' => array_slice($d['faqs'] ?? [], 0, 10),
+            'scenes' => self::scenes($d['scenes'] ?? []), 'sources' => array_values(array_map(fn ($s) => ['title' => mb_substr($s['title'] ?: $s['url'], 0, 250), 'url' => $s['url']], array_intersect_key($pages, array_flip($d['sources_used'] ?? [])))),
+        ]);
+        $item = $this->piece($type, $channel, $d, ['product_id' => $product?->id, 'campaign_id' => $campaign?->id, 'parent_id' => $parent?->id], $brief, $more);
         if ($language && $answer->model !== 'templates') { // A template only repeats the words of the brief.
             $item->update(['meta' => $item->meta + ['language' => $language]]);
         }
@@ -36,19 +44,46 @@ class Writer
         return $item;
     }
 
+    /** One idea, as a draft of its own with the picture and address of the product. */
+    public function idea(string $type, string $brief, ?Product $product, ?Campaign $campaign = null, ?ContentItem $parent = null, ?string $language = null): ContentItem
+    {
+        $item = $this->content($type, null, $brief, $product, $campaign, $parent, $language);
+        $item->update(['meta' => ($item->meta ?? []) + array_filter(['image_url' => $product?->images[0] ?? null, 'link' => $product?->url])]);
+
+        return $item;
+    }
+
+    /** Pages a blog post may refer to. Without a web search, or when the owner does not want it, the post is written without. */
+    private function sources(string $brief, ?Product $product): array
+    {
+        return Agent::rules(app(TenantContext::class)->tenant())['sources']['web'] ? app(WebSearch::class)->pages([trim(mb_substr($brief, 0, 200).' '.($product ? $product->title : ''))], most: 4) : [];
+    }
+
+    private static function scenes(array $scenes): array
+    {
+        return array_map(fn ($s) => ['seconds' => max(1, min(60, $s['seconds'])), 'picture' => mb_substr($s['picture'], 0, 500), 'words' => mb_substr($s['words'], 0, 600)], array_slice($scenes, 0, 12));
+    }
+
     /** A listing in another language is for the owner to use: the shop keeps its own text. */
     public function translate(ContentItem $from, string $language): ContentItem
     {
         $d = $this->ai->run($this->prompts->translate($from, $language))->data;
         $old = $from->meta ?? [];
-        $kept = array_diff_key(array_intersect_key($old, array_flip(['brief', 'image_idea', 'link', 'image_url', 'faqs_off'])), str_contains($old['image_url'] ?? '', '/media/') ? ['image_url' => 1] : []);
-        $new = ['meta_title' => mb_substr($d['meta_title'], 0, 250), 'meta_description' => mb_substr($d['meta_description'], 0, 500), 'hashtags' => array_slice($d['hashtags'], 0, 20), 'faqs' => array_slice($d['faqs'], 0, 10)];
+        $kept = array_diff_key(array_intersect_key($old, array_flip(['brief', 'image_idea', 'link', 'image_url', 'faqs_off', 'sources'])), str_contains($old['image_url'] ?? '', '/media/') ? ['image_url' => 1] : []);
+        $new = ['meta_title' => mb_substr($d['meta_title'], 0, 250), 'meta_description' => mb_substr($d['meta_description'], 0, 500), 'hashtags' => array_slice($d['hashtags'], 0, 20), 'faqs' => array_slice($d['faqs'], 0, 10),
+            'scenes' => array_map(fn ($s, $i) => ['seconds' => $old['scenes'][$i]['seconds'] ?? $s['seconds']] + $s, $s = self::scenes($d['scenes'] ?? []), array_keys($s))];
         $item = $this->save([
             'type' => $from->type === 'listing' ? 'translated_listing' : $from->type, 'channel' => $from->channel, 'product_id' => $from->product_id, 'campaign_id' => $from->campaign_id, 'parent_id' => $from->id,
             'title' => $d['title'], 'body' => $d['body'], 'meta' => array_filter(array_intersect_key($new, array_filter($old)) + $kept) + ['language' => $language],
         ], []);
         if ($wrong = self::numbers($from->title.' '.$from->body.' '.json_encode(array_intersect_key($old, $new), JSON_UNESCAPED_UNICODE), $item->title.' '.$item->body.' '.json_encode(array_intersect_key($item->meta, $new), JSON_UNESCAPED_UNICODE))) {
             $item->update(['warnings' => [...($item->warnings ?? []), ...$wrong]]);
+        }
+        $was = $from->title.' '.$from->body.' '.json_encode($old, JSON_UNESCAPED_UNICODE);
+        $is = $item->title.' '.$item->body.' '.json_encode($item->meta, JSON_UNESCAPED_UNICODE);
+        $other = array_filter(Prompts::wordsIn(BrandProfile::first(), $language, $was), fn ($word) => mb_stripos($is, $word) === false);
+        if ($other) {
+            $item->update(['warnings' => [...($item->warnings ?? []), ...array_map(fn ($own, $word) => "Your word list says “{$word}” for “{$own}”. It is not in this text", array_keys($other), $other)]]);
         }
 
         return $item;
@@ -87,13 +122,13 @@ class Writer
         return $this->save(['type' => 'outreach', 'lead_id' => $lead->id, 'title' => $d['subject'], 'body' => $d['body'], 'meta' => []], []);
     }
 
-    private function piece(string $type, ?string $channel, array $d, array $links, ?string $brief): ContentItem
+    private function piece(string $type, ?string $channel, array $d, array $links, ?string $brief, array $more = []): ContentItem
     {
         $channel ??= match ($type) {
             'social_caption' => 'Facebook', 'pin' => 'Pinterest', 'email' => 'E-mail', default => null
         };
 
-        return $this->save($links + ['type' => $type, 'channel' => $channel, 'title' => $d['title'], 'body' => $d['body'], 'meta' => array_filter(['brief' => $brief, 'hashtags' => $d['hashtags'], 'image_idea' => $d['image_idea']])], $d['to_confirm']);
+        return $this->save($links + ['type' => $type, 'channel' => $channel, 'title' => $d['title'], 'body' => $d['body'], 'meta' => array_filter(['brief' => $brief, 'hashtags' => $d['hashtags'], 'image_idea' => $d['image_idea']]) + $more], $d['to_confirm']);
     }
 
     private function save(array $data, array $confirm): ContentItem
