@@ -18,7 +18,7 @@ class Approval extends Model
 
     protected function casts(): array
     {
-        return ['payload' => 'array', 'original' => 'array', 'undone_at' => 'datetime', 'reviewed_at' => 'datetime', 'executed_at' => 'datetime', 'later_until' => 'datetime', 'held_at' => 'datetime'];
+        return ['payload' => 'array', 'original' => 'array', 'proof' => 'array', 'asked_at' => 'datetime', 'undone_at' => 'datetime', 'reviewed_at' => 'datetime', 'executed_at' => 'datetime', 'later_until' => 'datetime', 'held_at' => 'datetime'];
     }
 
     public function getCanUndoAttribute(): bool

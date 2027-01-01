@@ -33,6 +33,9 @@ class PageChecker
         'no_heading' => ['improve', 'No main heading', 'Each page needs one large heading. Usually the theme adds it.'],
         'no_alt' => ['improve', 'Pictures without a text', 'Describe each picture in a few words. Google and people who cannot see it need that.'],
         'no_product_data' => ['improve', 'No product data for Google', 'Google shows price and stock only when the page carries product data. Most themes have a setting for it.'],
+        'slow' => ['improve', 'The page answers slowly', 'It took longer than 2 seconds until the page began to arrive. Visitors leave. Remove apps or plugins you do not need, or ask your hosting company.'],
+        'heavy' => ['improve', 'The page loads many files', 'More than 60 scripts, style files and pictures without delayed loading. Remove apps you do not use, and let the theme load pictures later.'],
+        'no_links' => ['improve', 'No other page links to it', 'Visitors and Google find it only by search. Link to it from a category or from a product that fits.'],
         'not_in_map' => ['improve', 'Missing in the sitemap', 'Your shop normally adds pages by itself. Check that the product is active and visible.'],
     ];
 
@@ -86,12 +89,13 @@ class PageChecker
                 $urls += $this->host($url) === $host && ! array_any(array_keys($urls), fn ($u) => $this->same($u, $url)) ? [$url => null] : [];
             }
             PageCheck::query()->delete();
-            $state = ['queue' => array_map(fn ($url, $id) => [$url, $id, $complete && ! array_any($map, fn ($m) => $this->same($m, $url))], array_keys($urls), $urls), 'total' => count($urls), 'found' => count($map)] + $state;
+            $state = ['queue' => array_map(fn ($url, $id) => [$url, $id, $complete && ! array_any($map, fn ($m) => $this->same($m, $url))], array_keys($urls), $urls), 'total' => count($urls), 'found' => count($map), 'linked' => [], 'whole' => $complete && count($urls) < self::MOST] + $state;
             $tenant->update(['page_check' => $state]);
         }
         while ($state['queue']) {
             [$url, $id, $unlisted] = array_shift($state['queue']);
-            [$title, $problems] = $robots->allows($url) ? $this->page($url, $id !== null) : [null, ['blocked' => 1]];
+            [$title, $problems, $links] = $robots->allows($url) ? $this->page($url, $id !== null) : [null, ['blocked' => 1], []];
+            $state['linked'] = array_values(array_unique([...$state['linked'] ?? [], ...$links]));
             if ($unlisted && ! isset($problems['error'])) {
                 $problems['not_in_map'] = 1;
             }
@@ -103,10 +107,11 @@ class PageChecker
             }
         }
         $this->twins();
+        $this->alone($state);
         $pages = PageCheck::get(['problems']);
         $now = fn ($p) => array_any(array_keys($p->problems), fn ($k) => self::PROBLEMS[$k][0] === 'now');
         $result = ['pages' => $pages->count(), 'ok' => $pages->filter(fn ($p) => ! $p->problems)->count(), 'now' => $pages->filter($now)->count(), 'improve' => $pages->filter(fn ($p) => $p->problems && ! $now($p))->count(), 'at' => now()->toIso8601String()];
-        $tenant->update(['page_check' => ['status' => 'done', 'queue' => []] + ['result' => $result] + $state]);
+        $tenant->update(['page_check' => ['status' => 'done', 'queue' => [], 'linked' => []] + ['result' => $result] + $state]);
         Audit::alert($result['now'] ? "Google check: {$result['now']} ".($result['now'] === 1 ? 'page needs' : 'pages need').' a repair.' : 'Google check: no page needs an urgent repair.', $result['now'] ? 'warning' : 'info', '/research/google');
 
         return false;
@@ -160,16 +165,16 @@ class PageChecker
         return [array_values(array_unique($pages)), $complete && ! $open && $pages !== []];
     }
 
-    /** @return array{0: ?string, 1: array<string, int>} The title, and problem => how often */
+    /** @return array{0: ?string, 1: array<string, int>, 2: list<string>} The title, problem => how often, and short names of the own pages it links to */
     private function page(string $url, bool $product): array
     {
         try {
             [$final, $r] = SafeHttp::get($url);
         } catch (UserError) {
-            return [null, ['error' => 1]];
+            return [null, ['error' => 1], []];
         }
         if (! $r->successful()) {
-            return [null, ['error' => 1]];
+            return [null, ['error' => 1], []];
         }
         $dom = new \DOMDocument;
         @$dom->loadHTML('<?xml encoding="utf-8">'.$r->body(), LIBXML_NONET | LIBXML_NOERROR);
@@ -183,11 +188,42 @@ class PageChecker
         $pictures = $x->query('//img[@src and not(@role="presentation") and not(@aria-hidden="true")]');
         $silent = count(array_filter(iterator_to_array($pictures), fn ($i) => ! $i->hasAttribute('alt')));
 
+        $links = [];
+        foreach ($x->query('//a[@href]') as $a) {
+            $to = SafeHttp::absolute($final, trim($a->getAttribute('href')));
+            if ($this->host($to) === $this->host($final) && ! $this->same($to, $final)) {
+                $links[$this->short($to)] = true;
+            }
+        }
+        $files = $x->query('//script[@src] | //link[@rel="stylesheet"] | //img[@src and not(@loading="lazy")]')->length;
+        $wait = (float) ($r->handlerStats()['starttransfer_time'] ?? 0);
+
         return [mb_substr($title, 0, 300) ?: null, array_filter([
             'hidden' => (int) (bool) preg_match('/\b(noindex|none)\b/', $robots), 'elsewhere' => (int) ($original !== '' && ! $this->same(SafeHttp::absolute($final, $original), $final)),
             'no_title' => (int) ($length === 0), 'short_title' => (int) ($length > 0 && $length < 15), 'long_title' => (int) ($length > 70), 'no_description' => (int) ($text("//meta[{$lower}='description']/@content") === ''),
             'no_heading' => (int) ($x->query('//h1')->length === 0), 'no_alt' => $silent, 'no_product_data' => (int) ($product && ! preg_match('/"@type"\s*:\s*(\[[^\]]*)?"Product/', $r->body()) && stripos($r->body(), 'schema.org/Product') === false),
-        ])];
+            'slow' => (int) ($wait > 2), 'heavy' => $files > 60 ? $files : 0,
+        ]), array_map(strval(...), array_keys($links))];
+    }
+
+    /** Enough to recognise a page again, and short enough to remember thousands. */
+    private function short(string $url): string
+    {
+        return substr(md5($this->host($url).rtrim(rawurldecode((string) parse_url($url, PHP_URL_PATH)), '/')), 0, 12);
+    }
+
+    /** Only said when every page of the shop was read. Otherwise the link may be on a page nobody looked at. Pages kept away from Google need none. */
+    private function alone(array $state): void
+    {
+        if (! ($state['whole'] ?? false)) {
+            return;
+        }
+        $linked = array_flip($state['linked'] ?? []);
+        foreach (PageCheck::get() as $p) {
+            if (! $this->same($p->url, $state['base'].'/') && ! isset($linked[$this->short($p->url)]) && ! array_intersect_key($p->problems, ['error' => 1, 'blocked' => 1, 'hidden' => 1])) {
+                $p->update(['problems' => $p->problems + ['no_links' => 1]]);
+            }
+        }
     }
 
     /** Pages that share a title. */

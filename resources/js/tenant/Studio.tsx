@@ -109,10 +109,29 @@ export function Brand() {
     return <Load q={q}>{(b) => <BrandForm b={b} />}</Load>;
 }
 
+function Colors({ value, onValue }: { value: string[]; onValue: (v: string[]) => void }) {
+    return (
+        <div role="group" aria-label="Colours of your brand" className="flex flex-col gap-2">
+            <b>Colours of your brand</b>
+            <Row>
+                {value.map((c, i) => (
+                    <span key={i} className="border-line flex items-center gap-2 rounded-lg border p-1.5">
+                        <input type="color" aria-label={`Colour ${i + 1}`} value={c} onChange={(e) => onValue(value.map((x, n) => (n === i ? e.target.value : x)))} className="h-10 w-12 cursor-pointer" />
+                        <span className="text-sm">{c}</span>
+                        <Button onClick={() => onValue(value.filter((_, n) => n !== i))} label={`Remove colour ${i + 1}`}>Remove</Button>
+                    </span>
+                ))}
+                {value.length < 5 && <Button onClick={() => onValue([...value, '#1f4e8c'])}>Add a colour</Button>}
+            </Row>
+            <Mut small>AI pictures and banners use them around your product. Your product keeps its real colours.</Mut>
+        </div>
+    );
+}
+
 function BrandForm({ b }: { b: Record<string, any> }) {
     const { can } = useMe();
     const { send, busy, errors } = useSend();
-    const f = useForm({ tone: b.tone ?? '', audience: b.audience ?? '', visual_guidelines: b.visual_guidelines ?? '', logo_url: b.logo_url ?? '', approved_claims: (b.approved_claims ?? []).join('\n'), banned_phrases: (b.banned_phrases ?? []).join(', ') }, errors);
+    const f = useForm({ tone: b.tone ?? '', audience: b.audience ?? '', visual_guidelines: b.visual_guidelines ?? '', logo_url: b.logo_url ?? '', colors: (b.colors ?? []) as string[], approved_claims: (b.approved_claims ?? []).join('\n'), banned_phrases: (b.banned_phrases ?? []).join(', ') }, errors);
     return (
         <Page title="Brand voice" lead="Every draft follows these rules. The agent filled them in from your shop. Change what is not right.">
             <Tabs items={TABS} />
@@ -128,6 +147,7 @@ function BrandForm({ b }: { b: Record<string, any> }) {
                             <Area label="Facts you can prove" {...f.at('approved_claims')} hint="One per line, for example: Hand block printed. The AI asks you about any other fact." />
                             <Area label="How your pictures look" rows={2} {...f.at('visual_guidelines')} />
                             <Field label="Address of your logo (optional)" type="url" {...f.at('logo_url')} placeholder="https://" />
+                            <Colors value={f.values.colors} onValue={(c) => f.set('colors', c)} />
                         </Card>
                     </Grid>
                 </fieldset>

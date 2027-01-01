@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Agent\Agent;
 use App\Approvals\Approvals;
 use App\Billing\Billing;
+use App\Billing\PlanLimits;
 use App\Campaigns\Campaigns;
 use App\Campaigns\SplitTests;
 use App\Catalog\Stock;
@@ -20,6 +21,7 @@ use App\Jobs\WatchCompetitor;
 use App\Leads\IndiaMart;
 use App\Leads\Leads;
 use App\Models\AgentRun;
+use App\Models\AiUsage;
 use App\Models\Approval;
 use App\Models\AutoMail;
 use App\Models\Campaign;
@@ -138,6 +140,9 @@ class Tick extends Command
             rescue(fn () => $this->reminders($context, clone $usable));
             foreach ((clone $usable)->whereIn('id', Trouble::due())->select('*')->with('plan', 'parent.plan')->get() as $tenant) {
                 rescue(fn () => $context->run($tenant, fn () => Trouble::mail($tenant)));
+            }
+            foreach (Tenant::whereIn('id', $in(AiUsage::class)->where('created_at', '>=', now()->startOfMonth())->select('tenant_id'))->orWhere(fn ($q) => $q->whereIn('id', clone $usable)->whereHas('clients'))->with('plan', 'parent.plan')->get() as $tenant) {
+                rescue(fn () => $context->run($tenant, fn () => app(PlanLimits::class)->warn()));
             }
             // What was checked long ago counts less each week.
             foreach ((clone $usable)->whereIn('id', Icp::acrossTenants()->select('tenant_id'))->where(fn ($q) => $q->whereNull('leads_scored_on')->orWhere('leads_scored_on', '<=', now()->subDays(7)->toDateString()))->select('*')->limit(25)->get() as $tenant) {

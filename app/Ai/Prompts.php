@@ -211,6 +211,7 @@ class Prompts
         return implode("\n", array_filter([
             'A photo for a small online shop. '.Str::limit(preg_replace('/\s+/', ' ', $idea), 500),
             $item->product ? "It is about this product: {$item->product->title}." : null, $look ? 'Look: '.Str::limit($look, 300) : null,
+            ($colors = $this->brand()?->colors) ? 'Use these colours of the brand for the background or small things around the product, never on the product itself: '.implode(', ', $colors).'.' : null,
             'Realistic, natural light. No text, letters, logos, watermarks, certificates or recognisable people.',
         ]));
     }

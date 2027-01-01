@@ -82,10 +82,11 @@ const ABILITIES: Record<string, string[]> = { owner: CAN.map(([k]) => k), admin:
 export function Team() {
     const { can, user, workspace } = useMe();
     const edit = can('members.manage');
-    const q = useGet<{ members: { id: number; name: string; email: string; role: string; two_factor: boolean }[]; invitations: { id: number; email: string; role: string; expires_at: string }[] }>(edit ? '/workspace/members' : null);
+    const q = useGet<{ members: { id: number; name: string; email: string; role: string; two_factor: boolean; credit_limit: number | null; credits: number }[]; invitations: { id: number; email: string; role: string; expires_at: string }[] }>(edit ? '/workspace/members' : null);
     const { send, busy } = useSend();
     const people = useGet<{ id: number; name: string; manager: boolean }[]>(edit ? null : '/people');
     const [inviting, setInviting] = useState(false);
+    const [limiting, setLimiting] = useState<number | null>(null);
     const roles = Object.entries(ROLES).filter(([k]) => k !== 'owner' || workspace.role === 'owner');
     const remove = async (id: number, name: string) => { if ((await ask({ title: `Remove ${name}?`, text: `They can no longer open this workspace${workspace.client ? '' : ' or its client workspaces'}. Their work stays.`, action: 'Remove', danger: true })) !== null) send({ method: 'DELETE', path: `/workspace/members/${id}`, say: 'Removed' }); };
     return (
@@ -96,14 +97,16 @@ export function Team() {
                     {(d) => (
                         <>
                             <Card title="People">
-                                <Table head={['Name', 'Role', 'Two-step sign-in', '']} keys={d.members.map((x) => x.id)} rows={d.members.map((m) => {
+                                <Table head={['Name', 'Role', 'AI credits this month', 'Two-step sign-in', '']} keys={d.members.map((x) => x.id)} rows={d.members.map((m) => {
                                     const locked = m.role === 'owner' && workspace.role !== 'owner';
                                     return [
                                         <>{m.name}{m.id === user.id && ' (you)'}<span className="text-mut block text-sm font-normal">{m.email}</span></>,
                                         locked ? ROLES[m.role] : <select aria-label={`Role of ${m.name}`} className="field" value={m.role} disabled={busy} onChange={(e) => send({ method: 'PATCH', path: `/workspace/members/${m.id}`, body: { role: e.target.value }, say: 'Role changed' })}>{roles.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>,
+                                        <span className="inline-flex flex-wrap items-center gap-3">{number(m.credits)}{m.credit_limit !== null && ` of ${number(m.credit_limit)}`}{!locked && <Button onClick={() => setLimiting(limiting === m.id ? null : m.id)} label={`AI credits of ${m.name}`}>Limit</Button>}</span>,
                                         <Pill tone={m.two_factor ? 'ok' : 'wait'}>{m.two_factor ? 'On' : 'Off'}</Pill>, !locked && m.id !== user.id && <Button kind="danger" onClick={() => void remove(m.id, m.name)} label={`Remove ${m.name}`}>Remove</Button>,
                                     ];
                                 })} />
+                                {d.members.filter((m) => m.id === limiting).map((m) => <CreditLimit key={m.id} m={m} done={() => setLimiting(null)} />)}
                             </Card>
                             {d.invitations.length > 0 && <Card title="Invited"><Rows>{d.invitations.map((i) => <Line key={i.id} title={i.email} text={`${ROLES[i.role]}, link works until ${day(i.expires_at)}`}><Button disabled={busy} onClick={() => send({ method: 'DELETE', path: `/workspace/invitations/${i.id}`, say: 'Invitation cancelled' })}>Cancel invitation</Button></Line>)}</Rows></Card>}
                         </>
@@ -112,6 +115,17 @@ export function Team() {
             ) : <Card title="Who manages the team"><p>Your role is <b>{ROLES[workspace.role]}</b>. To change it or to add somebody, ask one of these people:</p><Load q={people}>{(d) => <Bullets items={d.filter((p) => p.manager).map((p) => p.name)} />}</Load></Card>}
             <Card title="What each role can do"><Table head={['Role', ...CAN.map(([, t]) => t)]} rows={Object.entries(ABILITIES).map(([r, a]) => [ROLES[r], ...CAN.map(([k]) => (a.includes(k) ? 'Yes' : <span className="text-mut">No</span>))])} /></Card>
         </SettingsFrame>
+    );
+}
+
+function CreditLimit({ m, done }: { m: { id: number; name: string; credit_limit: number | null }; done: () => void }) {
+    const { send, busy, errors } = useSend();
+    const f = useForm({ credit_limit: m.credit_limit === null ? '' : String(m.credit_limit) }, errors);
+    return (
+        <form className="border-line flex flex-col gap-3.5 rounded-xl border p-4" onSubmit={f.submit((v) => send({ method: 'PUT', path: `/workspace/members/${m.id}/credits`, body: { credit_limit: v.credit_limit === '' ? null : Number(v.credit_limit) }, say: 'Saved', then: done }))}>
+            <Field label={`Most AI credits a month for ${m.name}`} inputMode="numeric" {...f.at('credit_limit')} hint="Leave it empty for no limit. Work the agent does by itself, such as the weekly plan, does not count." />
+            <Row><Button submit kind="main" busy={busy}>Save</Button><Button onClick={done}>Cancel</Button></Row>
+        </form>
     );
 }
 

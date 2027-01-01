@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Tenant;
 
 use App\Approvals\Approvals;
+use App\Approvals\Proof;
 use App\Catalog\Facts;
 use App\Guard\Rules;
 use App\Http\Controllers\Controller;
@@ -56,6 +57,12 @@ class ApprovalController extends Controller
         $this->approvals->later($approval);
 
         return $approval->refresh();
+    }
+
+    /** The reviewer is not sure: shows what the figures say, and asks the team what they do not. */
+    public function proof(Request $request, Proof $proof, Approval $approval)
+    {
+        return $proof->collect($approval, $request->validate(['question' => 'nullable|string|max:500'])['question'] ?? null);
     }
 
     public function undo(Approval $approval)

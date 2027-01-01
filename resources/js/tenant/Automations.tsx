@@ -21,12 +21,15 @@ type RunOf = { id: number; status: string; log: { name: string; outcome: string;
 const TABS: [string, string][] = [['Automations', '/automations'], ['Run history', '/automations/runs']];
 const TRIGGERS: [string, string][] = [['product.created', 'A product is added'], ['product.updated', 'A product changes'], ['product.low_stock', 'Stock gets low'], ['order.created', 'An order arrives'], ['sales.dropped', 'Sales drop'], ['lead.replied', 'A lead replies'], ['lead.status_changed', 'A lead changes status'], ['campaign.ended', 'A campaign ends'], ['campaign.status_changed', 'A campaign changes status'], ['schedule', 'At a set time'], ['hook', 'Another system calls'], ['manual', 'When I start it']];
 const ACTIONS: Record<string, [string, string]> = { draft_listing: ['Write a better listing', 'Uses 1 AI credit each time'], draft_content: ['Write a text', 'Uses AI credits each time'], ask_approval: ['Ask for approval', 'For the text written before'], create_task: ['Create a task', 'It appears under Tasks'], notify: ['Show a notice', 'In the bell at the top'], pause_posts: ['Pause posts about it', 'Asks you first, every time'], update_crm: ['Send to HubSpot', 'For a company. Asks you first, unless your rules allow it'], create_report: ['Create the weekly report', 'Uses 1 AI credit each time'] };
-const FIELDS: [string, string][] = [['score', 'Score'], ['stock', 'Stock'], ['price', 'Price'], ['title', 'Title'], ['total', 'Order total'], ['status', 'Status'], ['company', 'Company'], ['country', 'Country of the company'], ['sold_30', 'Sold in 30 days'], ['margin', 'Margin in percent'], ['change', 'Drop in percent']];
+const FIELDS: [string, string][] = [['score', 'Score'], ['stock', 'Stock'], ['price', 'Price'], ['title', 'Title'], ['total', 'Order total'], ['status', 'Status'], ['company', 'Company'], ['country', 'Country'], ['category', 'Product category'], ['group', 'Customer group'], ['consent', 'Agreed to e-mails'], ['weekday', 'Day of the week'], ['hour', 'Hour of the day'], ['sold_30', 'Sold in 30 days'], ['margin', 'Margin in percent'], ['change', 'Drop in percent']];
 const OPS: [string, string][] = [['lt', 'is less than'], ['gt', 'is more than'], ['eq', 'is'], ['neq', 'is not'], ['contains', 'contains']];
 const DAYS: [number, string][] = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].map((d, i) => [i, d]);
+/** Questions with fixed answers get a list instead of a free field. */
+const ANSWERS: Record<string, [string, string][]> = { group: [['new', 'New, first order'], ['best', 'Best, at least 3 orders'], ['back', 'Back after 6 months'], ['other', 'Somebody else']], consent: [['yes', 'Yes'], ['no', 'No']], weekday: DAYS.map(([, d]) => [d, d]) };
+const HINTS: Record<string, string> = { category: 'The category in your shop. “Contains” fits best, because a product can be in several.', group: 'Only for orders, and only when your shop tells us who ordered.', consent: 'Only for orders. Looks at your customer list.', hour: 'From 0 to 23 in your own time zone. For working hours, use two steps: more than 8, and less than 18.', weekday: 'In your own time zone.', country: 'Orders use two letters, such as IN or DE. Companies use the full name.' };
 const label = (list: [string, string][], key?: string) => list.find(([k]) => k === key)?.[1] ?? '';
 
-const asks = (s: StepOf) => `${label(FIELDS, s.field)} ${label(OPS, s.operator)} ${s.value || '…'}`;
+const asks = (s: StepOf) => `${label(FIELDS, s.field)} ${label(OPS, s.operator)} ${label(ANSWERS[s.field ?? ''] ?? [], s.value) || s.value || '…'}`;
 const wait = (m: number) => (m >= 1440 && m % 1440 === 0 ? many(m / 1440, 'day') : m >= 60 && m % 60 === 0 ? many(m / 60, 'hour') : many(m, 'minute'));
 function starts(trigger: string, c: Config | null): string {
     if (trigger === 'schedule' && c) return `${c.frequency === 'weekly' ? `Every ${DAYS[c.weekday ?? 1][1]}` : 'Every day'} at ${c.time}`;
@@ -81,7 +84,7 @@ export function Automations() {
     );
 }
 
-const usesProduct = (steps: StepOf[]): boolean => steps.some((s) => ['draft_listing', 'pause_posts'].includes(s.action ?? '') || /\{(title|stock|price|score)\}/.test(s.text ?? '') || (['condition', 'question'].includes(s.type) && ['title', 'stock', 'price', 'score', 'sold_30', 'margin'].includes(s.field ?? '')) || usesProduct([...(s.yes ?? []), ...(s.no ?? [])]));
+const usesProduct = (steps: StepOf[]): boolean => steps.some((s) => ['draft_listing', 'pause_posts'].includes(s.action ?? '') || /\{(title|stock|price|score)\}/.test(s.text ?? '') || (['condition', 'question'].includes(s.type) && ['title', 'stock', 'price', 'score', 'sold_30', 'margin', 'category'].includes(s.field ?? '')) || usesProduct([...(s.yes ?? []), ...(s.no ?? [])]));
 
 const EMPTY: Draft = { name: '', trigger: 'product.created', trigger_config: null, steps: [{ type: 'action', action: 'draft_listing' }, { type: 'action', action: 'ask_approval' }], daily_limit: 50 };
 
@@ -168,7 +171,8 @@ function StepBox({ s, i, last, path, depth, flow }: { s: StepOf; i: number; last
     return (
         <>
             <Box kind={asksMe ? 'Asks you' : KIND[s.type]} text={says(s) + (s.type === 'question' ? '?' : '')} path={path} flow={flow}>
-                {(s.type === 'condition' || s.type === 'question') && <Grid min={150}><Select label="Look at" value={s.field} onValue={(x) => set({ field: x })} options={FIELDS} /><Select label="Is it" value={s.operator} onValue={(x) => set({ operator: x })} options={OPS} /><Field label="Value" value={s.value} onValue={(x) => set({ value: x })} /></Grid>}
+                {(s.type === 'condition' || s.type === 'question') && <Grid min={150}><Select label="Look at" value={s.field} onValue={(x) => set({ field: x, ...(ANSWERS[x] ? { operator: 'eq', value: ANSWERS[x][0][0] } : ANSWERS[s.field ?? ''] ? { value: '' } : {}), ...(x === 'category' ? { operator: 'contains' } : {}) })} options={FIELDS} /><Select label="Is it" value={s.operator} onValue={(x) => set({ operator: x })} options={ANSWERS[s.field ?? ''] ? OPS.filter(([k]) => k === 'eq' || k === 'neq') : OPS} />{ANSWERS[s.field ?? ''] ? <Select label="Value" value={s.value} onValue={(x) => set({ value: x })} options={ANSWERS[s.field!]} /> : <Field label="Value" value={s.value} onValue={(x) => set({ value: x })} />}</Grid>}
+                {HINTS[s.field ?? ''] && s.type !== 'action' && <Mut small>{HINTS[s.field!]}</Mut>}
                 {s.field === 'margin' && <Mut small>Needs your costs under Products, Check your prices. The margin is never sent to an AI.</Mut>}
                 {s.type === 'delay' && <Field label="Minutes" type="number" min={1} max={43200} value={s.minutes} onValue={(x) => set({ minutes: x })} hint="60 minutes are one hour, 1,440 are one day" />}
                 {s.type === 'action' && (

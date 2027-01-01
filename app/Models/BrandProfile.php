@@ -11,6 +11,6 @@ class BrandProfile extends Model
 
     protected function casts(): array
     {
-        return ['approved_claims' => 'array', 'banned_phrases' => 'array', 'words' => 'array'];
+        return ['approved_claims' => 'array', 'banned_phrases' => 'array', 'words' => 'array', 'colors' => 'array'];
     }
 }

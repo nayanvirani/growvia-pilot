@@ -97,6 +97,7 @@ export function Home() {
 
 /* ---------- Approvals ---------- */
 type Approval = {
+    proof: { name: string; text: string; source: string; link: string | null }[] | null; asked: string | null; asked_at: string | null;
     until?: string | null; risk: number; reason: string | null; later_until: string | null; limit?: { inside: boolean; text: string } | null;
     id: number; title: string; action_type: string; status: string; can_undo: boolean; undone_at: string | null; needs: string | null; error: string | null; note: string | null; created_at: string; reviewed_at: string | null; payload: Record<string, any>;
     content_item: { id: number; type: string; warnings: string[] | null; questions: Question[] | null; agent_run_id: number | null; comments_count: number } | null; requester: { name: string } | null; reviewer: { name: string } | null;
@@ -118,7 +119,7 @@ export function Approvals() {
     const tab = (label: string, key: string, n?: number): [string, string, boolean] => [n === undefined ? label : `${label} (${n})`, `/approvals${key === 'all' ? '' : `?show=${key}`}`, show === key];
     return (
         <Page title="Approvals" lead="Work the AI prepared waits here for you. The things with the highest risk come first.">
-            <How steps={['Read what will change, why, and where it goes.', 'Tick the facts marked in yellow if they are true.', 'Approve it, reject it with a note, or press **Later** to see it again tomorrow. Approved items run at once or at the time shown.']} />
+            <How steps={['Read what will change, why, and where it goes.', 'Tick the facts marked in yellow if they are true.', 'Approve it, reject it with a note, or press **Later** to see it again tomorrow. Not sure? Press **Ask for more proof**. Approved items run at once or at the time shown.']} />
             <Load q={q}>
                 {({ counts, page: list }) => (
                     <>
@@ -192,6 +193,8 @@ function Decision({ a }: { a: Approval }) {
     const { can } = useMe();
     const { send, busy } = useSend();
     const [note, setNote] = useState('');
+    const [asking, setAsking] = useState(false);
+    const [question, setQuestion] = useState('');
     const item = a.content_item;
     const open = (item?.questions ?? []).filter((x) => x.answer !== 'yes');
     const [sure, setSure] = useState<Record<number, boolean>>({});
@@ -202,6 +205,7 @@ function Decision({ a }: { a: Approval }) {
             <Mut small>{item?.agent_run_id || (['change_price', 'change_ad', 'update_crm'].includes(a.action_type) && !a.requester) ? 'Prepared by your AI agent' : a.requester ? `Asked by ${a.requester.name}` : 'Prepared by an automation'}, {when(a.created_at)}. {ACTION[a.action_type]}.</Mut>
             <What a={a} />
             {a.reason && <p><b>Why:</b> {a.reason}</p>}
+            {a.asked_at && <Proof a={a} />}
             {a.until && new Date(a.until).getTime() - Date.now() < 7 * 864e5 && <Note tone="wait">Decide until {day(a.until)}. Afterwards it is taken off the list, because it is out of date. The draft stays.</Note>}
             <Mut small>{item ? 'Approving costs nothing more. The AI credits for writing it are already used.' : 'This costs no AI credits.'}</Mut>
             {a.limit && <Note tone={a.limit.inside ? 'ok' : 'bad'}><b>{a.limit.inside ? 'This is inside your limit.' : 'This is outside your limit.'}</b> {a.limit.text} {can('workspace.manage') && <Link className="font-bold underline" to="/agent/rules">Change limits</Link>}</Note>}
@@ -222,11 +226,29 @@ function Decision({ a }: { a: Approval }) {
                         <Button kind="main" busy={busy} disabled={!ready} onClick={() => decide(true)}>{a.action_type === 'publish_product' ? 'Approve and update store' : 'Approve'}</Button>
                         {item && a.action_type !== 'send_outreach' && <Button to={`/studio/${item.id}`}>Edit or write again</Button>}
                         {!a.later_until && <Button busy={busy} onClick={() => send({ path: `/approvals/${a.id}/later`, say: 'You see it again tomorrow morning' })}>Later</Button>}
+                        {!asking && <Button onClick={() => setAsking(true)}>Ask for more proof</Button>}
                         <Button kind="danger" busy={busy} onClick={() => decide(false)}>Reject</Button>
                     </Row>
+                    {asking && (
+                        <form className="border-line flex flex-col gap-3.5 rounded-xl border p-4" onSubmit={(e) => { e.preventDefault(); send({ path: `/approvals/${a.id}/proof`, body: { question: question || null }, say: question ? 'Your question is under Tasks' : 'Here is what your figures say', then: () => { setAsking(false); setQuestion(''); } }); }}>
+                            <Area label="What do you want to know? (optional)" rows={2} value={question} onValue={setQuestion} hint="Without a question you see what your own figures say. With one, your team also gets a task to answer it. Uses no AI credits." />
+                            <Row><Button submit kind="main" busy={busy}>Show me more</Button><Button onClick={() => setAsking(false)}>Cancel</Button></Row>
+                        </form>
+                    )}
                 </>
             ) : <Mut>An owner or admin decides this.</Mut>}
         </Card>
+    );
+}
+
+function Proof({ a }: { a: Approval }) {
+    return (
+        <section className="border-line flex flex-col gap-2 rounded-xl border p-4">
+            <b>What your figures say</b>
+            {a.proof?.length ? <Rows>{a.proof.map((f, i) => <Line key={i} title={f.name} text={<><span className="text-ink block text-base">{f.text}</span>{f.source}</>}>{f.link && (f.link.startsWith('/') ? <Link className="link" to={f.link} aria-label={`Look at it: ${f.name}`}>Look at it</Link> : <Out to={f.link}>See the page</Out>)}</Line>)}</Rows> : <Mut>There are no figures about this yet.</Mut>}
+            {a.asked && <p><b>Your question:</b> {a.asked} <Link className="link" to="/tasks">Open the task</Link></p>}
+            <Mut small>Collected {when(a.asked_at)}</Mut>
+        </section>
     );
 }
 

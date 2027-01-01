@@ -8,10 +8,12 @@ use App\Ai\Writer;
 use App\Approvals\Approvals;
 use App\Billing\Billing;
 use App\Catalog\Prices;
+use App\Contacts\Returning;
 use App\Guard\Rules;
 use App\Jobs\RunWorkflow;
 use App\Leads\Crm;
 use App\Models\Campaign;
+use App\Models\Contact;
 use App\Models\ContentItem;
 use App\Models\Lead;
 use App\Models\Order;
@@ -38,9 +40,9 @@ class WorkflowEngine
 
     public const OPERATORS = ['eq', 'neq', 'gt', 'lt', 'contains'];
 
-    public const FIELDS = ['score', 'stock', 'price', 'title', 'total', 'status', 'company', 'country', 'sold_30', 'margin', 'change'];
+    public const FIELDS = ['score', 'stock', 'price', 'title', 'total', 'status', 'company', 'country', 'sold_30', 'margin', 'change', 'category', 'group', 'consent', 'hour', 'weekday'];
 
-    private const NAMES = ['sold_30' => 'Sold in 30 days', 'margin' => 'Margin', 'change' => 'Drop in percent', 'total' => 'Order total'];
+    private const NAMES = ['sold_30' => 'Sold in 30 days', 'margin' => 'Margin', 'change' => 'Drop in percent', 'total' => 'Order total', 'category' => 'Category', 'group' => 'Customer group', 'consent' => 'Agreed to e-mails', 'hour' => 'Hour of the day', 'weekday' => 'Day of the week'];
 
     /** Minutes until a step that broke down is tried again. After the last one a person is told. */
     private const AGAIN = [1, 5, 15];
@@ -302,13 +304,31 @@ class WorkflowEngine
     /** Figures are read at the moment of the question. They stay in the workspace: no text for an AI can contain the margin. */
     private function value(string $field, array $context): mixed
     {
-        if (! in_array($field, [...self::FRESH, 'sold_30', 'margin'], true) || ! $product = Product::find($context['product_id'] ?? 0)) {
+        if (in_array($field, ['hour', 'weekday'], true)) {
+            $now = now($this->context->tenant()->timezone);
+
+            return $field === 'hour' ? $now->hour : $now->format('l');
+        }
+        if (in_array($field, ['group', 'consent'], true)) {
+            $buyer = Order::whereKey($context['order_id'] ?? 0)->value('buyer');
+
+            return match (true) {
+                ! $buyer => null, $field === 'group' => app(Returning::class)->groupOf($buyer), default => Contact::where('buyer', $buyer)->where('status', 'subscribed')->exists() ? 'yes' : 'no',
+            };
+        }
+        if ($field === 'category' && isset($context['order_id'])) {
+            $o = Order::find($context['order_id'], ['id', 'store_id']);
+
+            return $o ? (Product::where('store_id', $o->store_id)->whereIn('external_id', OrderItem::where('order_id', $o->id)->whereNotNull('product_ref')->select('product_ref'))->pluck('collections')->flatten()->filter()->unique()->implode(', ') ?: null) : null;
+        }
+        if (! in_array($field, [...self::FRESH, 'sold_30', 'margin', 'category'], true) || ! $product = Product::find($context['product_id'] ?? 0)) {
             return $context[$field] ?? null;
         }
 
         return match ($field) {
             'sold_30' => (int) OrderItem::sold()->where('orders.store_id', $product->store_id)->where('product_ref', $product->external_id)->where('placed_at', '>=', now()->subDays(30))->sum('quantity'),
             'margin' => $this->context->tenant()->pricing ? (Prices::check($product, Prices::rules($this->context->tenant()))['margin'] ?? null) : null,
+            'category' => implode(', ', $product->collections ?? []) ?: null,
             default => $product->{$field},
         };
     }
@@ -350,7 +370,7 @@ class WorkflowEngine
             $trigger === 'product.low_stock' => self::about(Product::whereNotNull('stock')->orderBy('stock')->first()),
             $trigger === 'sales.dropped' => self::drop() ?? [],
             str_starts_with($trigger, 'product.') => self::about(Product::latest('id')->first()),
-            $trigger === 'order.created' => ($o = Order::latest('id')->first()) ? ['order_id' => $o->id, 'total' => $o->total, 'currency' => $o->currency, 'status' => $o->status] : [],
+            $trigger === 'order.created' => ($o = Order::latest('id')->first()) ? ['order_id' => $o->id, 'total' => $o->total, 'currency' => $o->currency, 'status' => $o->status, 'country' => $o->country] : [],
             in_array($trigger, ['lead.status_changed', 'lead.replied'], true) => ($l = Lead::where('status', '!=', 'suppressed')->latest('updated_at')->first()) ? ['lead_id' => $l->id, 'company' => $l->company, 'country' => $l->country, 'status' => $l->status, 'score' => $l->fit_score] : [],
             in_array($trigger, ['campaign.status_changed', 'campaign.ended'], true) => ($c = Campaign::latest('id')->first()) ? ['campaign_id' => $c->id, 'title' => $c->name, 'status' => $c->status] : [],
             default => [],

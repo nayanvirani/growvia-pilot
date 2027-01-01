@@ -156,6 +156,7 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['picture', '
             Route::post('/{approval}/retry', 'retry');
             Route::post('/{approval}/undo', 'undo');
             Route::post('/{approval}/later', 'later');
+            Route::post('/{approval}/proof', 'proof')->middleware('throttle:20,1');
         });
     });
     Route::controller(MoneyController::class)->group(function () {
@@ -471,6 +472,7 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['picture', '
             Route::post('/invitations', 'invite')->middleware('throttle:30,60,invite');
             Route::delete('/invitations/{invitation}', 'cancelInvite');
             Route::patch('/members/{user}', 'updateMember');
+            Route::put('/members/{user}/credits', 'memberLimit');
             Route::delete('/members/{user}', 'removeMember');
         });
     });

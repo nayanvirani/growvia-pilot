@@ -49,7 +49,7 @@ class Tenant extends Model
 
     public function users(): BelongsToMany
     {
-        return $this->belongsToMany(User::class)->withPivot('role')->withTimestamps();
+        return $this->belongsToMany(User::class)->withPivot('role', 'credit_limit')->withTimestamps();
     }
 
     /** People who decide: they get reports, notices and approval requests. */

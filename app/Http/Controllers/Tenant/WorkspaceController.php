@@ -79,10 +79,10 @@ class WorkspaceController extends Controller
         return $this->show();
     }
 
-    public function members()
+    public function members(PlanLimits $limits)
     {
         return [
-            'members' => $this->context->tenant()->users()->orderBy('name')->get()->map(fn ($u) => $u->only(['id', 'name', 'email']) + ['role' => $u->pivot->role, 'two_factor' => $u->hasTwoFactor()]),
+            'members' => $this->context->tenant()->users()->orderBy('name')->get()->map(fn ($u) => $u->only(['id', 'name', 'email']) + ['role' => $u->pivot->role, 'two_factor' => $u->hasTwoFactor(), 'credit_limit' => $u->pivot->credit_limit, 'credits' => $limits->personCredits($u->id)]),
             'invitations' => Invitation::whereNull('accepted_at')->where('expires_at', '>', now())->latest('id')->get(['id', 'email', 'role', 'expires_at']),
         ];
     }
@@ -123,6 +123,18 @@ class WorkspaceController extends Controller
             Audit::log('member.role_changed', $member->email, $data);
             $workspaces->follow($this->context->tenant(), $member, $data['role']);
         });
+
+        return response()->noContent();
+    }
+
+    /** How many AI credits this person may use in a month. Empty: as many as the plan has. */
+    public function memberLimit(Request $request, int $user)
+    {
+        $member = $this->context->tenant()->users()->findOrFail($user);
+        $data = $request->validate(['credit_limit' => 'present|nullable|integer|min:0|max:1000000']);
+        abort_if($member->pivot->role === 'owner' && $this->context->role() !== 'owner', 403, 'Only an owner can change owners.');
+        $this->context->tenant()->users()->updateExistingPivot($user, $data);
+        Audit::log('member.credit_limit', $member->email, $data);
 
         return response()->noContent();
     }

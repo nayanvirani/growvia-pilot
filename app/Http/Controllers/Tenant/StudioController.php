@@ -364,7 +364,7 @@ class StudioController extends Controller
 
     public function saveBrand(Request $request)
     {
-        $data = $request->validate(['tone' => 'nullable|string|max:1000', 'audience' => 'nullable|string|max:1000', 'visual_guidelines' => 'nullable|string|max:2000', 'logo_url' => 'nullable|url:http,https|max:500', 'approved_claims' => 'nullable|array|max:50', 'approved_claims.*' => 'string|max:250', 'banned_phrases' => 'nullable|array|max:50', 'banned_phrases.*' => 'string|max:120']);
+        $data = $request->validate(['tone' => 'nullable|string|max:1000', 'audience' => 'nullable|string|max:1000', 'visual_guidelines' => 'nullable|string|max:2000', 'logo_url' => 'nullable|url:http,https|max:500', 'colors' => 'nullable|array|max:5', 'colors.*' => ['string', 'regex:/^#[0-9a-fA-F]{6}$/'], 'approved_claims' => 'nullable|array|max:50', 'approved_claims.*' => 'string|max:250', 'banned_phrases' => 'nullable|array|max:50', 'banned_phrases.*' => 'string|max:120']);
 
         return tap(BrandProfile::firstOrCreate())->update($data);
     }

@@ -55,6 +55,17 @@ class Returning
         return $this->groups($this->people())[$group] ?? [];
     }
 
+    /** The group of one person right after an order. The long search for what may be used up is left out. */
+    public function groupOf(string $buyer): string
+    {
+        $at = $this->orders()->where('buyer', $buyer)->orderBy('placed_at')->pluck('placed_at')->map(fn ($t) => $t->getTimestamp())->all();
+        $gap = count($at) > 1 ? ($at[count($at) - 1] - $at[count($at) - 2]) / self::DAY : 0;
+
+        return match (true) {
+            $gap > 180 => 'back', count($at) >= 3 => 'best', count($at) === 1 => 'new', default => 'other',
+        };
+    }
+
     /**
      * People for whom it is time to get an automatic e-mail.
      *

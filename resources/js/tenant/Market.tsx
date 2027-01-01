@@ -122,7 +122,7 @@ function Trouble({ p, edit }: { p: Problem; edit: boolean }) {
             <p>{p.todo}</p>
             {edit && p.products.length > 0 && <Row><Button kind="main" busy={busy} onClick={() => send({ path: '/products/improve', body: { ids: p.products }, say: 'The agent writes new texts. You find them under Approvals.' })}>Let the agent write {many(p.products.length, 'text')}</Button><Mut small>1 AI credit each</Mut></Row>}
             <More title="Which pages?">
-                <Rows>{p.pages.map((x) => <Line key={x.url} title={<Out to={x.url}>{x.title ?? x.url}</Out>} text={<span className="[overflow-wrap:anywhere]">{x.url}{p.key === 'no_alt' && `, ${many(x.n, 'picture')}`}</span>}>{x.product_id && <Button to={`/products/${x.product_id}`} label={`Open the product ${x.title ?? ''}`}>Product</Button>}</Line>)}</Rows>
+                <Rows>{p.pages.map((x) => <Line key={x.url} title={<Out to={x.url}>{x.title ?? x.url}</Out>} text={<span className="[overflow-wrap:anywhere]">{x.url}{p.key === 'no_alt' && `, ${many(x.n, 'picture')}`}{p.key === 'heavy' && `, ${many(x.n, 'file')}`}</span>}>{x.product_id && <Button to={`/products/${x.product_id}`} label={`Open the product ${x.title ?? ''}`}>Product</Button>}</Line>)}</Rows>
                 {p.count > p.pages.length && <Mut small>And {number(p.count - p.pages.length)} more.</Mut>}
             </More>
         </Card>

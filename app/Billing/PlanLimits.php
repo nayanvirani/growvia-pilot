@@ -3,6 +3,7 @@
 namespace App\Billing;
 
 use App\Ai\AiException;
+use App\Models\AgentRun;
 use App\Models\AiUsage;
 use App\Models\CreditTopup;
 use App\Models\Invitation;
@@ -10,8 +11,11 @@ use App\Models\Lead;
 use App\Models\Store;
 use App\Models\Tenant;
 use App\Models\Workflow;
+use App\Notifications\CreditsLow;
+use App\Support\Audit;
 use App\Tenancy\TenantContext;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 
 /** Counts use against the plan. An agency and its client workspaces share one plan, so they are counted together. */
 class PlanLimits
@@ -67,6 +71,48 @@ class PlanLimits
         return (int) AiUsage::where('created_at', '>=', now()->startOfMonth())->where('status', '!=', 'failed')->sum('credits');
     }
 
+    /** What one person used this month here, with the work of the agent they started. */
+    public function personCredits(int $user): int
+    {
+        return (int) AiUsage::where('created_at', '>=', now()->startOfMonth())->where('status', '!=', 'failed')
+            ->where(fn ($q) => $q->where('user_id', $user)->orWhereIn('agent_run_id', AgentRun::where('started_by', $user)->select('id')))->sum('credits');
+    }
+
+    /** An owner can give each person a limit. Work that nobody started, such as the weekly plan, has none. */
+    private function assertPerson(int $credits, array $usage): void
+    {
+        $user = $usage['user_id'] ?? (isset($usage['agent_run_id']) ? AgentRun::whereKey($usage['agent_run_id'])->value('started_by') : null);
+        $limit = $user ? DB::table('tenant_user')->where('tenant_id', $this->context->id())->where('user_id', $user)->value('credit_limit') : null;
+        if ($limit !== null && $this->personCredits((int) $user) + $credits > $limit) {
+            throw new LimitReached("You may use {$limit} AI credits a month here, and there are not enough left. An owner or admin can change this under Settings, Team.");
+        }
+    }
+
+    /**
+     * Tells the owner and admins once a month when a fifth of the credits is left, and once when none is.
+     * Called every hour inside the workspace.
+     */
+    public function warn(): void
+    {
+        $tenant = $this->context->tenant();
+        $all = $this->ownLimit() ?? ($tenant->parent_id ? 0 : $this->limit('ai_credits'));
+        if ($all < 1) {
+            return;
+        }
+        $left = $this->left('ai_credits');
+        $state = match (true) {
+            $left < 1 => 'none', $left <= $all * 0.2 => 'low', default => null,
+        };
+        $told = explode(':', (string) $tenant->credits_told) + [1 => ''];
+        $month = now()->format('Y-m');
+        if (! $state || ($told[0] === $month && ($told[1] === $state || $told[1] === 'none'))) {
+            return;
+        }
+        $tenant->update(['credits_told' => "{$month}:{$state}"]); // First, so a failure is not repeated every hour.
+        Audit::alert($left ? "{$left} AI credits are left this month. When they are gone, the agent waits until next month." : 'The AI credits of this month are used up. The agent waits until next month.', 'warning', $tenant->parent_id ? null : '/settings/plan');
+        Notification::send($tenant->managers()->get(), (new CreditsLow($tenant->name, $left, $tenant->parent_id !== null))->brandedFor($tenant));
+    }
+
     /** Top-up credits that are still there. */
     public function extra(): int
     {
@@ -101,6 +147,7 @@ class PlanLimits
             if ($own !== null && $this->ownCredits() + $credits > $own) {
                 throw new LimitReached("This workspace may use {$own} AI credits a month, and there are not enough left. Ask your agency for more, or go on next month.");
             }
+            $this->assertPerson($credits, $usage);
             $monthly = max(0, $this->limit('ai_credits') - $this->used('ai_credits'));
             $topup = max(0, $credits - $monthly);
             if ($topup > $this->extra()) {

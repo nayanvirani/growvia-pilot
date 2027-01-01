@@ -109,7 +109,7 @@ class Catalog
                     $this->saveLines($o, $lines);
                 }
                 if ($isNew && ! $quiet) {
-                    $events[] = ['order.created', ['order_id' => $o->id, 'total' => $o->total, 'currency' => $o->currency, 'status' => $o->status], "order:{$o->id}"];
+                    $events[] = ['order.created', ['order_id' => $o->id, 'total' => $o->total, 'currency' => $o->currency, 'status' => $o->status, 'country' => $o->country], "order:{$o->id}"];
                 }
             }
         });
