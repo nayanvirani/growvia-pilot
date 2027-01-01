@@ -24,6 +24,7 @@ use App\Http\Controllers\Tenant\ProductController;
 use App\Http\Controllers\Tenant\ProgressController;
 use App\Http\Controllers\Tenant\ResearchController;
 use App\Http\Controllers\Tenant\ReturningController;
+use App\Http\Controllers\Tenant\SplitTestController;
 use App\Http\Controllers\Tenant\StudioController;
 use App\Http\Controllers\Tenant\SupportController;
 use App\Http\Controllers\Tenant\WorkspaceController;
@@ -76,7 +77,7 @@ Route::post('/browser-errors', [Admin\ErrorController::class, 'browser'])->middl
 Route::post('/workspaces', [WorkspaceController::class, 'store'])->middleware(['auth:web', 'verified']);
 
 /* ---------- workspace ---------- */
-Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['competitor', 'week', 'question', 'fact', 'run', 'approval', 'product', 'store', 'account', 'project', 'lead', 'icp', 'item', 'campaign', 'workflow', 'task', 'user', 'invitation', 'step', 'contact', 'client', 'experiment'])->group(function () {
+Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['competitor', 'test', 'week', 'question', 'fact', 'run', 'approval', 'product', 'store', 'account', 'project', 'lead', 'icp', 'item', 'campaign', 'workflow', 'task', 'user', 'invitation', 'step', 'contact', 'client', 'experiment'])->group(function () {
     Route::controller(HomeController::class)->group(function () {
         Route::get('/home', 'index');
         Route::get('/notices', 'notices');
@@ -343,6 +344,16 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['competitor'
             Route::post('/{experiment}/finish', 'finish');
             Route::delete('/{experiment}', 'destroy');
         });
+    });
+    Route::controller(SplitTestController::class)->middleware('feature:splits')->prefix('split-tests')->group(function () {
+        Route::get('/', 'index');
+        Route::get('/product/{product}', 'product');
+        Route::get('/{test}', 'show');
+        Route::post('/', 'store')->middleware('can.do:content.write');
+        Route::delete('/{test}', 'destroy')->middleware('can.do:content.write');
+        // This changes what customers see.
+        Route::post('/{test}/start', 'start')->middleware('can.do:approvals.review');
+        Route::post('/{test}/end', 'end')->middleware('can.do:approvals.review');
     });
     Route::controller(SupportController::class)->group(function () {
         Route::get('/requests', 'index');

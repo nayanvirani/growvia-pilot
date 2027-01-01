@@ -86,7 +86,7 @@ class ShopifyConnector implements Connector, PriceWriter
             query($first: Int!, $after: String, $query: String) {
               orders(first: $first, after: $after, query: $query) {
                 pageInfo { hasNextPage endCursor }
-                nodes { id #customer
+                nodes { id customAttributes { key value } #customer
                   createdAt displayFinancialStatus currentTotalPriceSet { shopMoney { amount currencyCode } }
                   lineItems(first: 50) { nodes { title quantity currentQuantity product { id } discountedTotalSet { shopMoney { amount } } } } }
               }
@@ -99,6 +99,7 @@ class ShopifyConnector implements Connector, PriceWriter
             'currency' => $o['currentTotalPriceSet']['shopMoney']['currencyCode'],
             'status' => strtolower($o['displayFinancialStatus'] ?? 'unknown'),
             'placed_at' => $o['createdAt'],
+            'visit' => collect($o['customAttributes'] ?? [])->firstWhere('key', '_cp_visit')['value'] ?? null,
             ...(array_key_exists('customer', $o) ? self::person($o['customer']) : []),
             // The sum still includes returned pieces, so only the part that was kept counts.
             'lines' => array_map(fn ($l) => ['product_ref' => $l['product']['id'] ?? null, 'title' => $l['title'], 'quantity' => $l['currentQuantity'], 'total' => round($l['discountedTotalSet']['shopMoney']['amount'] * $l['currentQuantity'] / max(1, $l['quantity']), 2)], $o['lineItems']['nodes'] ?? []),

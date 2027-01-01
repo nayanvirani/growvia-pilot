@@ -2,6 +2,7 @@
 
 namespace App\Catalog;
 
+use App\Campaigns\SplitTests;
 use App\Contacts\Buyer;
 use App\Contacts\Contacts;
 use App\Models\Approval;
@@ -87,6 +88,11 @@ class Catalog
                 $lines = $data['lines'] ?? [];
                 $person = array_intersect_key($data, ['email' => 1, 'name' => 1, 'agreed' => 1]);
                 unset($data['lines'], $data['email'], $data['name'], $data['agreed']);
+                // A page test left the random number of the browser. Only its fingerprint is kept.
+                $data['visit'] = is_string($data['visit'] ?? null) && preg_match('/^[0-9a-f]{32}$/D', $data['visit']) ? SplitTests::hash($data['visit']) : null;
+                if (! $data['visit']) {
+                    unset($data['visit']);
+                }
                 if (isset($person['email'])) {
                     // The address itself is never written on the order.
                     $data['buyer'] = Buyer::key($store->tenant_id, $person['email']);

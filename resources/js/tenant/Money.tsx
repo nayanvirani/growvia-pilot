@@ -235,7 +235,7 @@ export function ProductPages() {
 
 export function ProductPage() {
     const { id } = useParams();
-    const { can } = useMe();
+    const { can, has } = useMe();
     const edit = can('content.write');
     const q = useGet<Reviewed>(`/product-pages/${id}`);
     const { send, now, busy } = useSend();
@@ -259,7 +259,7 @@ export function ProductPage() {
                                     </Line>
                                 ))}</Rows>
                                 {edit && p.findings.some((f) => f.text) && <Row><Button kind="main" busy={now === `/products/${p.id}/improve`} onClick={() => send({ path: `/products/${p.id}/improve`, say: 'Written. Check it under Approvals.' })}>Let the agent write a better text</Button><Mut small>1 AI credit. It asks you for facts it does not know.</Mut></Row>}
-                                {edit && p.findings.length > 0 && <Row><Button to="/campaigns/tests">Test a change first</Button></Row>}
+                                {edit && p.findings.length > 0 && <Row><Button to={has('splits') ? `/campaigns/page-tests/new?product=${p.id}` : '/campaigns/tests'}>Test a change first</Button></Row>}
                                 <Mut small>These are likely reasons, not proven ones. The app reads the words of the page. It does not see how it looks, and it can miss parts that load later.</Mut>
                             </Card>
                         </Split>

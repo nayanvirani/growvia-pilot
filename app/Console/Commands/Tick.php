@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Agent\Agent;
 use App\Billing\Billing;
 use App\Campaigns\Campaigns;
+use App\Campaigns\SplitTests;
 use App\Catalog\Stock;
 use App\Jobs\ExecuteApproval;
 use App\Jobs\RepeatResearch;
@@ -25,6 +26,7 @@ use App\Models\ContentItem;
 use App\Models\Icp;
 use App\Models\Order;
 use App\Models\ResearchProject;
+use App\Models\SplitTest;
 use App\Models\Store;
 use App\Models\Subscription;
 use App\Models\Task;
@@ -128,6 +130,9 @@ class Tick extends Command
             // What was checked long ago counts less each week.
             foreach ((clone $usable)->whereIn('id', Icp::acrossTenants()->select('tenant_id'))->where(fn ($q) => $q->whereNull('leads_scored_on')->orWhere('leads_scored_on', '<=', now()->subDays(7)->toDateString()))->select('*')->limit(25)->get() as $tenant) {
                 rescue(fn () => $context->run($tenant, fn () => app(Leads::class)->rescoreAll()));
+            }
+            foreach (Tenant::whereIn('id', $on(SplitTest::class)->where('status', 'running')->select('tenant_id'))->with('plan')->get() as $tenant) {
+                rescue(fn () => $context->run($tenant, fn () => app(SplitTests::class)->watch()));
             }
             $dated = $in(Campaign::class)->whereIn('status', ['planning', 'active'])->where(fn ($q) => $q->whereNotNull('starts_on')->orWhereNotNull('ends_on'))->select('tenant_id');
             foreach (Tenant::whereIn('id', $dated)->with('plan')->get() as $tenant) {

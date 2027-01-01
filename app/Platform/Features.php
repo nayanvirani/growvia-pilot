@@ -18,6 +18,7 @@ class Features
         'ads' => ['Ads page', 'The ads of Meta and Google side by side, with warnings'],
         'review' => ['Product page check', 'Why visitors may not buy on a product page'],
         'long' => ['Blog posts, landing pages and video scripts', 'Long texts that use 2 or 3 AI credits each'],
+        'splits' => ['Page tests', 'Half of the visitors of a product page see a new title or line, and their orders decide'],
         'hooks' => ['Automations started from outside', 'Another system can start an automation with a secret web address'],
         'returning' => ['Returning customers', 'Who buys again, groups of customers, and e-mails to one group'],
         'automails' => ['Automatic e-mails', 'Welcome, forgotten basket, thank you, time for more and win-back'],

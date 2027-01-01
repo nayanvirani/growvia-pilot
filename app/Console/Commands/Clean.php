@@ -35,6 +35,10 @@ class Clean extends Command
         DB::table('baskets')->where('left_at', '<', now()->subDays(30))->delete();
         DB::table('group_mail_people')->where('created_at', '<', now()->subMonths(13))->delete();
 
+        // The result is saved with the test, so its visitors are no longer needed.
+        $over = DB::table('split_tests')->where('ended_at', '<', now()->subDays(30))->select('id');
+        DB::table('split_visitors')->whereIn('split_test_id', $over)->delete();
+
         $done = [];
         foreach (['leads', 'contacts', 'orders', 'activity', 'ai'] as $kind) {
             $months = (int) config("growvia.retention.{$kind}");
