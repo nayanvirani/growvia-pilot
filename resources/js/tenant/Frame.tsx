@@ -1,4 +1,4 @@
-import { Bell, Box, ChartNoAxesColumn, CircleHelp, FlaskConical, House, ListChecks, Megaphone, Menu, PenLine, Plug, Settings, Sparkles, SquareCheck, Target, Users, Workflow, X, type LucideIcon } from 'lucide-react';
+import { Bell, Box, CalendarCheck, ChartNoAxesColumn, CircleHelp, FlaskConical, House, ListChecks, Megaphone, MessageCircleQuestion, Menu, PenLine, Plug, Settings, Sparkles, SquareCheck, Target, Users, Workflow, X, type LucideIcon } from 'lucide-react';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { appName, chooseWorkspace, queries, useGet, useSend } from '../lib/api';
@@ -12,17 +12,19 @@ import { StopButton, StopNotice } from './Guard';
 import type { Notices } from './types';
 
 const NAV: [string, [string, LucideIcon, string][]][] = [
-    ['', [['AI Agent', Sparkles, '/agent'], ['Command Center', House, '/'], ['Approvals', SquareCheck, '/approvals'], ['Tasks', ListChecks, '/tasks']]],
+    ['', [['AI Agent', Sparkles, '/agent'], ['Command Center', House, '/'], ['Weekly plan', CalendarCheck, '/week'], ['Approvals', SquareCheck, '/approvals'], ['Tasks', ListChecks, '/tasks'], ['Ask about your shop', MessageCircleQuestion, '/ask']]],
     ['Grow', [['Products', Box, '/products'], ['Research Lab', FlaskConical, '/research'], ['Lead Finder', Target, '/leads'], ['Customers', Users, '/customers'], ['Marketing Studio', PenLine, '/studio'], ['Campaigns', Megaphone, '/campaigns']]],
     ['Run', [['Automations', Workflow, '/automations'], ['Analytics', ChartNoAxesColumn, '/analytics']]],
     ['Set up', [['Integrations', Plug, '/connect'], ['Settings', Settings, '/settings']]],
 ];
+/** Parts a super admin can switch off. */
+const PART: Record<string, string> = { '/week': 'plan', '/ask': 'ask' };
 const PHONE: [string, LucideIcon, string][] = [['Home', House, '/'], ['Agent', Sparkles, '/agent'], ['Approve', SquareCheck, '/approvals'], ['Products', Box, '/products'], ['Connect', Plug, '/connect']];
 
 export const useNotices = () => useGet<Notices>('/notices', () => 45_000);
 
 export function Frame() {
-    const { workspace, can } = useMe();
+    const { workspace, can, has } = useMe();
     const { pathname } = useLocation();
     const [menu, setMenu] = useState(false);
     const notices = useNotices().data;
@@ -36,7 +38,7 @@ export function Frame() {
                 {NAV.map(([group, items]) => (
                     <div key={group} className="flex flex-col gap-0.5">
                         {group && <div className="text-mut px-3 pb-1 text-[13px]">{group}</div>}
-                        {items.filter(([, , to]) => to !== '/customers' || can('content.write')).map(([label, Icon, to]) => (
+                        {items.filter(([, , to]) => (to !== '/customers' || can('content.write')) && (!PART[to] || has(PART[to]))).map(([label, Icon, to]) => (
                             <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => `flex min-h-11 items-center md:min-h-9 gap-2.5 rounded-lg px-3 ${isActive ? 'bg-sky text-blue font-bold' : 'hover:bg-ground font-medium'}`}>
                                 <Icon size={18} aria-hidden />
                                 <span className="flex-1">{label}</span>

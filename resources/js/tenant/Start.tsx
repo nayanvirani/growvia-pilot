@@ -8,7 +8,7 @@ import { many, when } from '../lib/format';
 import { Front } from '../lib/front';
 import { Area, Bar, Button, Card, Check, Dot, Field, Files, Line, Load, Mut, Note, Pill, Row, Rows, Select } from '../lib/ui';
 import { useMe } from './me';
-import { LIST_EXAMPLE, LIST_HINT } from './types';
+import { KINDS, LIST_EXAMPLE, LIST_HINT } from './types';
 import type { Run } from './types';
 
 type AgentState = { runs: Run[]; waiting: { status: string; action_type: string; needs: string | null; n: number }[] };
@@ -21,13 +21,20 @@ export function Shop() {
     const { send, busy, errors } = useSend<Run>();
     const [file, setFile] = useState<File | null>(null);
     const [reading, setReading] = useState(false);
-    const f = useForm({ url: '', about: '', list: '' }, errors);
+    const f = useForm({ kind: '', url: '', about: '', list: '' }, errors);
     const active = agent.data?.runs.find((r) => r.kind === 'setup' && ['queued', 'running', 'paused'].includes(r.status));
     if (active) return <Navigate to={`/start/building/${active.id}`} replace />;
     if (!can('content.write')) return <Navigate to="/" replace />;
     const start = async () => {
-        const { url, about, list } = f.values;
+        const { kind, url, about, list } = f.values;
         if (!url && !about && !list.trim() && !file) return toast('Enter your shop address, or open "No shop online yet?" below.', 'bad');
+        if (kind) {
+            try {
+                await api('PATCH', '/workspace/kind', { kind });
+            } catch (e) {
+                return toast((e as Error).message, 'bad');
+            }
+        }
         if (file || list.trim()) {
             setReading(true);
             try {
@@ -50,6 +57,7 @@ export function Shop() {
         <Front title="Where is your shop?" lead="That is all we need. The AI agent reads it and prepares everything else." wide={600}>
             <form className="flex flex-col gap-4.5" onSubmit={(e) => (e.preventDefault(), void start())}>
                 <Field label="Shop address" {...f.at('url')} placeholder="my-shop.com" hint="Your website, or your Shopify, Etsy or Alibaba.com page" autoFocus />
+                <Select label="What kind of business is it?" {...f.at('kind')} options={KINDS} hint="It decides what the agent does first. You can change it later in Settings." />
                 <Button submit kind="main" big full busy={busy || reading}><Sparkles size={22} aria-hidden />Build everything for me</Button>
                 <Note>Nothing is published and nobody is contacted until you approve it.</Note>
                 <details>

@@ -17,7 +17,7 @@ function compare(now: number, before: number) {
 }
 
 /** One bar for each day or week. The line above names the bar under the pointer or in focus. */
-function Columns({ dates, points, step, currency }: { dates: string[]; points: number[]; step: number; currency: string }) {
+export function Columns({ dates, points, step, currency }: { dates: string[]; points: number[]; step: number; currency: string }) {
     const [at, setAt] = useState<number | null>(null);
     const top = Math.max(...points);
     const name = (i: number) => (step > 1 ? `Week from ${day(dates[i])}` : day(dates[i]));

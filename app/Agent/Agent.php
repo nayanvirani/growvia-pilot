@@ -16,6 +16,7 @@ use App\Models\Approval;
 use App\Models\Icp;
 use App\Models\Tenant;
 use App\Notifications\AgentFinished;
+use App\Platform\Features;
 use App\Support\Audit;
 use App\Support\UserError;
 use App\Tenancy\TenantContext;
@@ -42,6 +43,7 @@ class Agent
         'content' => ['Content', 'Writes posts, e-mails and image ideas'],
         'campaigns' => ['Campaigns', 'Plans goals and tracking links'],
         'automations' => ['Automations', 'Turns on routines that fit your shop'],
+        'plan' => ['First week', 'Plans what to do on your first 7 days'],
     ];
 
     /** What a plan made from the owner's sentence may use, with the arguments each tool reads. */
@@ -77,7 +79,11 @@ class Agent
     /** @param array{url?: ?string, about?: ?string} $input */
     public function setup(array $input): AgentRun
     {
-        $steps = array_map(fn ($key) => ['key' => $key, 'title' => self::SETUP[$key][0], 'about' => self::SETUP[$key][1], 'args' => [], 'status' => 'todo', 'note' => null, 'link' => null], array_keys(self::SETUP));
+        $keys = array_keys(self::SETUP);
+        if ($this->context->tenant()->kind === 'export') { // Finding companies is what this business needs first.
+            $keys = [...array_diff(array_slice($keys, 0, 4), ['buyers']), 'buyers', ...array_diff(array_slice($keys, 4), ['buyers'])];
+        }
+        $steps = array_map(fn ($key) => ['key' => $key, 'title' => self::SETUP[$key][0], 'about' => self::SETUP[$key][1], 'args' => [], 'status' => 'todo', 'note' => null, 'link' => null], $keys);
 
         return $this->start('setup', 'Set up your workspace', $steps, $input);
     }
@@ -113,6 +119,12 @@ class Agent
         return $this->start('listings', 'Better listings for '.count($ids).(count($ids) === 1 ? ' product' : ' products'), $steps, []);
     }
 
+    /** Work from the plan of a week. @param list<array{key: string, args: array, title: string, about: string}> $steps */
+    public function tasks(string $title, array $steps): AgentRun
+    {
+        return $this->start('week', $title, array_map(fn ($s) => $s + ['status' => 'todo', 'note' => null, 'link' => null], $steps), []);
+    }
+
     public function weekly(): ?AgentRun
     {
         $rules = self::rules($this->context->tenant());
@@ -124,6 +136,9 @@ class Agent
             ...($this->context->tenant()->pricing ? [$make('prices', 'Prices', 'Checks what stays for you and suggests better prices', ['count' => 3])] : []),
         ];
         $steps[] = $make('results', 'Results', 'Reads your numbers and picks the next actions');
+        if (Features::on('plan', $this->context->tenant())) {
+            $steps[] = $make('plan', 'Plan', 'Plans the tasks for this week');
+        }
         $steps = array_values(array_filter($steps, fn ($s) => $this->guard->may(self::kindOf($s['key'])) !== 'never'));
         if (! $steps) {
             return null;

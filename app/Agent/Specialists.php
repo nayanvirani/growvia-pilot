@@ -13,6 +13,8 @@ use App\Campaigns\Experiments;
 use App\Catalog\Catalog;
 use App\Catalog\Keywords;
 use App\Catalog\Prices;
+use App\Growth\Knowledge;
+use App\Growth\Planner;
 use App\Guard\Rules;
 use App\Leads\DirectorySearch;
 use App\Leads\Leads;
@@ -28,6 +30,7 @@ use App\Models\Store;
 use App\Models\Task;
 use App\Models\Tenant;
 use App\Models\Workflow;
+use App\Platform\Features;
 use App\Platform\Providers;
 use App\Reports\Metrics;
 use App\Support\SafeHttp;
@@ -63,7 +66,7 @@ class Specialists
         return match ($key) {
             'prices' => $this->prices($args), 'business' => $this->business(), 'brand' => $this->brand(), 'market' => $this->market(), 'keywords' => $this->keywords(), 'competitors' => $this->competitors(),
             'listings' => $this->listings($args), 'buyers' => $this->buyers($args), 'outreach' => $this->outreach($args), 'content' => $this->content($args), 'campaigns' => $this->campaigns($args),
-            'automations' => $this->automations(), 'research' => $this->research($args), 'task' => $this->task($args), 'results' => $this->results(),
+            'automations' => $this->automations(), 'research' => $this->research($args), 'task' => $this->task($args), 'results' => $this->results(), 'plan' => $this->plan(),
         };
     }
 
@@ -95,6 +98,7 @@ class Specialists
         $countries = array_values(array_unique(array_filter(array_column(array_slice($u['markets'], 0, 3), 'country'))));
         $this->tenant->update(['profile' => ['business_type' => $u['business_type'], 'products' => $u['sells'], 'category' => $u['category'], 'language' => $u['language'], 'countries' => $countries] + ($this->tenant->profile ?? [])]);
         $this->remember(['understood' => $u]);
+        Knowledge::suggest($u['shop_facts'] ?? [], 'Read on your shop page');
         $count = Product::count();
 
         return [($count ? $this->many($count, 'product').', ' : '').lcfirst(Str::limit($u['sells'], 90)).($problem && ! $count ? ' (I could not read the shop page, so I used your words)' : ''), '/settings'];
@@ -262,7 +266,7 @@ class Specialists
         }
         $good = Lead::whereIn('id', $ids)->where('fit_score', '>=', 60)->count();
         // During a full setup the messages are written right away; in a plan they are a step of their own.
-        $written = $this->run->kind !== 'goal' && $good ? $this->messages(Lead::whereIn('id', $ids), '', 6) : 0;
+        $written = ! in_array($this->run->kind, ['goal', 'week'], true) && $good ? $this->messages(Lead::whereIn('id', $ids), '', 6) : 0;
 
         return [$this->many(count($ids), 'possible buyer').($good ? ", {$good} fit well" : '').($written ? ', '.$this->many($written, 'message').' written' : ''), '/leads'];
     }
@@ -384,6 +388,16 @@ class Specialists
         }
 
         return [$this->many(count($summary['next_actions']), 'next action'), '/analytics'];
+    }
+
+    private function plan(): array
+    {
+        if (! Features::on('plan', $this->tenant)) {
+            throw new Skip('The weekly plan is not part of your plan right now.');
+        }
+        $plan = app(Planner::class)->make($this->run->kind === 'setup');
+
+        return [$this->many(count($plan->tasks), 'task').' planned', '/week'];
     }
 
     /** Finds pages, reads them and lets the AI answer. Also used by Research Lab. */

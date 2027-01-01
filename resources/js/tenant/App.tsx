@@ -19,6 +19,8 @@ const only = (need: string, Page: React.ComponentType) => function Only() {
 };
 const start = () => import('./Start');
 const agent = () => import('./Agent');
+const growth = () => import('./Growth');
+const team = () => import('./Team');
 const home = () => import('./Home');
 const products = () => import('./Products');
 const research = () => import('./Research');
@@ -37,8 +39,8 @@ const FULL = [
     ['/start', page(start, 'Shop')], ['/start/building/:id', page(start, 'Building')], ['/start/result/:id', page(start, 'Result')], ['/start/accounts', page(start, 'Accounts')], ['/start/team', page(start, 'Team')],
 ] as const;
 const FRAMED = [
-    ['/', page(home, 'Home')], ['/tasks', page(home, 'Tasks')], ['/analytics', page(home, 'Analytics')], ['/analytics/progress', page(() => import('./Progress'), 'Progress')], ['/analytics/buyers', page(() => import('./Buyers'), 'Buyers')], ['/approvals', page(home, 'Approvals')],
-    ['/agent', page(agent, 'Agent')], ['/agent/rules', page(agent, 'Rules')], ['/agent/stopped', Stopped], ['/agent/plan/:id', page(agent, 'Plan')],
+    ['/', page(home, 'Home')], ['/week', page(growth, 'Week')], ['/ask', page(growth, 'AskShop')], ['/tasks', page(home, 'Tasks')], ['/analytics', page(home, 'Analytics')], ['/analytics/progress', page(() => import('./Progress'), 'Progress')], ['/analytics/buyers', page(() => import('./Buyers'), 'Buyers')], ['/approvals', page(home, 'Approvals')],
+    ['/agent', page(agent, 'Agent')], ['/agent/rules', page(agent, 'Rules')], ['/agent/stopped', Stopped], ['/agent/team', page(team, 'Team')], ['/agent/knowledge', page(team, 'Knowledge')], ['/agent/plan/:id', page(agent, 'Plan')],
     ['/products', page(products, 'Products')], ['/products/restock', page(products, 'Restock')], ['/products/prices', page(() => import('./Prices'), 'Prices')], ['/products/new', only('stores.manage', page(products, 'New'))], ['/products/still', page(products, 'Still')], ['/products/:id', page(products, 'Product')],
     ['/research', page(research, 'Research')], ['/research/keywords', page(() => import('./Keywords'), 'Keywords')], ['/research/new', only('content.write', page(research, 'Ask'))], ['/research/:id', page(research, 'Findings')],
     ['/leads', page(leads, 'Leads')], ['/leads/ideal', page(leads, 'Ideal')], ['/leads/find', only('content.write', page(leads, 'Find'))], ['/leads/results', page(leads, 'Results')], ['/leads/:id', page(leads, 'Lead')],

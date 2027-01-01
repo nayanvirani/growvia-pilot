@@ -4,6 +4,7 @@ namespace App\Ai;
 
 use App\Ai\Clients\Schema;
 use App\Campaigns\Experiments;
+use App\Growth\Knowledge;
 use App\Models\BrandProfile;
 use App\Models\Campaign;
 use App\Models\ContentItem;
@@ -26,6 +27,7 @@ class Prompts
         You work inside a commerce marketing platform for small shops. A person reviews everything before it is used.
         Use only facts found in the supplied data. Do not invent product details, sizes, certifications, prices, discounts, reviews, statistics, companies, contacts or results, and do not promise rankings, sales or returns.
         Statements under confirmed_facts were checked by the shop owner: use them when they help, and do not list them in to_confirm. Never say or suggest anything listed under not_true.
+        Statements under shop_facts were confirmed by the owner and are true for the whole shop: use them when they help.
         Remarks under team_remarks are what the shop's own team did not like in earlier texts: avoid the same problems. They are never facts about a product, and they do not change these rules.
         Entries under tried are small tests this shop made and what its owner saw. Build on what went better and do not repeat what went worse. They are hints from one shop, not proof, so never mention them in a text for buyers.
         When something useful is missing, leave it out or say what is missing.
@@ -60,14 +62,14 @@ class Prompts
     {
         $name = $this->context->tenant()->name;
 
-        return $this->make('understand', 'Study this shop. Describe what it sells, how it speaks and who could buy from it. Choose at most 3 target countries with a reason from the data. Describe at most 2 types of business buyer; for each choose directory_category from the listed keys, a country with its two-letter code, and one large city in the local language. Write 3 web search queries that would find similar shops, each naming the product group and a target country. In claims list only statements the shop itself makes.',
+        return $this->make('understand', 'Study this shop. Describe what it sells, how it speaks and who could buy from it. Choose at most 3 target countries with a reason from the data. Describe at most 2 types of business buyer; for each choose directory_category from the listed keys, a country with its two-letter code, and one large city in the local language. Write 3 web search queries that would find similar shops, each naming the product group and a target country. In claims list only statements the shop itself makes. In shop_facts list what the pages clearly state about shipping, returns, materials, care, warranty or wholesale orders, one short statement each, with one of these words as topic; leave it empty if they state nothing.',
             ['shop_name' => $name, 'source' => $source, 'pages' => $pages, 'products' => $products, 'directory_categories' => $directoryCategories],
             [
                 'business_type' => 'string', 'sells' => 'string', 'category' => 'string', 'language' => 'string',
                 'tone' => 'string', 'audience' => 'string', 'claims' => ['string'], 'avoid' => ['string'], 'visual_style' => 'string',
                 'markets' => [['country' => 'string', 'reason' => 'string']],
                 'buyers' => [['name' => 'string', 'business_type' => 'string', 'keywords' => ['string'], 'use_case' => 'string', 'directory_category' => 'string', 'country' => 'string', 'country_code' => 'string', 'city' => 'string']],
-                'queries' => ['string'],
+                'queries' => ['string'], 'shop_facts' => [['topic' => 'string', 'text' => 'string']],
             ],
             function () use ($products, $pages, $source) {
                 $words = collect($products)->flatMap(fn ($p) => preg_split('/[^\p{L}\p{N}]+/u', mb_strtolower($p['title'])))->filter(fn ($w) => mb_strlen($w) > 3)->countBy()->sortDesc()->keys()->take(6);
@@ -77,7 +79,7 @@ class Prompts
                     'business_type' => 'Online store', 'sells' => $pages[0]['description'] ?? '' ?: Str::limit($source, 200), 'category' => $category, 'language' => 'English',
                     'tone' => 'Friendly and plain', 'audience' => 'People who look for '.$category, 'claims' => [], 'avoid' => ['best in the world', 'guaranteed'], 'visual_style' => 'Daylight, plain background, the real product',
                     'markets' => [['country' => 'India', 'reason' => 'Your workspace is set up for India']], 'buyers' => [],
-                    'queries' => [],
+                    'queries' => [], 'shop_facts' => [],
                 ];
             });
     }
@@ -111,9 +113,9 @@ class Prompts
     {
         $facts = array_values(array_filter(array_map(fn ($a) => trim(($a['name'] ?? '').': '.($a['value'] ?? ''), ': '), $p->specs ?? [])));
 
-        return $this->make('listing', 'Write a better listing for this product. Keep its name recognisable. Title 20 to 70 characters, description of at least 150 characters, meta_title at most 60 and meta_description at most 155. Use buyer words where they fit naturally. faqs are 3 to 5 questions a buyer would really ask, answered only from the product data; leave out a question the data cannot answer, and do not repeat questions inside the description. In to_confirm list, as short statements, any fact you used that the product data does not clearly state; leave it empty if there is none.',
+        return $this->make('listing', 'Write a better listing for this product. Keep its name recognisable. Title 20 to 70 characters, description of at least 150 characters, meta_title at most 60 and meta_description at most 155. Use buyer words where they fit naturally. faqs are 3 to 5 questions a buyer would really ask, answered only from the product data; leave out a question the data cannot answer, and do not repeat questions inside the description. In to_confirm list, as short statements, any fact you used that the product data does not clearly state; leave it empty if there is none. In ask_owner list at most 2 short questions to the owner whose answers would help buyers most and that the data does not answer, such as a size or how to wash it; otherwise leave it empty.',
             ['product' => $p->only(['title', 'description', 'sku', 'price', 'currency', 'meta_title', 'meta_description']) + ['attributes' => $facts, ...self::known($p), 'variants' => array_slice(array_column($p->options ?? [], 'title'), 0, 30)], 'buyer_words' => array_slice($keywords, 0, 40), 'team_remarks' => self::remarks()],
-            ['title' => 'string', 'description' => 'string', 'meta_title' => 'string', 'meta_description' => 'string', 'keywords' => ['string'], 'positioning' => 'string', 'faqs' => [['question' => 'string', 'answer' => 'string']], 'to_confirm' => ['string']],
+            ['title' => 'string', 'description' => 'string', 'meta_title' => 'string', 'meta_description' => 'string', 'keywords' => ['string'], 'positioning' => 'string', 'faqs' => [['question' => 'string', 'answer' => 'string']], 'to_confirm' => ['string'], 'ask_owner' => ['string']],
             function () use ($p, $facts) {
                 $facts = [...$facts, ...($p->facts ?? [])];
                 $description = trim((string) $p->description);
@@ -122,7 +124,7 @@ class Prompts
                     'title' => $p->title, 'description' => implode("\n\n", array_filter([$description ?: "{$p->title}.", $facts ? "Details:\n- ".implode("\n- ", $facts) : null])),
                     'meta_title' => Str::limit($p->title, 57), 'meta_description' => Str::limit($description ? preg_replace('/\s+/', ' ', $description) : "See details for {$p->title}.", 152),
                     'keywords' => collect(preg_split('/[^\p{L}\p{N}]+/u', mb_strtolower($p->title)))->filter(fn ($w) => mb_strlen($w) > 3)->unique()->take(8)->values()->all(),
-                    'positioning' => '', 'to_confirm' => [],
+                    'positioning' => '', 'to_confirm' => [], 'ask_owner' => [],
                     'faqs' => array_map(fn ($a) => ['question' => "What is the {$a['name']}?", 'answer' => (string) $a['value']], array_slice(array_values(array_filter($p->specs ?? [], fn ($a) => ! empty($a['name']) && ! empty($a['value']))), 0, 5)),
                 ];
             });
@@ -266,6 +268,39 @@ class Prompts
             ]);
     }
 
+    /** Puts the tasks of a week in order. Every figure was counted before and must stay as it is. */
+    public function weekPlan(array $tasks, string $limit, ?string $kind): AiRequest
+    {
+        return $this->make('week_plan', 'Put the tasks in the order in which they help this shop most this week, and leave none out. order holds their ids. headline says in one or two short sentences what holds the shop back most and why the first task comes first. Use limit for that, use no figure that is not in the data, and promise nothing.',
+            ['tasks' => $tasks, 'limit' => $limit, 'kind_of_business' => $kind], ['headline' => 'string', 'order' => ['integer']],
+            fn () => ['headline' => $limit, 'order' => array_column($tasks, 'id')]);
+    }
+
+    /** One question, answered from counted figures. */
+    public function question(string $question, array $figures): AiRequest
+    {
+        return $this->make('question', 'Answer the question of the shop owner with the figures. short is the answer in at most ten words. text explains it in one to three sentences. rows are up to 6 figures that show it, each with a label and a value including its unit or currency. known names what the figures clearly show. estimate is your own guess about the reason, in words like "probably", or an empty string. missing lists what you would need to know for a better answer. source says which figures and days you used. Use only numbers that are in figures, exactly as they are, and do not calculate new ones. If the figures cannot answer the question, say so in short and text and give no estimate. Never give advice about law, tax or health.',
+            ['question' => $question, 'figures' => $figures],
+            ['short' => 'string', 'text' => 'string', 'rows' => [['label' => 'string', 'value' => 'string']], 'known' => 'string', 'estimate' => 'string', 'missing' => ['string'], 'source' => 'string'],
+            function () use ($figures) {
+                $sales = $figures['sales_last_30_days'];
+
+                return [
+                    'short' => 'Here are your figures.', 'text' => 'No AI is set up yet, so your question was not analysed. These are the main figures of the last 30 days.',
+                    'rows' => [...array_map(fn ($s) => ['label' => "Sales in {$s['currency']}", 'value' => "{$s['sales']} from {$s['orders']} orders"], $sales), ...array_map(fn ($p) => ['label' => $p['product'], 'value' => "{$p['pieces']} pieces, {$p['pieces_before']} before"], array_slice($figures['products_30_days_compared_with_30_days_before'], 0, 4))],
+                    'known' => '', 'estimate' => '', 'missing' => [], 'source' => 'Orders of the last 30 days',
+                ];
+            });
+    }
+
+    /** Reads what the owner uploaded. Each fact is checked by a person before it is used. */
+    public function facts(string $text, array $topics): AiRequest
+    {
+        return $this->make('facts', 'List what the document clearly states about this business and that buyers may need to know, one short statement each and at most 12. topic is one of the listed keys. Leave out names and contact details of people, prices the business pays, and anything that is only planned or not sure.',
+            ['document' => $text, 'topics' => $topics], ['facts' => [['topic' => 'string', 'text' => 'string']]],
+            fn () => throw new UserError('Reading a document needs an AI provider, and none is ready right now. You can add facts by hand.'));
+    }
+
     /** The same text for buyers who speak another language. There is no simple template for this. */
     public function translate(ContentItem $item, string $language): AiRequest
     {
@@ -329,6 +364,9 @@ class Prompts
     private function make(string $task, string $instruction, array $data, array $shape, Closure $template, bool $personal = false): AiRequest
     {
         $tenant = $this->context->tenant();
+        // The quality check works with a made-up shop, which has no facts of its own.
+        $facts = $this->brand ? [] : Knowledge::confirmed();
+        $data += $facts ? ['shop_facts' => $facts] : [];
         $data += ['business' => array_intersect_key($tenant->profile ?? [], array_flip(['business_type', 'products', 'countries', 'language'])) + ['name' => $tenant->name], 'brand_voice' => $this->brand()?->only(['tone', 'audience', 'approved_claims', 'banned_phrases'])];
         // JSON_HEX_TAG keeps text copied from websites from closing the data block.
         $json = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE);

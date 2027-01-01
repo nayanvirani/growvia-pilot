@@ -11,6 +11,7 @@ use App\Http\Controllers\Tenant\ClientController;
 use App\Http\Controllers\Tenant\ConnectController;
 use App\Http\Controllers\Tenant\ContactController;
 use App\Http\Controllers\Tenant\ExperimentController;
+use App\Http\Controllers\Tenant\GrowthController;
 use App\Http\Controllers\Tenant\GuardController;
 use App\Http\Controllers\Tenant\HomeController;
 use App\Http\Controllers\Tenant\KeywordController;
@@ -70,7 +71,7 @@ Route::post('/browser-errors', [Admin\ErrorController::class, 'browser'])->middl
 Route::post('/workspaces', [WorkspaceController::class, 'store'])->middleware(['auth:web', 'verified']);
 
 /* ---------- workspace ---------- */
-Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['run', 'approval', 'product', 'store', 'account', 'project', 'lead', 'icp', 'item', 'campaign', 'workflow', 'task', 'user', 'invitation', 'step', 'contact', 'client', 'experiment'])->group(function () {
+Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['week', 'question', 'fact', 'run', 'approval', 'product', 'store', 'account', 'project', 'lead', 'icp', 'item', 'campaign', 'workflow', 'task', 'user', 'invitation', 'step', 'contact', 'client', 'experiment'])->group(function () {
     Route::controller(HomeController::class)->group(function () {
         Route::get('/home', 'index');
         Route::get('/notices', 'notices');
@@ -103,6 +104,31 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['run', 'appr
             Route::post('/runs/{run}/steps/{step}/retry', 'retry');
         });
         Route::put('/rules', 'rules')->middleware('can.do:workspace.manage');
+    });
+    Route::controller(GrowthController::class)->group(function () {
+        Route::get('/growth', 'index');
+        Route::put('/growth/goals', 'goals')->middleware('can.do:content.write');
+        Route::get('/team', 'team');
+        Route::middleware('feature:plan')->prefix('week')->group(function () {
+            Route::get('/', 'week');
+            Route::middleware('can.do:content.write')->group(function () {
+                Route::post('/', 'plan')->middleware('throttle:ai');
+                Route::post('/{week}/start/{step?}', 'start')->whereNumber('step');
+                Route::post('/{week}/done/{step}', 'done')->whereNumber('step');
+            });
+        });
+        Route::middleware('feature:ask')->prefix('questions')->group(function () {
+            Route::get('/', 'questions');
+            Route::post('/', 'ask')->middleware(['can.do:content.write', 'throttle:ai']);
+            Route::delete('/{question}', 'forget')->middleware('can.do:content.write');
+        });
+        Route::get('/knowledge', 'knowledge');
+        Route::middleware('can.do:content.write')->prefix('knowledge')->group(function () {
+            Route::post('/', 'saveFact');
+            Route::post('/read', 'read')->middleware('throttle:ai');
+            Route::put('/{fact}', 'saveFact');
+            Route::delete('/{fact}', 'deleteFact');
+        });
     });
     Route::controller(GuardController::class)->prefix('guard')->group(function () {
         Route::get('/', 'show');
@@ -283,6 +309,7 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['run', 'appr
         Route::get('/activity', 'activity')->middleware('can.do:audit.view');
         Route::get('/export', 'export')->middleware('can.do:workspace.manage');
         Route::patch('/', 'update')->middleware('can.do:workspace.manage');
+        Route::patch('/kind', 'kind')->middleware('can.do:content.write');
         Route::delete('/', 'destroy');
         Route::middleware('can.do:members.manage')->group(function () {
             Route::post('/invitations', 'invite')->middleware('throttle:30,60,invite');

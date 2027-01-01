@@ -7,6 +7,7 @@ import { day, many, money, number, sentence, when } from '../lib/format';
 import { Area, Bar, Bullets, Button, Card, Check, CopyButton, Field, Grid, How, Line, Load, Mut, Note, Out, Page, Pager, Pill, Row, Rows, Select, Split, Table, Tabs, type Paged } from '../lib/ui';
 
 import { RISK } from './Agent';
+import { GrowthCards } from './Growth';
 import { useMe } from './me';
 import { SalesCards, type Change, type SalesData } from './Sales';
 import { Score, Status, useGoal, ANALYTICS } from './shared';
@@ -44,6 +45,7 @@ export function Home() {
                     : { text: 'Everything is checked. Tell the agent what you want next, in your own words.', action: 'Tell the agent', to: '/agent' };
                 return (
                     <Page title={hello} lead="What needs you today, and how your shop is doing." agent={can('content.write') ? agent : null}>
+                        <GrowthCards />
                         {d.unusual.length > 0 && (
                             <Card title="Different than usual">
                                 <Rows>{d.unusual.map((u) => <Line key={u.key} title={u.text}><Pill tone={u.good ? 'ok' : 'wait'}>{u.good ? 'Good news' : 'Please check'}</Pill><Button to={u.link} label={`Look at it: ${u.text}`}>Look at it</Button></Line>)}</Rows>

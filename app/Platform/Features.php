@@ -11,6 +11,8 @@ class Features
     public const LIST = [
         'alone' => ['Work alone within limits', 'The agent may publish and change things without asking, inside the limits of the owner'],
         'prices' => ['Price changes', 'Changing a price in Shopify or WooCommerce after approval'],
+        'plan' => ['Weekly plan', 'A plan for each week with the tasks that help most'],
+        'ask' => ['Questions about the shop', 'Answers to questions from the figures of the shop'],
     ];
 
     /** Who has it: all, off, chosen or "plans:" with their short names. */

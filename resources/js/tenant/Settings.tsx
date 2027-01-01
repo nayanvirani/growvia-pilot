@@ -10,7 +10,7 @@ import { Bullets, Area, Bar, Button, Card, Check, Field, Grid, Line, Load, Mut, 
 import { useMe } from './me';
 import { Status } from './shared';
 import { InviteForm } from './Start';
-import { LANGUAGES, ROLES, type PlanState, type Usage } from './types';
+import { KINDS, LANGUAGES, ROLES, type PlanState, type Usage } from './types';
 
 export function SettingsFrame({ lead, actions, children }: { lead: string; actions?: React.ReactNode; children: React.ReactNode }) {
     const { can, workspace } = useMe();
@@ -19,7 +19,7 @@ export function SettingsFrame({ lead, actions, children }: { lead: string; actio
     return <Page title="Settings" lead={lead} actions={actions}><Tabs items={tabs} />{children}</Page>;
 }
 
-type WorkspaceData = { id: number; name: string; timezone: string; profile: { products?: string; countries?: string[]; language?: string } | null; weekly_report: boolean; approval_reminder: boolean; kept: Record<string, number> };
+type WorkspaceData = { id: number; name: string; timezone: string; kind: string | null; profile: { products?: string; countries?: string[]; language?: string } | null; weekly_report: boolean; approval_reminder: boolean; kept: Record<string, number> };
 export function Workspace() {
     const q = useGet<WorkspaceData>('/workspace');
     return <SettingsFrame lead="Business details used in every draft and report."><Load q={q}>{(w) => <WorkspaceForm key={w.id} w={w} />}</Load></SettingsFrame>;
@@ -37,7 +37,7 @@ const ZONES = Intl.supportedValuesOf('timeZone');
 function WorkspaceForm({ w }: { w: WorkspaceData }) {
     const { can, workspace, user } = useMe();
     const { send, busy, errors } = useSend();
-    const f = useForm({ name: w.name, timezone: w.timezone, products: w.profile?.products ?? '', countries: (w.profile?.countries ?? []).join(', '), language: w.profile?.language ?? '', weekly_report: w.weekly_report, approval_reminder: w.approval_reminder }, errors);
+    const f = useForm({ name: w.name, timezone: w.timezone, kind: w.kind ?? '', products: w.profile?.products ?? '', countries: (w.profile?.countries ?? []).join(', '), language: w.profile?.language ?? '', weekly_report: w.weekly_report, approval_reminder: w.approval_reminder }, errors);
     const edit = can('workspace.manage');
     const remove = async () => {
         const name = await ask({ title: `Delete ${w.name} for good?`, text: 'Products, leads, texts, reports and connections are deleted. This cannot be undone.', input: 'Type the workspace name to confirm', action: 'Continue', danger: true });
@@ -47,7 +47,7 @@ function WorkspaceForm({ w }: { w: WorkspaceData }) {
     };
     return (
         <>
-            <form className="flex flex-col gap-5" onSubmit={f.submit((v) => send({ method: 'PATCH', path: '/workspace', body: { name: v.name, timezone: v.timezone, weekly_report: v.weekly_report, approval_reminder: v.approval_reminder, profile: { language: v.language || null, products: v.products || null, countries: lines(v.countries) } }, say: 'Saved' }))}>
+            <form className="flex flex-col gap-5" onSubmit={f.submit((v) => send({ method: 'PATCH', path: '/workspace', body: { name: v.name, timezone: v.timezone, kind: v.kind || null, weekly_report: v.weekly_report, approval_reminder: v.approval_reminder, profile: { language: v.language || null, products: v.products || null, countries: lines(v.countries) } }, say: 'Saved' }))}>
                 <Card title="Business">
                     <fieldset disabled={!edit} className="flex flex-col gap-4">
                         <Grid min={260}>
@@ -55,6 +55,7 @@ function WorkspaceForm({ w }: { w: WorkspaceData }) {
                             <Select label="Time zone" {...f.at('timezone')} options={(ZONES.includes(w.timezone) ? ZONES : [w.timezone, ...ZONES]).map((z) => [z, z.replaceAll('_', ' ')])} />
                             <Field label="What you sell" {...f.at('products')} placeholder="Cotton home textiles" />
                             <Field label="Countries you sell to" {...f.at('countries')} hint="Separate with commas" />
+                            <Select label="Kind of business" {...f.at('kind')} options={KINDS} hint="It decides what the agent does first" />
                             <Select label="Language of your texts" {...f.at('language')} options={[['', 'The AI decides'], ...[...new Set([...LANGUAGES, ...(w.profile?.language ? [w.profile.language] : [])])].map((l): [string, string] => [l, l])]} hint="For new posts, e-mails and ads" />
                         </Grid>
                         <Check label="E-mail the weekly report to owners and admins" hint="Mondays. Uses 1 AI credit." value={f.values.weekly_report} onValue={(v) => f.set('weekly_report', v)} />

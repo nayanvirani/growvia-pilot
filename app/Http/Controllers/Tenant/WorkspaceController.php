@@ -27,7 +27,7 @@ use Illuminate\Validation\Rule;
 
 class WorkspaceController extends Controller
 {
-    private const EXPORTED = ['Feedback', 'Experiment', 'Store', 'Product', 'Order', 'OrderItem', 'BrandProfile', 'ResearchProject', 'Icp', 'Lead', 'LeadSource', 'LeadEvent', 'Suppression', 'Campaign', 'CampaignMetric', 'Payment', 'ContentItem', 'Task', 'Workflow', 'Approval', 'Report', 'AgentRun', 'AiUsage', 'Contact', 'CreditTopup', 'Picture', 'SupportRequest', 'ContentComment', 'ContentVersion', 'MonthFigure', 'TextRating', 'Keyword'];
+    private const EXPORTED = ['ShopFact', 'WeekPlan', 'Question', 'Feedback', 'Experiment', 'Store', 'Product', 'Order', 'OrderItem', 'BrandProfile', 'ResearchProject', 'Icp', 'Lead', 'LeadSource', 'LeadEvent', 'Suppression', 'Campaign', 'CampaignMetric', 'Payment', 'ContentItem', 'Task', 'Workflow', 'Approval', 'Report', 'AgentRun', 'AiUsage', 'Contact', 'CreditTopup', 'Picture', 'SupportRequest', 'ContentComment', 'ContentVersion', 'MonthFigure', 'TextRating', 'Keyword'];
 
     public function __construct(private TenantContext $context) {}
 
@@ -44,13 +44,13 @@ class WorkspaceController extends Controller
 
     public function show()
     {
-        return $this->context->tenant()->only(['id', 'name', 'timezone', 'profile', 'shop_url', 'onboarded_at', 'weekly_report', 'approval_reminder']) + ['kept' => config('growvia.retention')];
+        return $this->context->tenant()->only(['id', 'name', 'timezone', 'profile', 'shop_url', 'onboarded_at', 'weekly_report', 'approval_reminder', 'kind']) + ['kept' => config('growvia.retention')];
     }
 
     public function update(Request $request)
     {
         $data = $request->validate([
-            'name' => 'sometimes|required|string|max:120', 'timezone' => 'sometimes|required|timezone', 'weekly_report' => 'boolean', 'approval_reminder' => 'boolean', 'billing_details' => 'nullable|string|max:1000', 'onboarded' => 'boolean',
+            'name' => 'sometimes|required|string|max:120', 'timezone' => 'sometimes|required|timezone', 'weekly_report' => 'boolean', 'approval_reminder' => 'boolean', 'billing_details' => 'nullable|string|max:1000', 'onboarded' => 'boolean', 'kind' => 'sometimes|nullable|in:shop,export,marketplace,agency',
             'profile' => 'sometimes|array:products,countries,language', 'profile.products' => 'nullable|string|max:1000', 'profile.language' => 'nullable|string|max:60', 'profile.countries' => 'array|max:50', 'profile.countries.*' => 'string|max:80',
         ]);
         $tenant = $this->context->tenant();
@@ -65,6 +65,14 @@ class WorkspaceController extends Controller
             app(Billing::class)->refresh($tenant); // Cycles start and end at local midnight.
         }
         Audit::log('workspace.updated', $tenant->name);
+
+        return $this->show();
+    }
+
+    /** Decides what the agent does first. */
+    public function kind(Request $request)
+    {
+        $this->context->tenant()->update($request->validate(['kind' => 'required|in:shop,export,marketplace,agency']));
 
         return $this->show();
     }

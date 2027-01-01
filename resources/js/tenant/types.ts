@@ -9,6 +9,7 @@ export type NewsItem = { id: number; title: string; body: string; link: string |
 export type Usage = { key: string; label: string; used: number; limit: number; extra?: number }[];
 export type AgentStep = { key: string; title: string; about: string; status: 'todo' | 'now' | 'done' | 'skipped' | 'failed'; note: string | null; link: string | null; started?: string };
 export type Run = { id: number; kind: string; title: string; goal?: string; status: string; steps: AgentStep[]; question?: string | null; resume_at?: string | null; spent?: number; pending?: number; products?: number; created_at?: string; finished_at?: string | null; doubts?: { approval_id: number; id: number; title: string; questions: Question[] }[] };
+export const KINDS: [string, string][] = [['', 'Not chosen'], ['shop', 'I have my own online shop'], ['export', 'I export or sell to companies'], ['marketplace', 'I sell on a marketplace, such as Etsy or Alibaba.com'], ['agency', 'I work for several clients']];
 export const LIST_EXAMPLE = 'Blue table runner, 899, hand printed cotton, 40 x 180 cm\nSet of 4 napkins, 450';
 export const LIST_HINT = 'The name is enough. If you know them, add the price and a few words after commas.';
 export type Question = { text: string; answer: string | null; kind?: string };

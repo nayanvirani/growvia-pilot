@@ -7,6 +7,7 @@ import { many, number, when } from '../lib/format';
 import { Area, Bar, Bullets, Button, Card, Check, Dot, Field, Grid, Line, Load, Mut, Note, Page, Pill, Row, Rows, Select, Split, type Tone } from '../lib/ui';
 import { useMe } from './me';
 import { Status, useGoal } from './shared';
+import { AgentTabs } from './Team';
 import { PROVIDERS, type Run } from './types';
 
 type State = {
@@ -24,6 +25,7 @@ export function Agent() {
     return (
         <Page title="AI Agent" lead="Your agent plans the work, runs a specialist for each step and asks you only when it matters." actions={<Button to="/agent/rules">What it may do</Button>}
             agent={!workspace.onboarded && goal.can ? { text: 'Start with one question: where is your shop? The agent prepares the rest.', action: 'Build everything for me', to: '/start' } : null}>
+            <AgentTabs open={0} />
             <Load q={q}>
                 {(d) => {
                     const sum = (f: (w: State['waiting'][number]) => boolean) => d.waiting.filter(f).reduce((n, w) => n + Number(w.n), 0);
@@ -98,6 +100,7 @@ function RulesForm({ d, locked }: { d: State; locked: boolean }) {
     const alone = v.mode === 'autopost' && d.may_work_alone;
     return (
         <Page title="Rules and limits" lead="You decide what the AI may do. These rules count for the agent and for every automation." back={['AI Agent', '/agent']} actions={<Button to="/agent/stopped">What “Stop everything” does</Button>}>
+            <AgentTabs open={2} />
             <form className="flex flex-col gap-5" onSubmit={f.submit((x) => send({ method: 'PUT', path: '/agent/rules', body: { mode: x.mode, schedule: x.schedule, max_credits: Number(x.max_credits), sources: { shop: x.shop, web: x.web, directory: x.directory }, work: x.work, limits: { price_change: Number(x.price_change), margin: Number(x.margin), posts_day: Number(x.posts_day), emails_week: Number(x.emails_week), quiet_from: x.quiet_from || null, quiet_to: x.quiet_to || null } }, say: 'Saved' }))}>
                 <fieldset disabled={locked} className="contents">
                     <Card title="How much may the AI do?">

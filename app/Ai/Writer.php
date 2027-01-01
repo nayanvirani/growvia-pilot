@@ -4,6 +4,7 @@ namespace App\Ai;
 
 use App\Catalog\Facts;
 use App\Catalog\Keywords;
+use App\Growth\Knowledge;
 use App\Models\BrandProfile;
 use App\Models\Campaign;
 use App\Models\ContentItem;
@@ -19,6 +20,7 @@ class Writer
     public function listing(Product $product): ContentItem
     {
         $d = $this->ai->run($this->prompts->listing($product, Keywords::for($product)))->data;
+        Knowledge::wonder($product, $d['ask_owner']);
 
         return $this->save(['type' => 'listing', 'product_id' => $product->id, 'title' => $d['title'], 'body' => $d['description'], 'meta' => ['meta_title' => mb_substr($d['meta_title'], 0, 250), 'meta_description' => $d['meta_description'], 'keywords' => $d['keywords'], 'positioning' => $d['positioning'], 'faqs' => array_slice($d['faqs'], 0, 10)]], $d['to_confirm']);
     }
