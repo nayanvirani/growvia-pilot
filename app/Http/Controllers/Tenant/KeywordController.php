@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Tenant;
 
 use App\Catalog\Keywords;
+use App\Growth\SearchWords;
 use App\Http\Controllers\Controller;
 use App\Models\Keyword;
 use App\Models\Product;
@@ -17,8 +18,15 @@ class KeywordController extends Controller
         $page = Keyword::where('hidden', ($f['show'] ?? null) === 'hidden')->when($f['search'] ?? null, fn ($q, $v) => $q->whereLike('word', "%{$v}%"))
             ->latest('id')->paginate(20, ['id', 'word', 'theme', 'hidden', 'research_project_id']);
         Keywords::use($page->getCollection());
+        SearchWords::addTo($page->getCollection());
 
         return ['page' => $page, 'products' => Product::where('status', 'active')->count(), 'hidden' => Keyword::where('hidden', true)->count()];
+    }
+
+    /** What people typed into Google. */
+    public function google(Request $request, SearchWords $words)
+    {
+        return $words->overview($request->validate(['show' => 'nullable|in:words,chances,pages', 'search' => 'nullable|string|max:100']));
     }
 
     public function store(Request $request)

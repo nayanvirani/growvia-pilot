@@ -11,7 +11,7 @@ import { AgentTabs } from './Team';
 import { PROVIDERS, type Run } from './types';
 
 type State = {
-    enabled: boolean; may_work_alone: boolean; rules: { work: Record<string, string>; limits: { price_change: number; margin: number; posts_day: number; emails_week: number; quiet_from: string | null; quiet_to: string | null }; mode: string; schedule: string; max_credits: number; sources: { shop: boolean; web: boolean; directory: boolean } }; next_at: string | null; credits: { used: number; left: number; plan: number };
+    enabled: boolean; may_work_alone: boolean; rules: { work: Record<string, string>; limits: { price_change: number; margin: number; ads_up: number; posts_day: number; emails_week: number; quiet_from: string | null; quiet_to: string | null }; mode: string; schedule: string; max_credits: number; sources: { shop: boolean; web: boolean; directory: boolean } }; next_at: string | null; credits: { used: number; left: number; plan: number };
     runs: Run[]; waiting: { status: string; action_type: string; needs: string | null; n: number }[];
 };
 const GOALS = ['More orders this month', 'Sell in a new country', 'Prepare a sale', 'Find shops that could stock my products'];
@@ -88,20 +88,20 @@ export function Rules() {
     return <Load q={q}>{(d) => <RulesForm d={d} locked={!can('workspace.manage')} />}</Load>;
 }
 
-const WORK: [string, string, string, 1 | 2 | 3][] = [['research', 'Research, reports and tasks', 'Looks for words, shops and results', 1], ['drafts', 'Write drafts', 'Nobody outside sees them', 1], ['posts', 'Publish posts and Pins', 'On your Page and boards', 2], ['emails', 'Send e-mails', 'To your Mailchimp audience', 3], ['listings', 'Change a listing in the shop', 'Title and texts', 3], ['prices', 'Change a price', 'In Shopify and WooCommerce', 3], ['messages', 'Messages to companies', 'You always send them yourself', 3]];
+const WORK: [string, string, string, 1 | 2 | 3][] = [['research', 'Research, reports and tasks', 'Looks for words, shops and results', 1], ['drafts', 'Write drafts', 'Nobody outside sees them', 1], ['posts', 'Publish posts and Pins', 'On your Page and boards', 2], ['emails', 'Send e-mails', 'To your Mailchimp audience', 3], ['listings', 'Change a listing in the shop', 'Title and texts', 3], ['prices', 'Change a price', 'In Shopify and WooCommerce', 3], ['ads', 'Switch off ads or change their budget', 'Spending more always waits for you', 3], ['messages', 'Messages to companies', 'You always send them yourself', 3]];
 export const RISK: Record<number, [string, Tone]> = { 1: ['Low risk', 'ok'], 2: ['Medium risk', 'wait'], 3: ['High risk', 'bad'] };
 
 function RulesForm({ d, locked }: { d: State; locked: boolean }) {
     const { send, busy, errors } = useSend();
     const l = d.rules.limits;
-    const f = useForm({ ...d.rules, max_credits: String(d.rules.max_credits), ...d.rules.sources, price_change: String(l.price_change), margin: String(l.margin), posts_day: String(l.posts_day), emails_week: String(l.emails_week), quiet_from: l.quiet_from ?? '', quiet_to: l.quiet_to ?? '' }, Object.fromEntries(Object.entries(errors).map(([k, v]) => [k.replace('limits.', ''), v])));
+    const f = useForm({ ...d.rules, max_credits: String(d.rules.max_credits), ...d.rules.sources, price_change: String(l.price_change), margin: String(l.margin), ads_up: String(l.ads_up), posts_day: String(l.posts_day), emails_week: String(l.emails_week), quiet_from: l.quiet_from ?? '', quiet_to: l.quiet_to ?? '' }, Object.fromEntries(Object.entries(errors).map(([k, v]) => [k.replace('limits.', ''), v])));
     const v = f.values;
     const mode = (key: string, label: string, hint: string) => <Check radio name="mode" label={<b>{label}</b>} hint={hint} value={v.mode === key} onValue={() => f.set('mode', key)} />;
     const alone = v.mode === 'autopost' && d.may_work_alone;
     return (
         <Page title="Rules and limits" lead="You decide what the AI may do. These rules count for the agent and for every automation." back={['AI Agent', '/agent']} actions={<Button to="/agent/stopped">What “Stop everything” does</Button>}>
             <AgentTabs open={2} />
-            <form className="flex flex-col gap-5" onSubmit={f.submit((x) => send({ method: 'PUT', path: '/agent/rules', body: { mode: x.mode, schedule: x.schedule, max_credits: Number(x.max_credits), sources: { shop: x.shop, web: x.web, directory: x.directory }, work: x.work, limits: { price_change: Number(x.price_change), margin: Number(x.margin), posts_day: Number(x.posts_day), emails_week: Number(x.emails_week), quiet_from: x.quiet_from || null, quiet_to: x.quiet_to || null } }, say: 'Saved' }))}>
+            <form className="flex flex-col gap-5" onSubmit={f.submit((x) => send({ method: 'PUT', path: '/agent/rules', body: { mode: x.mode, schedule: x.schedule, max_credits: Number(x.max_credits), sources: { shop: x.shop, web: x.web, directory: x.directory }, work: x.work, limits: { price_change: Number(x.price_change), margin: Number(x.margin), ads_up: Number(x.ads_up), posts_day: Number(x.posts_day), emails_week: Number(x.emails_week), quiet_from: x.quiet_from || null, quiet_to: x.quiet_to || null } }, say: 'Saved' }))}>
                 <fieldset disabled={locked} className="contents">
                     <Card title="How much may the AI do?">
                         {mode('suggest', 'Help only', 'It writes when you ask. You do the rest.')}
@@ -123,13 +123,14 @@ function RulesForm({ d, locked }: { d: State; locked: boolean }) {
                                 </Line>
                             ))}
                         </Rows>
-                        {!alone && <Mut small>“Do it” for posts, e-mails, listings and prices only counts when the AI may work alone.</Mut>}
-                        <Note>Refunds, cancellations and deleting are never done by the AI. Ads and budgets are never changed. This can’t be switched off.</Note>
+                        {!alone && <Mut small>“Do it” for posts, e-mails, listings, prices and ads only counts when the AI may work alone.</Mut>}
+                        <Note>Refunds, cancellations and deleting are never done by the AI. It never raises an ad budget or starts ads alone. This can’t be switched off.</Note>
                     </Card>
                     <Grid min={340}>
                         <Card title="Limits">
                             <Field label="Price change, at most (%)" type="number" min={0} max={100} step="any" {...f.at('price_change')} required />
                             <Field label="Lowest margin (%)" type="number" min={-100} max={90} step="any" {...f.at('margin')} hint="Only for products whose cost you entered" required />
+                            <Field label="Raise of a daily ad budget, at most (%)" type="number" min={0} max={100} step="any" {...f.at('ads_up')} hint="At one time. Lowering is always possible" required />
                             <Field label="Posts a day" type="number" min={1} max={50} {...f.at('posts_day')} hint="More wait for the next day" required />
                             <Field label="E-mails a week to the same audience" type="number" min={1} max={14} {...f.at('emails_week')} required />
                             <Field label="AI credits a month for the agent" type="number" min={0} {...f.at('max_credits')} hint={`Your plan has ${number(d.credits.plan)}.`} required />

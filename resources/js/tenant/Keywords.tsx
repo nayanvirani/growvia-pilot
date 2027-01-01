@@ -8,7 +8,9 @@ import { Area, Button, Card, Field, Grid, How, Load, More, Mut, Page, Pager, Pil
 import { useMe } from './me';
 import { AreaTabs } from './shared';
 
-type Data = { page: Paged<{ id: number; word: string; theme: string | null; hidden: boolean; products: number }>; products: number; hidden: number };
+type Data = { page: Paged<{ id: number; word: string; theme: string | null; hidden: boolean; products: number; google: { views: number; position: number } | null }>; products: number; hidden: number };
+
+const seen = (d: Data) => d.page.data.some((k) => k.google);
 
 /** The words buyers use, and whether the products use them too. */
 export function Keywords() {
@@ -42,13 +44,14 @@ export function Keywords() {
                                 <Select label="Show" value={show} onValue={(v) => set({ show: v })} options={[['', 'Words the AI may use'], ['hidden', `Hidden words (${number(d.hidden)})`]]} />
                             </Grid>
                         </form>
-                        <Table head={['Word', 'Group', 'Your products', '']} empty={show || find ? 'No word fits.' : 'No words yet. Ask a question in the Research Lab, or add your own.'}
+                        <Table head={['Word', 'Group', 'Your products', ...(seen(d) ? ['In Google, 28 days'] : []), '']} empty={show || find ? 'No word fits.' : 'No words yet. Ask a question in the Research Lab, or add your own.'}
                             keys={d.page.data.map((x) => x.id)} rows={d.page.data.map((k) => [
                                 k.word, k.theme ?? '', k.products ? `Used by ${number(k.products)} of ${number(d.products)}` : <Pill tone="wait">Not used yet</Pill>,
+                                ...(seen(d) ? [k.google ? `Seen ${number(k.google.views)} times, place ${number(k.google.position)}` : ''] : []),
                                 write && <Row>{!k.hidden && <Button to={`/studio/new${search({ type: 'blog_outline', brief: `Answer what people want to know when they look for “${k.word}”` })}`} label={`Write about it: ${k.word}`}>Write about it</Button>}<Button disabled={busy} label={`${k.hidden ? 'Use again' : 'Do not use'}: ${k.word}`} onClick={() => send({ method: 'PATCH', path: `/keywords/${k.id}`, body: { hidden: !k.hidden }, say: k.hidden ? 'The AI may use it again' : 'Hidden. The AI leaves it out.' })}>{k.hidden ? 'Use again' : 'Do not use'}</Button></Row>,
                             ])} />
                         <Pager page={d.page} go={(n) => set({ page: String(n) })} />
-                        <Mut small>A product counts when its texts contain every part of the word. Nobody measured how often people search for these words.</Mut>
+                        <Mut small>A product counts when its texts contain every part of the word. {seen(d) ? 'The Google figures are about your own shop: how often it was shown for this word.' : 'Nobody measured how often people search for these words.'}</Mut>
                     </Card>
                 )}
             </Load>

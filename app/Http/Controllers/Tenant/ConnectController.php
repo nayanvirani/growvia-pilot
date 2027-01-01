@@ -131,7 +131,7 @@ class ConnectController extends Controller
     /** Choosing where to publish also sends out what was approved and waiting for this account. */
     public function choose(Request $request, ChannelAccount $account, Approvals $approvals)
     {
-        $data = $request->validate(['selected' => 'required|array:publish,ads,analytics', 'selected.*' => 'nullable|string|max:190']);
+        $data = $request->validate(['selected' => 'required|array:publish,ads,analytics,search', 'selected.*' => 'nullable|string|max:190']);
         foreach (array_filter($data['selected']) as $kind => $id) {
             if (! in_array($id, array_column($account->options[$kind] ?? [], 'id'), true)) {
                 throw new UserError('That choice is not available. Press Refresh first.');

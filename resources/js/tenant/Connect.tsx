@@ -172,7 +172,7 @@ function StoreCard({ s, history, edit }: { s: Store; history: SyncRun[]; edit: b
 }
 
 const KINDS: Record<string, Record<string, string>> = {
-    publish: { meta: 'Facebook Page for your posts', pinterest: 'Board for your Pins', mailchimp: 'Audience for your e-mails' }, ads: { meta: 'Ad account', google: 'Google Ads account' }, analytics: { google: 'Analytics property' },
+    publish: { meta: 'Facebook Page for your posts', pinterest: 'Board for your Pins', mailchimp: 'Audience for your e-mails' }, ads: { meta: 'Ad account', google: 'Google Ads account' }, analytics: { google: 'Analytics property' }, search: { google: 'Website in Search Console' },
 };
 
 function ChannelCard({ c, g, edit }: { c: Channel; g: Guide; edit: boolean }) {

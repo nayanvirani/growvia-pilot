@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Tenant;
 
 use App\Catalog\ProductPages;
+use App\Growth\AdChanges;
 use App\Growth\Ads;
 use App\Growth\Profit;
 use App\Http\Controllers\Controller;
@@ -56,6 +57,14 @@ class MoneyController extends Controller
         Audit::log('ads.budget_planned');
 
         return $ads->overview($tenant);
+    }
+
+    /** Asks for the change. Somebody who may approve it does that under Approvals. */
+    public function changeAd(Request $request, AdChanges $changes)
+    {
+        $d = $request->validate(['source' => 'required|in:meta_ads,google_ads', 'campaign' => 'required|string|regex:/^\d{1,25}$/D', 'what' => 'required|in:off,on,budget', 'budget' => 'required_if:what,budget|nullable|numeric|between:0.01,99999999']);
+
+        return response()->json($changes->request($d['source'], $d['campaign'], $d['what'], isset($d['budget']) ? (float) $d['budget'] : null, $request->user()->id)->only(['id']), 201);
     }
 
     public function pages(Request $request, ProductPages $pages)

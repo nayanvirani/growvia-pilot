@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { download, search, useGet, useSend } from '../lib/api';
 import { useForm } from '../lib/form';
 import { many, money, number, when } from '../lib/format';
@@ -145,20 +145,25 @@ function Next({ f }: { f: Forecast }) {
 
 /* ---------- ads ---------- */
 type Total = { currency: string | null; spend: number; week_spend: number; sales: number | null; results: number | null; return: number | null; week_return: number | null; planned: number | null };
-type Campaign = { id: number; name: string; source: string; currency: string; spend: number; sales?: number; clicks?: number; return: number | null; state: 'good' | 'fair' | 'bad' | 'unknown' };
-type AdsData = { connected: boolean; read_at: string | null; totals: Total[]; plan: { amount: number; currency: string } | null; warnings: { key: string; level: 'bad' | 'wait' | 'ok'; title: string; text: string; steps: string[] }[]; campaigns: Campaign[] };
+type Campaign = { id: number; ref?: string; on?: boolean; budget?: number | null; name: string; source: string; currency: string; spend: number; sales?: number; clicks?: number; return: number | null; state: 'good' | 'fair' | 'bad' | 'unknown' };
+type Fix = { source: string; campaign: string; what: 'off' | 'on' | 'budget'; budget?: number };
+type AdsData = { connected: boolean; read_at: string | null; totals: Total[]; plan: { amount: number; currency: string } | null; warnings: { key: string; level: 'bad' | 'wait' | 'ok'; title: string; text: string; steps: string[]; fix: Fix | null }[]; campaigns: Campaign[]; can_change: string[]; ads_up: number };
 const LEVEL: Record<string, [string, Tone]> = { bad: ['Losing money', 'bad'], wait: ['Look at this', 'wait'], ok: ['Chance', 'ok'] };
 const STATE: Record<Campaign['state'], [string, Tone]> = { good: ['Good', 'ok'], fair: ['Thin', 'wait'], bad: ['Bad', 'bad'], unknown: ['Not counted', 'off'] };
 
 export function Ads() {
     const { can } = useMe();
     const q = useGet<AdsData>('/ads');
+    const { send, busy } = useSend();
+    const go = useNavigate();
+    const [open, setOpen] = useState<Campaign | null>(null);
+    const change = (fix: Fix) => send({ path: '/ads/change', body: fix, say: 'Ready. Approve it, then your ad account is changed.', then: () => { setOpen(null); if (can('approvals.review')) go('/approvals?show=ads'); } });
     return (
         <Page title="Ads" lead="Meta and Google in one place. You get a notice when something is wrong.">
             <AreaTabs area="campaigns" open="/campaigns/ads" />
             <Load q={q}>
                 {(d) => !d.connected && !d.campaigns.length ? (
-                    <Card title="Connect an ad account"><p>Then you see here what your ads cost and bring.</p><Row><Button kind="main" to="/connect/meta">Connect Meta</Button><Button to="/connect/google">Connect Google</Button></Row><Mut small>The app only reads your ads. It changes nothing there.</Mut></Card>
+                    <Card title="Connect an ad account"><p>Then you see here what your ads cost and bring.</p><Row><Button kind="main" to="/connect/meta">Connect Meta</Button><Button to="/connect/google">Connect Google</Button></Row><Mut small>Nothing is changed in your ad account without your approval.</Mut></Card>
                 ) : (
                     <>
                         {d.totals.map((t) => (
@@ -172,17 +177,40 @@ export function Ads() {
                         {!d.totals.length && <Card><Mut>No ad ran in the last 30 days.</Mut></Card>}
                         {d.warnings.length > 0 && (
                             <Card title="Needs attention">
-                                <Rows>{d.warnings.map((w) => <li key={w.key} className="flex flex-col gap-2 py-3.5 first:pt-0 last:pb-0"><Row between><b className="min-w-0 flex-[1_1_240px] break-words">{w.title}</b><Pill tone={LEVEL[w.level][1]}>{LEVEL[w.level][0]}</Pill></Row><Mut>{w.text}</Mut><details><summary className="link min-h-7 w-fit">Show me what to do</summary><ol className="flex list-decimal flex-col gap-1 pt-2 pl-5">{w.steps.map((s) => <li key={s}>{s}</li>)}</ol></details></li>)}</Rows>
+                                <Rows>{d.warnings.map((w) => <li key={w.key} className="flex flex-col gap-2 py-3.5 first:pt-0 last:pb-0"><Row between><b className="min-w-0 flex-[1_1_240px] break-words">{w.title}</b><Pill tone={LEVEL[w.level][1]}>{LEVEL[w.level][0]}</Pill></Row><Mut>{w.text}</Mut><details><summary className="link min-h-7 w-fit">Show me what to do</summary><ol className="flex list-decimal flex-col gap-1 pt-2 pl-5">{w.steps.map((s) => <li key={s}>{s}</li>)}</ol></details>{w.fix && can('content.write') && d.can_change.includes(w.fix.source) && <Row><Button disabled={busy} onClick={() => change(w.fix!)} label={`${fixName(w.fix)}: ${w.title}`}>{fixName(w.fix)}</Button></Row>}</li>)}</Rows>
                             </Card>
                         )}
                         {d.totals.length > 0 && !d.warnings.length && <Note tone="ok">Nothing needs your attention.</Note>}
-                        {d.campaigns.length > 0 && <Card title="All campaigns"><Table head={['Campaign', 'From', 'Spent', 'Sales', 'For each 1', 'State']} keys={d.campaigns.map((c) => c.id)} rows={d.campaigns.map((c) => [c.name, c.source === 'meta_ads' ? 'Meta' : 'Google', money(c.spend, c.currency), c.state === 'unknown' ? '' : money(c.sales ?? 0, c.currency), c.return === null ? '' : money(c.return, c.currency), <Pill tone={STATE[c.state][1]}>{STATE[c.state][0]}</Pill>])} /></Card>}
+                        {open && <ChangeAd key={open.id} c={open} up={d.ads_up} busy={busy} change={change} close={() => setOpen(null)} />}
+                        {d.campaigns.length > 0 && <Card title="All campaigns"><Table head={['Campaign', 'From', 'Spent', 'Sales', 'For each 1', 'State', ...(edits(d) ? [''] : [])]} keys={d.campaigns.map((c) => c.id)} rows={d.campaigns.map((c) => [c.name, c.source === 'meta_ads' ? 'Meta' : 'Google', money(c.spend, c.currency), c.state === 'unknown' ? '' : money(c.sales ?? 0, c.currency), c.return === null ? '' : money(c.return, c.currency), c.on === false ? <Pill>Switched off</Pill> : <Pill tone={STATE[c.state][1]}>{STATE[c.state][0]}</Pill>, ...(edits(d) ? [can('content.write') && c.ref && d.can_change.includes(c.source) && <Button onClick={() => { setOpen(c); window.scrollTo({ top: 0, behavior: 'smooth' }); }} label={`Change ${c.name}`}>Change</Button>] : [])])} /></Card>}
                         {can('content.write') && <Budget key={d.plan?.amount ?? ''} d={d} />}
                         <Mut small>{d.read_at && <>Read {when(d.read_at)}. </>}Both accounts can count the same order, so the real total may be lower. “Good” means at least 2 in sales for each 1 spent. Whether you earn with it depends on your costs: see <Link className="link" to="/analytics/profit">Profit</Link>.</Mut>
                     </>
                 )}
             </Load>
         </Page>
+    );
+}
+
+const edits = (d: AdsData) => d.can_change.length > 0;
+const fixName = (f: Fix) => (f.what === 'off' ? 'Switch it off' : f.what === 'on' ? 'Switch it on' : `Ask for ${number(f.budget ?? 0)} a day`);
+
+function ChangeAd({ c, up, busy, change, close }: { c: Campaign; up: number; busy: boolean; change: (f: Fix) => void; close: () => void }) {
+    const [amount, setAmount] = useState(c.budget ? String(c.budget) : '');
+    const base = { source: c.source, campaign: c.ref! };
+    return (
+        <Card title={`Change “${c.name}”`} action={<Button onClick={close}>Close</Button>}>
+            <p>It is {c.on ? 'on' : 'off'} now{c.budget ? <>, with a daily budget of <b>{money(c.budget, c.currency)}</b></> : ''}.</p>
+            {c.budget ? (
+                <form className="flex flex-col gap-3.5" onSubmit={(e) => { e.preventDefault(); change({ ...base, what: 'budget', budget: Number(amount) }); }}>
+                    <div className="max-w-xs"><Field label="New daily budget" type="number" min={0.01} step="any" value={amount} onValue={setAmount} hint={`At most ${number(up)}% more at one time. That is your limit.`} required /></div>
+                    <Row><Button submit kind="main" disabled={busy || Number(amount) === c.budget}>Ask for this budget</Button><Button disabled={busy} onClick={() => change({ ...base, what: c.on ? 'off' : 'on' })}>{c.on ? 'Switch the campaign off' : 'Switch the campaign on'}</Button></Row>
+                </form>
+            ) : (
+                <><Mut>Its budget is set somewhere else, for example in each ad set. Change it in your ad account.</Mut><Row><Button kind="main" disabled={busy} onClick={() => change({ ...base, what: c.on ? 'off' : 'on' })}>{c.on ? 'Switch the campaign off' : 'Switch the campaign on'}</Button></Row></>
+            )}
+            <Mut small>Nothing happens before it is approved. You can undo it later under Approvals.</Mut>
+        </Card>
     );
 }
 

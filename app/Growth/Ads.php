@@ -2,20 +2,26 @@
 
 namespace App\Growth;
 
+use App\Agent\Agent;
+use App\Guard\Rules;
 use App\Models\CampaignMetric;
 use App\Models\ChannelAccount;
 use App\Models\Tenant;
 use App\Platform\Features;
+use App\Stores\ConnectorException;
 use App\Support\Audit;
+use App\Support\UserError;
 use Illuminate\Support\Collection;
 
-/** The ads of Meta and Google side by side. It reads and warns. Nothing is changed in an ad account. */
+/** The ads of Meta and Google side by side. It reads and warns. Changes go through AdChanges. */
 class Ads
 {
     private const NAMES = ['meta_ads' => 'Meta', 'google_ads' => 'Google'];
 
     /** Share of the month's spending from which a campaign is worth a warning. */
     private const WORTH = 0.05;
+
+    public function __construct(private AdChanges $changes, private Rules $rules) {}
 
     public function overview(Tenant $tenant): array
     {
@@ -35,7 +41,7 @@ class Ads
 
         return [
             'connected' => ChannelAccount::whereIn('provider', ['meta', 'google'])->get(['selected'])->contains(fn ($a) => ! empty($a->selected['ads'])), 'read_at' => ChannelAccount::whereIn('provider', ['meta', 'google'])->max('synced_at'),
-            'totals' => $totals, 'plan' => $plan, 'warnings' => $this->warnings($tenant, $rows), 'campaigns' => $rows->sortByDesc('spend')->take(100)->values()->all(),
+            'can_change' => $this->changes->sources(), 'ads_up' => Agent::rules($tenant)['limits']['ads_up'], 'totals' => $totals, 'plan' => $plan, 'warnings' => $this->warnings($tenant, $rows), 'campaigns' => $rows->sortByDesc('spend')->take(100)->values()->all(),
         ];
     }
 
@@ -43,7 +49,7 @@ class Ads
     private function rows(): Collection
     {
         $rows = CampaignMetric::whereIn('source', array_keys(self::NAMES))->orderBy('id')->limit(2000)->get(['id', 'source', 'campaign_name', 'figures'])
-            ->map(fn ($m) => ['id' => $m->id, 'name' => $m->campaign_name, 'source' => $m->source, 'currency' => $m->figures['currency'] ?? ''] + array_intersect_key($m->figures, array_flip(['spend', 'clicks', 'sales', 'results', 'week_spend', 'week_sales', 'budget_lost'])))
+            ->map(fn ($m) => ['id' => $m->id, 'name' => $m->campaign_name, 'source' => $m->source, 'currency' => $m->figures['currency'] ?? ''] + array_intersect_key($m->figures, array_flip(['spend', 'clicks', 'sales', 'results', 'week_spend', 'week_sales', 'budget_lost', 'ref', 'on', 'budget'])))
             ->filter(fn ($r) => ($r['spend'] ?? 0) > 0);
         $counts = $rows->groupBy('source')->map(fn ($g) => $g->contains(fn ($r) => ($r['sales'] ?? 0) > 0));
 
@@ -62,8 +68,8 @@ class Ads
     private function warnings(Tenant $tenant, Collection $rows): array
     {
         $list = [];
-        $add = function (string $level, string $key, string $title, string $text, array $steps) use (&$list) {
-            $list[] = compact('level', 'key', 'title', 'text', 'steps');
+        $add = function (string $level, string $key, string $title, string $text, array $steps, ?array $fix = null) use (&$list) {
+            $list[] = compact('level', 'key', 'title', 'text', 'steps') + ['fix' => $fix];
         };
         $n = fn (float $v, string $currency) => trim($currency.' '.number_format($v));
         $all = $rows->groupBy('currency')->map->sum('spend');
@@ -73,14 +79,19 @@ class Ads
             if ($r['spend'] < self::WORTH * $all[$r['currency']]) {
                 continue;
             }
+            $ref = ($r['ref'] ?? '') !== '' ? ['source' => $r['source'], 'campaign' => $r['ref']] : null;
+            if (($r['on'] ?? true) === false) {
+                continue; // Somebody already switched it off.
+            }
             if ($r['state'] === 'bad') {
+                $fix = $ref && ($r['on'] ?? false) ? $ref + ['what' => 'off'] : null;
                 $sold = (float) ($r['results'] ?? 0);
-                $add('bad', "bad:{$r['source']}:{$r['name']}", "{$name} spent {$n($r['spend'], $r['currency'])} and brought {$n($r['sales'] ?? 0, $r['currency'])} in sales", "{$from}, 30 days, ".number_format($sold).' '.($sold == 1 ? 'sale' : 'sales').'. It costs more than it brings.', $this->stop($r['source'], $r['name']));
+                $add('bad', "bad:{$r['source']}:{$r['name']}", "{$name} spent {$n($r['spend'], $r['currency'])} and brought {$n($r['sales'] ?? 0, $r['currency'])} in sales", "{$from}, 30 days, ".number_format($sold).' '.($sold == 1 ? 'sale' : 'sales').'. It costs more than it brings.', $this->stop($r['source'], $r['name']), $fix);
             } elseif (($r['week_spend'] ?? 0) > 0.1 * $r['spend'] && $r['state'] === 'good' && $this->per($r['week_sales'] ?? 0, $r['week_spend']) < 0.5 * $r['return']) {
                 $add('wait', "worse:{$r['source']}:{$r['name']}", "{$name} got weaker", "{$from}. It brought {$n($this->per($r['week_sales'] ?? 0, $r['week_spend']) * 100, $r['currency'])} for each 100 spent in the last 7 days, and ".number_format($r['return'] * 100).' over 30 days. Sales of the last days can still be counted later.', ['Look whether the product is in stock and the price is right.', 'If people have seen the ad often, show a new picture or text.', 'Wait a few days before you stop it.']);
             }
             if (($r['budget_lost'] ?? 0) >= 0.2 && $r['return'] >= 2) {
-                $add('ok', "chance:{$r['source']}:{$r['name']}", "{$name} is often not shown because its daily budget is used up", "{$from}. It brings {$n($r['return'] * 100, $r['currency'])} for each 100 spent and missed about ".round(100 * $r['budget_lost']).'% of its chances.', ['Check under Profit that enough stays for you after the ad.', 'In Google Ads, open the campaign and press the budget. Raise it by about 20%.', 'Look again after one week.']);
+                $add('ok', "chance:{$r['source']}:{$r['name']}", "{$name} is often not shown because its daily budget is used up", "{$from}. It brings {$n($r['return'] * 100, $r['currency'])} for each 100 spent and missed about ".round(100 * $r['budget_lost']).'% of its chances.', ['Check under Profit that enough stays for you after the ad.', 'In Google Ads, open the campaign and press the budget. Raise it by about 20%.', 'Look again after one week.'], $ref && ($r['budget'] ?? null) && Agent::rules($tenant)['limits']['ads_up'] > 0 ? $ref + ['what' => 'budget', 'budget' => round($r['budget'] * (1 + min(20, Agent::rules($tenant)['limits']['ads_up']) / 100), 2)] : null);
             }
         }
         foreach ($rows->where('counts', false)->groupBy('source') as $source => $g) {
@@ -104,6 +115,25 @@ class Ads
             : ['Open Google Ads and choose Campaigns.', "Press the green dot next to “{$name}” and choose Pause.", 'Or open its search terms and exclude words that do not fit.'];
     }
 
+    /** Asks to stop a campaign that loses money. By the owner's rules it is done, asked or left alone. */
+    private function propose(array $warnings): void
+    {
+        if (! config('growvia.agent.enabled') || $this->rules->may('ads') === 'never' || $this->rules->stopped()) {
+            return;
+        }
+        $sources = $this->changes->sources();
+        foreach ($warnings as $w) {
+            if (($w['fix']['what'] ?? '') !== 'off' || ! in_array($w['fix']['source'], $sources, true) || $this->changes->open($w['fix']['source'], $w['fix']['campaign'])) {
+                continue;
+            }
+            try {
+                $this->changes->request($w['fix']['source'], $w['fix']['campaign'], 'off', reason: "{$w['title']}. {$w['text']}");
+            } catch (UserError|ConnectorException) {
+                // The warning is shown anyway, with the steps to do it by hand.
+            }
+        }
+    }
+
     /** Tells about new problems once, after the figures were read. */
     public function watch(Tenant $tenant): void
     {
@@ -115,6 +145,7 @@ class Ads
         foreach ($new as $w) {
             $told[md5($w['key'])] = now()->toIso8601String();
         }
+        $this->propose($new);
         if ($new) {
             $first = reset($new);
             Audit::alert("Ads: {$first['title']}".(count($new) > 1 ? ', and '.(count($new) - 1).' more.' : '.'), 'warning', '/campaigns/ads');

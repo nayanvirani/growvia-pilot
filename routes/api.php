@@ -160,6 +160,7 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['competitor'
         Route::middleware('feature:ads')->group(function () {
             Route::get('/ads', 'ads');
             Route::put('/ads/plan', 'plan')->middleware('can.do:content.write');
+            Route::post('/ads/change', 'changeAd')->middleware(['can.do:content.write', 'feature:adchange', 'throttle:20,1']);
         });
         Route::middleware('feature:review')->prefix('product-pages')->group(function () {
             Route::get('/', 'pages');
@@ -200,6 +201,7 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['competitor'
         });
     });
     Route::post('/connect/{provider}/start', [OAuthController::class, 'start'])->whereIn('provider', Providers::SIGN_IN)->middleware('can.do:stores.manage');
+    Route::get('/search-words', [KeywordController::class, 'google'])->middleware('feature:search');
     Route::controller(KeywordController::class)->prefix('keywords')->group(function () {
         Route::get('/', 'index');
         Route::post('/', 'store')->middleware('can.do:content.write');

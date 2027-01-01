@@ -25,7 +25,7 @@ class Approval extends Model
     {
         $a = $this->attributes; // Lists that load only a few columns have no undo.
 
-        return in_array($a['action_type'] ?? '', ['publish_product', 'change_price'], true) && ($a['status'] ?? '') === 'executed' && empty($a['undone_at']) && ! empty($a['original']) && $a['original'] !== 'null';
+        return in_array($a['action_type'] ?? '', ['publish_product', 'change_price', 'change_ad'], true) && ($a['status'] ?? '') === 'executed' && empty($a['undone_at']) && ! empty($a['original']) && $a['original'] !== 'null';
     }
 
     /** Waiting for a decision now. What somebody put off comes back by itself. */

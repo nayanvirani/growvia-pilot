@@ -28,12 +28,12 @@ export const GUIDES: Record<string, Guide> = {
     },
     meta: {
         name: 'Facebook and Meta ads', kind: 'channel', about: 'Publish posts and read ad results.', lead: 'Publish to your Page and see ad results.', need: ['A Facebook account with access to your Page', 'Access to the ad account, if you want ad results'], approve: 'Tick your Page and, if you use ads, the ad account. Leave the permissions on.', after: '',
-        pick: 'Choose the Page and the ad account', may: ['Publish a post, only after approval or inside your own rules', 'Read ad results. It never changes ads or budgets'], fix: ['**Your Page is missing:** connect again and tick it.', '**Facebook says the app is not available:** your provider is still waiting for Meta’s review.'], make: 'social_caption',
+        pick: 'Choose the Page and the ad account', may: ['Publish a post, only after approval or inside your own rules', 'Read ad results', 'Switch a campaign off or on or change its daily budget, only if your provider offers it and by your rules'], fix: ['**Your Page is missing:** connect again and tick it.', '**Facebook says the app is not available:** your provider is still waiting for Meta’s review.'], make: 'social_caption',
     },
     google: {
-        name: 'Google', kind: 'channel', about: 'Read Analytics and Ads results.', lead: 'See Analytics and Ads results next to your campaigns.', need: ['The Google account that can open your Analytics property', 'Access to Google Ads, if you use it'],
-        approve: 'Google asks for each permission separately. Tick every box. A box left empty means that part stays empty here.', after: '', pick: 'Choose what to read', may: ['Read results. It cannot change ads or settings'],
-        fix: ['**No properties listed:** this Google account has no access. Ask for Viewer access.', '**A campaign has no results:** use the tracking link from the campaign page.'],
+        name: 'Google', kind: 'channel', about: 'Read Analytics, search words and Ads results.', lead: 'See visits, search words and Ads results next to your campaigns.', need: ['The Google account that can open your Analytics property', 'Access to Google Ads and to Search Console, if you use them'],
+        approve: 'Google asks for each permission separately. Tick every box. A box left empty means that part stays empty here.', after: '', pick: 'Choose what to read', may: ['Read results', 'Switch a campaign off or on or change its daily budget, only if your provider offers it and by your rules', 'Nothing else is changed in your Google account'],
+        fix: ['**No properties listed:** this Google account has no access. Ask for Viewer access.', '**No website in the list:** add your shop at search.google.com/search-console first and prove that it is yours. Then connect Google again.', '**A campaign has no results:** use the tracking link from the campaign page.'],
     },
     pinterest: {
         name: 'Pinterest', kind: 'channel', about: 'Publish Pins to your boards.', lead: 'Publish Pins to your own boards.', need: ['A Pinterest business account', 'At least one board'], approve: 'Allow access to boards and Pins.', after: '', pick: 'Choose your usual board', may: ['See your boards', 'Create a Pin, only after approval or inside your own rules'],

@@ -22,11 +22,11 @@ use Carbon\CarbonImmutable;
 class Rules
 {
     /** Kind of work => risk: 1 low, 2 medium, 3 high. */
-    public const WORK = ['research' => 1, 'drafts' => 1, 'posts' => 2, 'emails' => 3, 'listings' => 3, 'prices' => 3, 'messages' => 3];
+    public const WORK = ['research' => 1, 'drafts' => 1, 'posts' => 2, 'emails' => 3, 'listings' => 3, 'prices' => 3, 'ads' => 3, 'messages' => 3];
 
-    public const DEFAULTS = ['research' => 'do', 'drafts' => 'do', 'posts' => 'ask', 'emails' => 'ask', 'listings' => 'ask', 'prices' => 'ask', 'messages' => 'ask'];
+    public const DEFAULTS = ['research' => 'do', 'drafts' => 'do', 'posts' => 'ask', 'emails' => 'ask', 'listings' => 'ask', 'prices' => 'ask', 'ads' => 'ask', 'messages' => 'ask'];
 
-    public const LIMITS = ['price_change' => 15, 'margin' => 10, 'posts_day' => 5, 'emails_week' => 2, 'quiet_from' => null, 'quiet_to' => null];
+    public const LIMITS = ['price_change' => 15, 'margin' => 10, 'ads_up' => 20, 'posts_day' => 5, 'emails_week' => 2, 'quiet_from' => null, 'quiet_to' => null];
 
     public function __construct(private TenantContext $context) {}
 
@@ -43,7 +43,7 @@ class Rules
     public static function kind(Approval $approval): string
     {
         return match ($approval->action_type) {
-            'publish_product', 'restore_product' => 'listings', 'change_price' => 'prices', 'send_outreach' => 'messages',
+            'publish_product', 'restore_product' => 'listings', 'change_price' => 'prices', 'change_ad' => 'ads', 'send_outreach' => 'messages',
             'publish_channel' => in_array($approval->needs, Channels::EMAIL, true) ? 'emails' : 'posts', default => 'drafts',
         };
     }
@@ -127,6 +127,22 @@ class Rules
         }
     }
 
+    /** Refuses a daily budget that grows faster than the owner wants. */
+    public function assertAd(float $old, float $new): void
+    {
+        if ($problem = $this->ad($old, $new)) {
+            throw new UserError($problem);
+        }
+    }
+
+    private function ad(float $old, float $new): ?string
+    {
+        $up = $old > 0 ? round(100 * ($new - $old) / $old, 1) : 100.0;
+        $limit = $this->limits()['ads_up'];
+
+        return $up > $limit ? "This raises the daily budget by {$up}%. Your limit is {$limit}% at a time." : null;
+    }
+
     /** @return array{problem: ?string, change: float, margin: ?float} */
     public function price(Product $product, float $old, float $new): array
     {
@@ -151,6 +167,12 @@ class Rules
             $problem = $product ? $this->price($product, (float) $approval->payload['before'], (float) $approval->payload['after'])['problem'] : null;
 
             return ['inside' => $problem === null, 'text' => $problem ?? "You allow price changes up to {$limits['price_change']}% and a margin of at least {$limits['margin']}%."];
+        }
+        if ($kind === 'ads') {
+            $p = $approval->payload;
+            $problem = $p['what'] === 'budget' ? $this->ad((float) $p['before']['budget'], (float) $p['after']['budget']) : null;
+
+            return ['inside' => $problem === null, 'text' => $problem ?? "You allow raising a daily budget by up to {$limits['ads_up']}% at a time. Switching off and lowering is always possible."];
         }
         if ($kind === 'posts' || $kind === 'emails') {
             $quiet = $limits['quiet_from'] && $limits['quiet_to'] ? " Nothing goes out between {$limits['quiet_from']} and {$limits['quiet_to']}." : '';

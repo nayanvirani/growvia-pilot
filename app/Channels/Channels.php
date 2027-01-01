@@ -5,6 +5,7 @@ namespace App\Channels;
 use App\Catalog\ProductPages;
 use App\Contacts\GroupMails;
 use App\Growth\Ads;
+use App\Growth\SearchWords;
 use App\Models\CampaignMetric;
 use App\Models\ChannelAccount;
 use App\Models\ContentItem;
@@ -101,6 +102,9 @@ class Channels
             $rows = array_map(fn ($r) => ['tenant_id' => $account->tenant_id, 'channel_account_id' => $account->id, 'source' => $r['source'], 'campaign_name' => mb_substr($r['campaign_name'], 0, 250), 'figures' => json_encode($r['figures']), 'created_at' => $now, 'updated_at' => $now], $channel->metrics($account));
             if ($channel instanceof GoogleChannel && ! empty($account->selected['analytics'])) {
                 ProductPages::visits($channel->pages($account));
+            }
+            if ($channel instanceof GoogleChannel && config('growvia.google.search') && ! empty($account->selected['search'])) {
+                app(SearchWords::class)->save($account, $channel->searches($account));
             }
             DB::transaction(function () use ($account, $rows) {
                 CampaignMetric::where('channel_account_id', $account->id)->delete();

@@ -6,19 +6,21 @@ use App\Models\ChannelAccount;
 use App\Stores\ApiCalls;
 use App\Stores\ConnectorException;
 
-/** Read-only: Analytics 4 and Google Ads campaign figures. */
-class GoogleChannel implements Channel
+/** Analytics 4, Search Console and Google Ads. Only a campaign's switch and daily budget can be changed. */
+class GoogleChannel implements ChangesAds, Channel
 {
     use ApiCalls;
+
+    private const ADS = 'https://www.googleapis.com/auth/adwords';
+
+    private const SEARCH = 'https://www.googleapis.com/auth/webmasters.readonly';
 
     private const TOKEN = 'https://oauth2.googleapis.com/token';
 
     public function authorizeUrl(string $state, string $redirect, string $verifier = ''): string
     {
         $scopes = ['openid', 'email', 'https://www.googleapis.com/auth/analytics.readonly'];
-        if (config('growvia.google.ads')) {
-            $scopes[] = 'https://www.googleapis.com/auth/adwords';
-        }
+        $scopes = [...$scopes, ...(config('growvia.google.ads') ? [self::ADS] : []), ...(config('growvia.google.search') ? [self::SEARCH] : [])];
 
         return 'https://accounts.google.com/o/oauth2/v2/auth?'.http_build_query(['client_id' => config('growvia.google.client_id'), 'redirect_uri' => $redirect, 'response_type' => 'code', 'scope' => implode(' ', $scopes), 'access_type' => 'offline', 'prompt' => 'consent', 'state' => $state]);
     }
@@ -44,6 +46,13 @@ class GoogleChannel implements Channel
         if (config('growvia.google.ads')) {
             $customers = $this->call('Google Ads', fn ($http) => $http->withToken($token)->get($this->adsUrl('customers:listAccessibleCustomers')));
             $options['ads'] = array_map(fn ($r) => ['id' => $r, 'name' => 'Account '.str_replace('customers/', '', $r)], $customers['resourceNames'] ?? []);
+        }
+
+        // Somebody who connected before this was switched on, or left the box empty, has not allowed it.
+        if (config('growvia.google.search') && $this->allowed($account, self::SEARCH)) {
+            $sites = $this->call('Google Search Console', fn ($http) => $http->withToken($token)->get('https://www.googleapis.com/webmasters/v3/sites'))['siteEntry'] ?? [];
+            $sites = array_filter($sites, fn ($s) => ($s['permissionLevel'] ?? '') !== 'siteUnverifiedUser' && isset($s['siteUrl']));
+            $options['search'] = array_values(array_map(fn ($s) => ['id' => $s['siteUrl'], 'name' => str_starts_with($s['siteUrl'], 'sc-domain:') ? substr($s['siteUrl'], 10).' (whole domain)' : $s['siteUrl']], $sites));
         }
 
         return $options;
@@ -77,15 +86,93 @@ class GoogleChannel implements Channel
                 'query' => "SELECT campaign.id, campaign.name, {$fields} FROM campaign WHERE segments.date DURING {$period}",
             ])))));
             $week = array_column(array_map(fn ($r) => ['id' => $r['campaign']['id'] ?? $r['campaign']['name'], 'm' => $r['metrics'] ?? []], $read('metrics.cost_micros, metrics.conversions_value', 'LAST_7_DAYS')), 'm', 'id');
-            foreach ($read('customer.currency_code, metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions, metrics.conversions_value, metrics.search_budget_lost_impression_share', 'LAST_30_DAYS') as $r) {
+            foreach ($read('customer.currency_code, '.self::STATE.', metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions, metrics.conversions_value, metrics.search_budget_lost_impression_share', 'LAST_30_DAYS') as $r) {
                 $m = $r['metrics'] ?? [];
                 $last = $week[$r['campaign']['id'] ?? $r['campaign']['name']] ?? [];
-                $rows[] = ['source' => 'google_ads', 'campaign_name' => $r['campaign']['name'], 'figures' => ['impressions' => (int) ($m['impressions'] ?? 0), 'clicks' => (int) ($m['clicks'] ?? 0), 'spend' => (int) ($m['costMicros'] ?? 0) / 1_000_000, 'conversions' => (float) ($m['conversions'] ?? 0), 'results' => (float) ($m['conversions'] ?? 0), 'sales' => (float) ($m['conversionsValue'] ?? 0),
+                $rows[] = ['source' => 'google_ads', 'campaign_name' => $r['campaign']['name'], 'figures' => ['ref' => (string) ($r['campaign']['id'] ?? ''), 'on' => ($r['campaign']['status'] ?? 'ENABLED') === 'ENABLED', 'budget' => self::budget($r), 'impressions' => (int) ($m['impressions'] ?? 0), 'clicks' => (int) ($m['clicks'] ?? 0), 'spend' => (int) ($m['costMicros'] ?? 0) / 1_000_000, 'conversions' => (float) ($m['conversions'] ?? 0), 'results' => (float) ($m['conversions'] ?? 0), 'sales' => (float) ($m['conversionsValue'] ?? 0),
                     'week_spend' => (int) ($last['costMicros'] ?? 0) / 1_000_000, 'week_sales' => (float) ($last['conversionsValue'] ?? 0), 'budget_lost' => (float) ($m['searchBudgetLostImpressionShare'] ?? 0), 'currency' => $r['customer']['currencyCode'] ?? null]];
             }
         }
 
         return $rows;
+    }
+
+    private function allowed(ChannelAccount $account, string $scope): bool
+    {
+        return $account->scopes === null || in_array($scope, $account->scopes, true);
+    }
+
+    /**
+     * Search words and pages of 28 days, next to the 28 days before. Google needs about three days to finish a day.
+     *
+     * @return array{word: list<array>, page: list<array>}
+     */
+    public function searches(ChannelAccount $account): array
+    {
+        $site = $account->selected['search'];
+        $token = $this->accessToken($account);
+        $read = fn (string $by, int $from, int $to, int $most) => $this->call('Google Search Console', fn ($http) => $http->withToken($token)->post('https://www.googleapis.com/webmasters/v3/sites/'.rawurlencode($site).'/searchAnalytics/query', [
+            'startDate' => now()->subDays($from)->toDateString(), 'endDate' => now()->subDays($to)->toDateString(), 'dimensions' => [$by], 'type' => 'web', 'rowLimit' => $most,
+        ]))['rows'] ?? [];
+        $both = function (string $by, int $most) use ($read) {
+            $before = [];
+            foreach ($read($by, 58, 31, $most) as $r) {
+                $before[$r['keys'][0]] = $r;
+            }
+
+            return array_map(fn ($r) => ['name' => (string) $r['keys'][0], 'clicks' => (int) $r['clicks'], 'views' => (int) $r['impressions'], 'position' => (float) $r['position']]
+                + (($b = $before[$r['keys'][0]] ?? null) ? ['clicks_before' => (int) $b['clicks'], 'position_before' => (float) $b['position']] : []), $read($by, 30, 3, $most));
+        };
+
+        return ['word' => $both('query', 1000), 'page' => $both('page', 500)];
+    }
+
+    public function mayChangeAds(ChannelAccount $account): bool
+    {
+        return (bool) config('growvia.google.ads') && $this->allowed($account, self::ADS);
+    }
+
+    public function readAd(ChannelAccount $account, string $campaign): array
+    {
+        $c = $this->campaign($account, $campaign);
+
+        return ['on' => ($c['campaign']['status'] ?? '') === 'ENABLED', 'budget' => self::budget($c)];
+    }
+
+    public function changeAd(ChannelAccount $account, string $campaign, array $change): void
+    {
+        $customer = $account->selected['ads'];
+        $send = fn (string $what, array $update, string $mask) => $this->call('Google Ads', fn ($http) => $http->withToken($this->accessToken($account))->post($this->adsUrl("{$customer}/{$what}:mutate"), ['operations' => [['update' => $update, 'updateMask' => $mask]]]));
+        if (isset($change['on'])) {
+            $send('campaigns', ['resourceName' => "{$customer}/campaigns/{$campaign}", 'status' => $change['on'] ? 'ENABLED' : 'PAUSED'], 'status');
+        }
+        if (isset($change['budget'])) {
+            $c = $this->campaign($account, $campaign);
+            if (self::budget($c) === null) {
+                throw new ConnectorException('This budget is shared by several campaigns. Change it in Google Ads.', 'validation');
+            }
+            $send('campaignBudgets', ['resourceName' => $c['campaignBudget']['resourceName'], 'amountMicros' => (string) ((int) round($change['budget'] * 100) * 10_000)], 'amount_micros');
+        }
+    }
+
+    private function campaign(ChannelAccount $account, string $id): array
+    {
+        if (! preg_match('/^\d{1,20}$/D', $id)) {
+            throw new ConnectorException('This campaign was not found.', 'validation');
+        }
+        $parts = $this->call('Google Ads', fn ($http) => $http->withToken($this->accessToken($account))->post($this->adsUrl("{$account->selected['ads']}/googleAds:searchStream"), ['query' => 'SELECT campaign.id, '.self::STATE." FROM campaign WHERE campaign.id = {$id}"]));
+
+        return $parts[0]['results'][0] ?? throw new ConnectorException('This campaign is no longer in Google Ads.', 'validation');
+    }
+
+    private const STATE = 'campaign.status, campaign_budget.resource_name, campaign_budget.amount_micros, campaign_budget.explicitly_shared, campaign_budget.period';
+
+    /** Only a daily budget that no other campaign uses. */
+    private static function budget(array $row): ?float
+    {
+        $b = $row['campaignBudget'] ?? [];
+
+        return empty($b['amountMicros']) || ($b['explicitlyShared'] ?? false) || ! in_array($b['period'] ?? 'DAILY', ['DAILY', 'UNSPECIFIED'], true) ? null : (int) $b['amountMicros'] / 1_000_000;
     }
 
     /** How often each page of the shop was opened in 30 days. @return array<string, int> path => views */

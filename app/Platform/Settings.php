@@ -99,9 +99,11 @@ class Settings
                 'growvia.alibaba.authorize_url' => ['type' => 'url', 'label' => 'Authorization page', 'required' => true],
             ],
             'webhooks' => ['growvia.webhook_base_url' => ['type' => 'url', 'label' => 'Public HTTPS address']],
-            'meta' => $app('meta') + ['growvia.meta.version' => ['type' => 'text', 'label' => 'Graph API version', 'required' => true, 'pattern' => '/^v\d+\.\d+$/']],
+            'meta' => $app('meta') + ['growvia.meta.version' => ['type' => 'text', 'label' => 'Graph API version', 'required' => true, 'pattern' => '/^v\d+\.\d+$/'], 'growvia.meta.ads_write' => ['type' => 'bool', 'label' => 'Change ads after approval']],
             'google' => $app('google') + [
                 'growvia.google.ads' => ['type' => 'bool', 'label' => 'Google Ads results'],
+                'growvia.google.ads_write' => ['type' => 'bool', 'label' => 'Change ads after approval'],
+                'growvia.google.search' => ['type' => 'bool', 'label' => 'Search words from Search Console'],
                 'growvia.google.ads_version' => ['type' => 'text', 'label' => 'Google Ads API version', 'required' => true, 'pattern' => '/^v\d+$/'],
             ],
             'pinterest' => $app('pinterest') + ['growvia.pinterest.base_url' => ['type' => 'url', 'label' => 'API address', 'required' => true]],

@@ -18,7 +18,7 @@ export function useGoal() {
 
 /** Name, address, and the switch of a super admin that hides it. */
 const AREAS = {
-    research: [['Questions', '/research'], ['Keywords', '/research/keywords'], ['Competitors', '/research/shops', 'watch'], ['Google check', '/research/google', 'pages']],
+    research: [['Questions', '/research'], ['Keywords', '/research/keywords'], ['Google search', '/research/search', 'search'], ['Competitors', '/research/shops', 'watch'], ['Google check', '/research/google', 'pages']],
     analytics: [['Sales and reports', '/analytics'], ['Profit', '/analytics/profit', 'profit'], ['What if', '/analytics/what-if', 'profit'], ['Before and now', '/analytics/progress'], ['Your buyers', '/analytics/buyers']],
     customers: [['All customers', '/customers'], ['Who comes back', '/customers/returning', 'returning'], ['Automatic e-mails', '/customers/automatic', 'automails']],
     campaigns: [['Campaigns', '/campaigns'], ['Ads', '/campaigns/ads', 'ads'], ['Try and learn', '/campaigns/tests'], ['Page tests', '/campaigns/page-tests', 'splits']],

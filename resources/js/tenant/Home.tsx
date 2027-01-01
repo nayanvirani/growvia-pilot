@@ -19,7 +19,7 @@ type Overview = {
     products: { total: number; weak: number }; leads: { total: number; qualified: number }; content: { open: number; scheduled: number }; runs: { total: number; failed: number }; tasks: { open: number; due: number }; pending: number;
     approvals: { id: number; title: string; action_type: string }[]; weakest: { id: number; title: string; score: number }[]; connections: { name: string; status: string; kind: string; at: string | null }[]; usage: Usage; agent: Run | null;
 };
-export const ACTION: Record<string, string> = { publish_product: 'Changes your store listing', publish_channel: 'Goes out through your account', approve_content: 'You use this text yourself', send_outreach: 'Creates a task. You send it yourself', restore_product: 'Puts back the old text', change_price: 'Changes the price in your shop', pause_posts: 'Planned posts go back to your drafts' };
+export const ACTION: Record<string, string> = { publish_product: 'Changes your store listing', publish_channel: 'Goes out through your account', approve_content: 'You use this text yourself', send_outreach: 'Creates a task. You send it yourself', restore_product: 'Puts back the old text', change_price: 'Changes the price in your shop', change_ad: 'Changes your ad account', pause_posts: 'Planned posts go back to your drafts' };
 
 const Figure = ({ n, label, text, to }: { n: number; label: string; text: string; to: string }) => (
     <Link to={to} className="border-line hover:border-blue flex flex-col gap-0.5 rounded-xl border bg-white px-4.5 py-4">
@@ -101,7 +101,7 @@ type Approval = {
     id: number; title: string; action_type: string; status: string; can_undo: boolean; undone_at: string | null; needs: string | null; error: string | null; note: string | null; created_at: string; reviewed_at: string | null; payload: Record<string, any>;
     content_item: { id: number; type: string; warnings: string[] | null; questions: Question[] | null; agent_run_id: number | null; comments_count: number } | null; requester: { name: string } | null; reviewer: { name: string } | null;
 };
-type Counts = { all: number; listings: number; posts: number; messages: number; prices: number; later: number; high: number };
+type Counts = { all: number; listings: number; posts: number; messages: number; prices: number; ads: number; later: number; high: number };
 const FIELDS: Record<string, string> = { title: 'Title', description: 'Description', meta_title: 'Title for Google', meta_description: 'Description for Google' };
 
 export function Approvals() {
@@ -124,11 +124,11 @@ export function Approvals() {
                     <>
                         {counts.all > 1 && !['history', 'later'].includes(show) && can('approvals.review') && (
                             <Card title={`${many(counts.all, 'thing')} ready`}>
-                                <p>{[counts.listings && many(counts.listings, 'listing'), counts.posts && many(counts.posts, 'post or text', 'posts and texts'), counts.messages && many(counts.messages, 'message to a buyer', 'messages to buyers'), counts.prices && many(counts.prices, 'new price')].filter(Boolean).join(', ')}. {counts.high > 0 ? `${many(counts.high, 'thing')} with a high risk ${counts.high === 1 ? 'is' : 'are'} left for you to read, and so is everything with an open question.` : 'Items with an open question are left for you to read.'}</p>
+                                <p>{[counts.listings && many(counts.listings, 'listing'), counts.posts && many(counts.posts, 'post or text', 'posts and texts'), counts.messages && many(counts.messages, 'message to a buyer', 'messages to buyers'), counts.prices && many(counts.prices, 'new price'), counts.ads && many(counts.ads, 'change of an ad', 'changes of ads')].filter(Boolean).join(', ')}. {counts.high > 0 ? `${many(counts.high, 'thing')} with a high risk ${counts.high === 1 ? 'is' : 'are'} left for you to read, and so is everything with an open question.` : 'Items with an open question are left for you to read.'}</p>
                                 <Row>{counts.high < counts.all && <Button kind="main" busy={now === '/approvals/all'} onClick={() => void all(true)}>Approve all without high risk</Button>}<Button kind="danger" onClick={() => void all(false)}>Reject all</Button></Row>
                             </Card>
                         )}
-                        <Tabs items={[tab('All', 'all', counts.all), tab('Listings', 'listings', counts.listings), tab('Posts and texts', 'posts', counts.posts), tab('Messages', 'messages', counts.messages), tab('Prices', 'prices', counts.prices), ...(counts.later || show === 'later' ? [tab('Later', 'later', counts.later)] : []), tab('History', 'history')]} />
+                        <Tabs items={[tab('All', 'all', counts.all), tab('Listings', 'listings', counts.listings), tab('Posts and texts', 'posts', counts.posts), tab('Messages', 'messages', counts.messages), tab('Prices', 'prices', counts.prices), ...(counts.ads || show === 'ads' ? [tab('Ads', 'ads', counts.ads)] : []), ...(counts.later || show === 'later' ? [tab('Later', 'later', counts.later)] : []), tab('History', 'history')]} />
                         {list.data.map((a) => (show === 'history' ? <Past key={a.id} a={a} /> : <Decision key={a.id} a={a} />))}
                         {!list.data.length && <Card><Mut>{show === 'history' ? 'Nothing was decided yet.' : 'Nothing is waiting for you.'}</Mut></Card>}
                         <Pager page={list} go={(n) => setParams({ show, page: String(n) })} />
@@ -160,6 +160,10 @@ function What({ a, after = 'After approval' }: { a: Approval; after?: string }) 
         const left = (v: number | null) => (v === null ? '' : `, which leaves a margin of ${number(v)}%`);
         return <Grid min={220}><div><Mut small>Now</Mut><div className="bg-ground rounded-lg p-3.5"><b>{money(p.before, p.currency)}</b>{left(p.margin_before)}</div></div><div><Mut small>{after}</Mut><div className="bg-ok-soft rounded-lg p-3.5"><b>{money(p.after, p.currency)}</b>{left(p.margin_after)}</div></div></Grid>;
     }
+    if (a.action_type === 'change_ad') {
+        const side = (s: { on: boolean; budget: number | null }) => <><b>{s.on ? 'On' : 'Off'}</b>{s.budget !== null && `, ${money(s.budget, p.currency)} a day`}</>;
+        return <><Mut small>{p.source === 'meta_ads' ? 'Meta' : 'Google Ads'}, {p.account}</Mut><Grid min={220}><div><Mut small>Now</Mut><div className="bg-ground rounded-lg p-3.5">{side(p.before)}</div></div><div><Mut small>{after}</Mut><div className="bg-ok-soft rounded-lg p-3.5">{side(p.after)}</div></div></Grid></>;
+    }
     return (
         <>
             {(p.subject || p.title) && <b>{p.subject || p.title}</b>}
@@ -187,7 +191,7 @@ function Decision({ a }: { a: Approval }) {
     const decide = (approve: boolean) => send({ path: `/approvals/${a.id}`, body: { approve, note: note || null, confirmed: approve && open.length > 0 }, say: approve ? (a.action_type === 'send_outreach' ? 'Approved. The message is under Tasks.' : 'Approved') : 'Rejected' });
     return (
         <Card title={a.title} action={<Pill tone={RISK[a.risk]?.[1]}>{RISK[a.risk]?.[0]}</Pill>}>
-            <Mut small>{item?.agent_run_id || (a.action_type === 'change_price' && !a.requester) ? 'Prepared by your AI agent' : a.requester ? `Asked by ${a.requester.name}` : 'Prepared by an automation'}, {when(a.created_at)}. {ACTION[a.action_type]}.</Mut>
+            <Mut small>{item?.agent_run_id || (['change_price', 'change_ad'].includes(a.action_type) && !a.requester) ? 'Prepared by your AI agent' : a.requester ? `Asked by ${a.requester.name}` : 'Prepared by an automation'}, {when(a.created_at)}. {ACTION[a.action_type]}.</Mut>
             <What a={a} />
             {a.reason && <p><b>Why:</b> {a.reason}</p>}
             <Mut small>{item ? 'Approving costs nothing more. The AI credits for writing it are already used.' : 'This costs no AI credits.'}</Mut>
@@ -218,10 +222,10 @@ function Decision({ a }: { a: Approval }) {
 }
 
 /** Asks first, then puts the shop's old text back. */
-export function Undo({ id, label = 'Undo', price }: { id: number; label?: string; price?: boolean }) {
+export function Undo({ id, label = 'Undo', price, ad }: { id: number; label?: string; price?: boolean; ad?: boolean }) {
     const { send, busy } = useSend();
     const undo = async () => {
-        const sure = await ask(price ? { title: 'Put back the old price?', text: 'Your shop gets back the price from before this change. If somebody changed it since then, nothing is touched.', action: 'Put it back' } : { title: 'Put back the old text?', text: 'Your store gets back the title and texts it had before this change. If somebody changed the listing in your store since then, nothing is touched.', action: 'Put it back' });
+        const sure = await ask(ad ? { title: 'Undo this change?', text: 'The campaign gets back what it had before. Switched off ads can start to cost money again. If somebody changed the campaign since then, nothing is touched.', action: 'Undo it' } : price ? { title: 'Put back the old price?', text: 'Your shop gets back the price from before this change. If somebody changed it since then, nothing is touched.', action: 'Put it back' } : { title: 'Put back the old text?', text: 'Your store gets back the title and texts it had before this change. If somebody changed the listing in your store since then, nothing is touched.', action: 'Put it back' });
         if (sure !== null) send({ path: `/approvals/${id}/undo`, say: 'Putting it back. This takes a moment.' });
     };
     return <Button busy={busy} onClick={() => void undo()}>{label}</Button>;
@@ -239,7 +243,7 @@ function Past({ a }: { a: Approval }) {
             {a.status === 'waiting' && <Note tone="wait">Approved. It goes out after you connect {a.needs === 'store' ? 'your store' : PROVIDERS[a.needs ?? '']}. <Link className="font-bold underline" to={a.needs === 'store' ? '/connect' : `/connect/${a.needs}`}>Connect now</Link></Note>}
             {a.status === 'approved' && a.payload.moved && <Note tone="wait">{a.payload.moved} New time: {when(a.payload.publish_at)}.</Note>}
             {a.undone_at && <Mut small>Undo started on {when(a.undone_at)}. How it went is shown in its own entry.</Mut>}
-            {a.can_undo && can('approvals.review') && <Row><Undo id={a.id} price={a.action_type === 'change_price'} /></Row>}
+            {a.can_undo && can('approvals.review') && <Row><Undo id={a.id} price={a.action_type === 'change_price'} ad={a.action_type === 'change_ad'} /></Row>}
             {a.status === 'failed' && a.action_type !== 'restore_product' && !a.payload.missed && !a.payload.undoes && can('approvals.review') && <Row><Button busy={busy} onClick={() => send({ path: `/approvals/${a.id}/retry`, say: conflict ? 'Replacing the text' : 'Trying again' })}>{conflict ? 'Replace it anyway' : 'Try again'}</Button>{a.content_item && <Button to={`/studio/${a.content_item.id}`}>Open the text</Button>}</Row>}
             {a.status === 'failed' && a.payload.missed && a.content_item && can('approvals.review') && <Row><Button kind="main" to={`/studio/${a.content_item.id}`}>Choose a new time</Button></Row>}
         </Card>

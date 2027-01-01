@@ -6,6 +6,7 @@ use App\Ai\Prompts;
 use App\Catalog\Prices;
 use App\Channels\Channels;
 use App\Contacts\Returning;
+use App\Growth\AdChanges;
 use App\Guard\Rules;
 use App\Jobs\ExecuteApproval;
 use App\Models\Approval;
@@ -247,6 +248,9 @@ class Approvals
         if (! $approval->can_undo) {
             throw new UserError('This cannot be undone.');
         }
+        if ($approval->action_type === 'change_ad') {
+            return $this->undoAd($approval);
+        }
         $id = $approval->payload['product_id'];
         $price = $approval->action_type === 'change_price';
         $newer = Approval::where('action_type', $approval->action_type)->where('status', 'executed')->whereNull('undone_at')->where('payload->product_id', $id)
@@ -263,6 +267,24 @@ class Approvals
                 'action_type' => $price ? 'change_price' : 'restore_product', 'risk' => 3, 'title' => mb_substr(($price ? 'Put back the old price: ' : 'Put back the old text: ').(Product::find($id)?->title ?? $approval->title), 0, 250), 'requested_by' => Audit::userId(), 'reviewed_by' => Audit::userId(), 'reviewed_at' => now(), 'status' => 'approved',
                 'payload' => $price ? ['undoes' => $approval->id, 'before' => $approval->payload['after'], 'after' => $approval->payload['before'], 'margin_before' => $approval->payload['margin_after'], 'margin_after' => $approval->payload['margin_before']] + $approval->payload : ['product_id' => $id, 'undoes' => $approval->id, 'before' => $approval->payload['changes'], 'changes' => array_map(Stores::plain(...), $approval->original)],
             ]);
+            Audit::log('approval.undone', $approval->title);
+            ExecuteApproval::dispatch($undo->id, $undo->tenant_id)->afterCommit();
+
+            return $undo;
+        });
+    }
+
+    /** The campaign gets back what it had. If somebody changed it since then, nothing is touched. */
+    private function undoAd(Approval $approval): Approval
+    {
+        $p = $approval->payload;
+
+        return DB::transaction(function () use ($approval, $p) {
+            if (! Approval::whereKey($approval->id)->whereNull('undone_at')->update(['undone_at' => now()])) {
+                throw new UserError('This is already being undone.');
+            }
+            $undo = Approval::create(['action_type' => 'change_ad', 'risk' => Rules::WORK['ads'], 'title' => mb_substr("Undo the change of the ad campaign: {$p['name']}", 0, 250), 'requested_by' => Audit::userId(), 'reviewed_by' => Audit::userId(), 'reviewed_at' => now(), 'status' => 'approved',
+                'payload' => ['undoes' => $approval->id, 'before' => $p['after'], 'after' => $p['before']] + $p]);
             Audit::log('approval.undone', $approval->title);
             ExecuteApproval::dispatch($undo->id, $undo->tenant_id)->afterCommit();
 
@@ -388,6 +410,7 @@ class Approvals
                 'publish_product' => $this->publishProduct($approval),
                 'restore_product' => $this->restoreProduct($approval),
                 'change_price' => $this->changePrice($approval),
+                'change_ad' => app(AdChanges::class)->apply($approval),
                 'pause_posts' => self::planned($approval->payload['product_id'])->get()->each(function ($item) {
                     $this->withdraw($item);
                     $item->update(['status' => 'draft']);

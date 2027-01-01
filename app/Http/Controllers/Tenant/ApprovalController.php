@@ -13,13 +13,13 @@ use Illuminate\Http\Request;
 
 class ApprovalController extends Controller
 {
-    private const GROUPS = ['listings' => ['publish_product'], 'posts' => ['publish_channel', 'approve_content', 'pause_posts'], 'messages' => ['send_outreach'], 'prices' => ['change_price']];
+    private const GROUPS = ['listings' => ['publish_product'], 'posts' => ['publish_channel', 'approve_content', 'pause_posts'], 'messages' => ['send_outreach'], 'prices' => ['change_price'], 'ads' => ['change_ad']];
 
     public function __construct(private Approvals $approvals) {}
 
     public function index(Request $request, Rules $rules)
     {
-        $show = $request->validate(['show' => 'nullable|in:all,listings,posts,messages,prices,later,history'])['show'] ?? 'all';
+        $show = $request->validate(['show' => 'nullable|in:all,listings,posts,messages,prices,ads,later,history'])['show'] ?? 'all';
         $later = fn ($q) => $q->where('status', 'pending')->where('later_until', '>', now());
         $open = Approval::open()->selectRaw('action_type, COUNT(*) as n')->groupBy('action_type')->toBase()->pluck('n', 'action_type');
         $sum = fn (array $types) => array_sum(array_map(fn ($t) => (int) ($open[$t] ?? 0), $types));
