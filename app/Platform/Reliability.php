@@ -55,7 +55,7 @@ class Reliability
             // Someone did something, which leaves out what ran by itself.
             'active' => $count(AuditLog::acrossTenants()->whereNotNull('actor_id')->where('created_at', '>=', $since)),
             'features' => [
-                'store' => $count(Store::acrossTenants()->where('status', 'connected')->whereNotIn('platform', ['csv', 'web'])),
+                'store' => $count(Store::acrossTenants()->where('status', 'connected')->where('mode', 'live')),
                 'agent' => $count(AgentRun::acrossTenants()),
                 'published' => $count(ContentItem::acrossTenants()->where('status', 'published')),
                 'leads' => $count(Lead::acrossTenants()),

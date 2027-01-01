@@ -6,12 +6,13 @@ import { useForm } from '../lib/form';
 import { many, number, when } from '../lib/format';
 import { Bullets, Button, Card, Field, Files, Grid, How, Load, Mut, Note, Page, Pill, Rich, Row, Select, Split, Steps, Table, type Step } from '../lib/ui';
 import { GUIDES, rich, type Guide } from './guides';
+import { MarketCards } from './Markets';
 import { useMe } from './me';
-import { Status } from './shared';
+import { AreaTabs, Status } from './shared';
 import { PROVIDERS } from './types';
 
 type Allowed = { name: string; ok: boolean }[] | null;
-type Store = { id: number; platform: string; name: string; domain: string | null; status: string; products_count: number; last_synced_at: string | null; allowed: Allowed; integration: { health: string; last_error: string | null; checked_at: string | null } | null };
+type Store = { id: number; mode: string; platform: string; name: string; domain: string | null; status: string; products_count: number; last_synced_at: string | null; allowed: Allowed; integration: { health: string; last_error: string | null; checked_at: string | null } | null };
 type Choice = { id: string; name: string };
 type Channel = { id: number; provider: string; name: string; status: string; options: Record<string, Choice[]> | null; selected: Record<string, string | null> | null; last_error: string | null; synced_at: string | null; allowed: Allowed };
 type SyncRun = { id: number; store_id: number; resource: string; status: string; processed: number; error: string | null; created_at: string; store: { name: string } | null };
@@ -40,20 +41,21 @@ function Permissions({ of, name }: { of: Allowed; name: string }) {
 }
 
 export function Integrations() {
-    const { can } = useMe();
+    const { can, has } = useMe();
     const edit = can('stores.manage');
     const q = useConnections();
     const { send, now } = useSend();
     return (
         <Page title="Integrations" lead="What works, what each account may do, and how old the figures are.">
+            <AreaTabs area="connect" open="/connect" />
             <How steps={['Pick a card and read what you need.', 'Sign in there and approve. You type your password only on their website.', 'You come back here. Products or results load by themselves.']} />
             {!edit && <Note>An owner or admin can connect accounts. You can see what is connected.</Note>}
             <Load q={q}>
                 {(d) => {
                     const rows = [
                         ...d.stores.map((s) => [
-                            <>{s.name}<span className="text-mut block text-sm font-normal">{PROVIDERS[s.platform]}</span></>, <><Status of={s.status} /> <Missing of={s.allowed} /></>, <>{when(s.last_synced_at) || 'Not yet'} {s.status === 'connected' && !['csv', 'web'].includes(s.platform) && old(s.last_synced_at) && <Pill tone="wait">Slow</Pill>}<span className="text-mut block text-sm">{many(s.products_count, 'product')}</span></>, <May of={s.platform} />,
-                            edit && (s.status !== 'connected' ? <Button to={`/connect/${s.platform}`}>Fix it</Button> : s.platform === 'csv' ? <Button to="/connect/csv">Upload again</Button> : s.platform === 'web' ? <Button to="/start">Read again</Button>
+                            <>{s.name}<span className="text-mut block text-sm font-normal">{PROVIDERS[s.platform]}</span></>, <><Status of={s.status} /> <Missing of={s.allowed} /></>, <>{when(s.last_synced_at) || 'Not yet'} {s.status === 'connected' && s.mode === 'live' && old(s.last_synced_at) && <Pill tone="wait">Slow</Pill>}<span className="text-mut block text-sm">{many(s.products_count, 'product')}</span></>, s.mode === 'file' && !GUIDES[s.platform]?.may ? <span className="text-sm">Keep the figures from your reports</span> : <May of={s.platform} />,
+                            edit && (s.status !== 'connected' ? <Button to={`/connect/${s.platform}`}>Fix it</Button> : s.platform === 'csv' ? <Button to="/connect/csv">Upload again</Button> : s.mode === 'file' && s.platform !== 'web' ? <Button to={`/connect/report/${s.platform}`}>Upload again</Button> : s.platform === 'web' ? <Button to="/start">Read again</Button>
                                 : <Button busy={now === `/connect/stores/${s.id}/sync`} onClick={() => send({ path: `/connect/stores/${s.id}/sync`, say: 'Update started' })} label={`Update now: ${s.name}`}>Update now</Button>),
                         ]),
                         ...d.channels.map((c) => [<>{c.name}<span className="text-mut block text-sm font-normal">{PROVIDERS[c.provider]}</span></>, <><Status of={c.status} /> <Missing of={c.allowed} /></>, <>{when(c.synced_at) || 'Not yet'} {c.status === 'connected' && old(c.synced_at) && <Pill tone="wait">Slow</Pill>}</>, <May of={c.provider} />, edit && <Button to={`/connect/${c.provider}`} label={`Settings for ${c.name}`}>{c.status === 'connected' ? 'Settings' : 'Fix it'}</Button>]),
@@ -80,6 +82,7 @@ export function Integrations() {
                             {!!d.waiting.store && <Note tone="wait">{many(d.waiting.store, 'approved listing')} waiting until you connect your store.</Note>}
                             <h2 className="text-xl font-bold">Stores</h2>
                             {cards('store')}
+                            {has('markets') && <MarketCards />}
                             <h2 className="text-xl font-bold">Marketing channels</h2>
                             {cards('channel')}
                             <h2 className="text-xl font-bold">Customer list</h2>

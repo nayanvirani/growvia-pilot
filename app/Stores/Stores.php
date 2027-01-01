@@ -34,10 +34,11 @@ class Stores
     /** Creates a store, or reconnects the existing one so its products keep their history. */
     public function connect(string $platform, string $name, string $domain, array $integration, string $currency = 'INR'): Store
     {
-        $existing = Store::where('platform', $platform)->where('domain', $domain)->first();
+        $existing = Store::where('platform', $platform)->where('domain', $domain)->first()
+            ?? Store::where('platform', $platform)->where('mode', 'file')->where('status', 'connected')->first(); // Known from reports until now. Its history stays.
         $save = fn () => DB::transaction(function () use ($existing, $platform, $name, $domain, $integration, $currency) {
             $store = $existing ?? new Store(['platform' => $platform, 'domain' => $domain]);
-            $store->fill(['name' => $name, 'currency' => $currency, 'status' => 'connected'])->save();
+            $store->fill(['mode' => 'live', 'domain' => $domain, 'name' => $name, 'currency' => $currency, 'status' => 'connected'])->save();
             $row = Integration::firstOrNew(['store_id' => $store->id]);
             $row->uuid ??= (string) Str::uuid();
             $row->fill($integration + ['health' => 'unknown', 'last_error' => null] + Trouble::FINE)->save();

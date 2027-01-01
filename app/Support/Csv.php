@@ -11,36 +11,44 @@ class Csv
     /** @return list<array<string, string>> */
     public static function read(UploadedFile $file, array $required, int $max = 5000): array
     {
+        $lines = self::rows($file, $max + 1);
+        $header = array_map(strtolower(...), array_shift($lines) ?? []);
+        if ($missing = array_diff($required, $header)) {
+            throw ValidationException::withMessages(['file' => 'Missing column: '.implode(', ', $missing).'.']);
+        }
+        if (count($lines) > $max) {
+            throw ValidationException::withMessages(['file' => "The file has more than {$max} rows. Split it and import in parts."]);
+        }
+        $width = count($header);
+
+        return array_map(fn ($line) => array_combine($header, array_slice(array_pad($line, $width, ''), 0, $width)), $lines);
+    }
+
+    /**
+     * The cells of a text file without empty lines. Stops one row after the limit, so the caller can tell.
+     *
+     * @return list<list<string>>
+     */
+    public static function rows(UploadedFile $file, int $max): array
+    {
         $text = self::utf8((string) file_get_contents($file->getRealPath()));
-        // Excel uses the separator of the computer's region.
-        $first = strtok($text, "\r\n") ?: '';
+        // Excel uses the separator of the computer's region. Some reports have a title above the table.
+        $first = implode("\n", array_slice(preg_split('/\R/', substr($text, 0, 20000)), 0, 10));
         $counts = array_map(fn ($c) => substr_count($first, $c), [',' => ',', ';' => ';', "\t" => "\t"]);
         arsort($counts);
         $separator = array_key_first($counts);
         $handle = fopen('php://temp', 'r+');
         fwrite($handle, $text);
         rewind($handle);
-        try {
-            $header = array_map(fn ($h) => strtolower(trim((string) $h)), fgetcsv($handle, separator: $separator, escape: '') ?: []);
-            if ($missing = array_diff($required, $header)) {
-                throw ValidationException::withMessages(['file' => 'Missing column: '.implode(', ', $missing).'.']);
+        $rows = [];
+        while (count($rows) <= $max && ($line = fgetcsv($handle, separator: $separator, escape: '')) !== false) {
+            if ($line !== [null]) {
+                $rows[] = array_map(fn ($v) => trim(mb_scrub((string) $v)), $line);
             }
-            $rows = [];
-            $width = count($header);
-            while (($line = fgetcsv($handle, separator: $separator, escape: '')) !== false) {
-                if ($line === [null]) {
-                    continue;
-                }
-                if (count($rows) >= $max) {
-                    throw ValidationException::withMessages(['file' => "The file has more than {$max} rows. Split it and import in parts."]);
-                }
-                $rows[] = array_map(fn ($v) => trim(mb_scrub((string) $v)), array_combine($header, array_slice(array_pad($line, $width, ''), 0, $width)));
-            }
-
-            return $rows;
-        } finally {
-            fclose($handle);
         }
+        fclose($handle);
+
+        return $rows;
     }
 
     /** Reads 1,299.50 and 1.299,50 as the same number. A comma followed by one or two digits at the end is a decimal comma. */

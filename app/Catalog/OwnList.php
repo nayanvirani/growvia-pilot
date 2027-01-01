@@ -57,7 +57,7 @@ class OwnList
             return 0;
         }
         $store = Store::where('platform', 'csv')->where('name', $name)->where('status', 'connected')->first()
-            ?? $this->limits->within('stores', fn () => Store::create(['platform' => 'csv', 'name' => $name, 'currency' => $currency ?? 'INR', 'status' => 'connected']));
+            ?? $this->limits->within('stores', fn () => Store::create(['platform' => 'csv', 'mode' => 'file', 'name' => $name, 'currency' => $currency ?? 'INR', 'status' => 'connected']));
         DB::transaction(function () use ($store, $products) {
             foreach (array_chunk(array_values($products), 200) as $chunk) {
                 $this->catalog->saveProducts($store, $chunk, quiet: true);

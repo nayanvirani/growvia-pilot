@@ -24,6 +24,7 @@ use App\Http\Controllers\Tenant\ProductController;
 use App\Http\Controllers\Tenant\ProgressController;
 use App\Http\Controllers\Tenant\ResearchController;
 use App\Http\Controllers\Tenant\ReturningController;
+use App\Http\Controllers\Tenant\SalesReportController;
 use App\Http\Controllers\Tenant\SplitTestController;
 use App\Http\Controllers\Tenant\StudioController;
 use App\Http\Controllers\Tenant\SupportController;
@@ -198,6 +199,13 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['competitor'
             Route::put('/channels/{account}', 'choose');
             Route::post('/channels/{account}/refresh', 'refreshChannel');
             Route::delete('/channels/{account}', 'disconnectChannel');
+        });
+    });
+    Route::controller(SalesReportController::class)->prefix('markets')->group(function () {
+        Route::get('/', 'index');
+        Route::middleware(['can.do:stores.manage', 'feature:markets', 'throttle:30,1'])->group(function () {
+            Route::post('/open', 'open');
+            Route::post('/save', 'save');
         });
     });
     Route::post('/connect/{provider}/start', [OAuthController::class, 'start'])->whereIn('provider', Providers::SIGN_IN)->middleware('can.do:stores.manage');

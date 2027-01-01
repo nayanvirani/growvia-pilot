@@ -19,7 +19,7 @@ export const GUIDES: Record<string, Guide> = {
         may: ['Read your shop, listings and orders', 'Update a listing, only after approval or inside your own rules'], fix: ['**No shop found:** this Etsy account has no open shop.', '**Title refused:** Etsy allows at most 140 characters.'],
     },
     alibaba: {
-        name: 'Alibaba.com', kind: 'store', about: 'Products only. Sign in as a seller.', lead: 'For suppliers. It brings in products, not orders.', need: ['Your Alibaba.com seller account'], approve: 'Sign in as the seller and allow access.', after: 'Your products load and update once an hour.', may: ['Read your products'],
+        name: 'Alibaba.com', kind: 'store', about: 'Products only. Sign in as a seller.', lead: 'For suppliers. It brings in products, not orders.', need: ['Your Alibaba.com seller account'], approve: 'Sign in as the seller and allow access.', after: 'Your products load and update once an hour.', may: ['Read your products', 'Update a product text, only after approval or inside your own rules'],
         fix: ['**Access refused:** your account type may not allow it. Use a CSV file instead.'],
     },
     csv: {

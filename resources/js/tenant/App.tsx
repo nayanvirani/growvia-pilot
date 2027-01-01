@@ -31,6 +31,7 @@ const market = () => import('./Market');
 const help = () => import('./Help');
 const studio = () => import('./Studio');
 const automations = () => import('./Automations');
+const markets = () => import('./Markets');
 const connect = () => import('./Connect');
 const settings = () => import('./Settings');
 const clients = () => import('./Clients');
@@ -52,6 +53,7 @@ const FRAMED = [
     ['/campaigns', page(studio, 'Campaigns')], ['/campaigns/tests', page(() => import('./Tests'), 'Tests')], ['/campaigns/:id', page(studio, 'Campaign')],
     ['/automations', page(automations, 'Automations')], ['/automations/runs', page(automations, 'Runs')], ['/automations/:id', page(automations, 'Builder')],
     ['/help', page(help, 'Help')], ['/help/ask', page(help, 'Ask')], ['/help/feedback', page(() => import('./Feedback'), 'Feedback')],
+    ['/connect/allowed', page(markets, 'Allowed')], ['/connect/uploads', page(markets, 'Uploads')], ['/connect/report/:platform', only('stores.manage', page(markets, 'Report'))],
     ['/connect', page(connect, 'Integrations')], ['/connect/:provider', page(connect, 'Connect')],
     ['/settings', page(settings, 'Workspace')], ['/settings/team', page(settings, 'Team')], ['/settings/plan', page(settings, 'Plan')], ['/settings/sign-in', page(settings, 'SignInSettings')], ['/settings/activity', only('audit.view', page(settings, 'Activity'))],
 ] as const;

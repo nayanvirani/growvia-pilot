@@ -51,7 +51,7 @@ class Approvals
         [$action, $title, $needs, $payload] = match (true) {
             $item->type === 'outreach' => ['send_outreach', 'Message to '.($item->lead->company ?? 'a buyer').": {$item->title}", null,
                 ['lead_id' => $item->lead_id, 'subject' => $item->title, 'body' => $item->body]],
-            $item->type === 'listing' && $item->product && $item->product->store->platform !== 'csv' => ['publish_product', "Change the store listing: {$item->product->title}", 'store', [
+            $item->type === 'listing' && $item->product && ($item->product->store->mode === 'live' || $item->product->store->platform === 'web') => ['publish_product', "Change the store listing: {$item->product->title}", 'store', [
                 'product_id' => $item->product_id, 'before' => $item->product->only(['title', 'description', 'meta_title', 'meta_description']),
                 'changes' => ['title' => $item->title, 'description' => self::withFaqs($item), 'meta_title' => $item->meta['meta_title'] ?? null, 'meta_description' => $item->meta['meta_description'] ?? null],
             ]],

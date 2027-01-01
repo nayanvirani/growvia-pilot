@@ -11,6 +11,17 @@ class Store extends Model
 {
     use BelongsToTenant;
 
+    protected $attributes = ['mode' => 'live'];
+
+    protected static function booted(): void
+    {
+        static::creating(function (self $store) {
+            if (in_array($store->platform, ['csv', 'web'], true)) {
+                $store->mode = 'file';
+            }
+        });
+    }
+
     protected function casts(): array
     {
         return ['last_synced_at' => 'datetime'];
@@ -34,6 +45,6 @@ class Store extends Model
     /** Whether changes can be written back to the shop. */
     public function live(): bool
     {
-        return ! in_array($this->platform, ['csv', 'web'], true) && $this->status === 'connected';
+        return $this->mode === 'live' && $this->status === 'connected';
     }
 }

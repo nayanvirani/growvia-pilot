@@ -154,7 +154,7 @@ class Tick extends Command
             foreach ($in(ChannelAccount::class)->where('status', 'connected')->where(fn ($q) => $q->whereNull('synced_at')->orWhere('synced_at', '<', now()->subHours(6)))->get(['id', 'tenant_id']) as $account) {
                 SyncChannel::dispatch($account->id, $account->tenant_id);
             }
-            foreach ($in(Store::class)->with('tenant')->where('status', 'connected')->whereNotIn('platform', ['csv', 'web'])->get() as $store) {
+            foreach ($in(Store::class)->with('tenant')->where('status', 'connected')->where('mode', 'live')->get() as $store) {
                 rescue(fn () => $context->run($store->tenant, fn () => $stores->sync($store)));
             }
         }
