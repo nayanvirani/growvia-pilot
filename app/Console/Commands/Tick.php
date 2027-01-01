@@ -12,11 +12,15 @@ use App\Jobs\RunAgent;
 use App\Jobs\RunWorkflow;
 use App\Jobs\SendWeeklyReport;
 use App\Jobs\SyncChannel;
+use App\Jobs\WatchCompetitor;
+use App\Leads\Leads;
 use App\Models\AgentRun;
 use App\Models\Approval;
 use App\Models\Campaign;
 use App\Models\ChannelAccount;
+use App\Models\Competitor;
 use App\Models\ContentItem;
+use App\Models\Icp;
 use App\Models\Order;
 use App\Models\ResearchProject;
 use App\Models\Store;
@@ -101,6 +105,12 @@ class Tick extends Command
             RepeatResearch::dispatch($project->id, $project->tenant_id);
         }
 
+        foreach ($on(Competitor::class)->where('next_at', '<=', now())->limit(50)->get(['id', 'tenant_id']) as $shop) {
+            if ($this->first("competitor:{$shop->id}")) {
+                WatchCompetitor::dispatch($shop->id, $shop->tenant_id);
+            }
+        }
+
         $this->reports(clone $moving);
 
         if ($this->option('sync')) {
@@ -108,6 +118,10 @@ class Tick extends Command
             rescue(fn () => $this->reminders($context, clone $usable));
             foreach ((clone $usable)->whereIn('id', Trouble::due())->select('*')->with('plan', 'parent.plan')->get() as $tenant) {
                 rescue(fn () => $context->run($tenant, fn () => Trouble::mail($tenant)));
+            }
+            // What was checked long ago counts less each week.
+            foreach ((clone $usable)->whereIn('id', Icp::acrossTenants()->select('tenant_id'))->where(fn ($q) => $q->whereNull('leads_scored_on')->orWhere('leads_scored_on', '<=', now()->subDays(7)->toDateString()))->select('*')->limit(25)->get() as $tenant) {
+                rescue(fn () => $context->run($tenant, fn () => app(Leads::class)->rescoreAll()));
             }
             $dated = $in(Campaign::class)->whereIn('status', ['planning', 'active'])->where(fn ($q) => $q->whereNotNull('starts_on')->orWhereNotNull('ends_on'))->select('tenant_id');
             foreach (Tenant::whereIn('id', $dated)->with('plan')->get() as $tenant) {

@@ -38,7 +38,7 @@ class Results
     private function contacted(CarbonImmutable $since)
     {
         $first = "MIN(CASE WHEN type = 'message' OR (type = 'status' AND text = 'contacted') THEN created_at END)";
-        $answer = "MIN(CASE WHEN type = 'status' AND text IN ('replied', 'won') THEN created_at END)";
+        $answer = "MIN(CASE WHEN type = 'status' AND text IN ('replied', 'opportunity', 'won') THEN created_at END)";
         $events = LeadEvent::groupBy('lead_id')->havingRaw("{$first} >= ?", [$since])->selectRaw("lead_id, {$first} as contacted_at, {$answer} as answered_at")->toBase()->get()->keyBy('lead_id');
 
         return $events->keys()->chunk(500)->flatMap(function ($ids) use ($events) {

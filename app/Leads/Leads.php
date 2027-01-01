@@ -18,6 +18,11 @@ class Leads
     /** Days until the first reminder after a message. */
     private const FOLLOW_UP = 7;
 
+    /** What a full match is worth. The first five can be changed and make 90 together, so a score always ends at 100. */
+    public const WEIGHTS = ['products' => 35, 'country' => 15, 'kind' => 15, 'proof' => 15, 'recent' => 10];
+
+    private const CONTACT = 10;
+
     public function __construct(private PlanLimits $limits, private WorkflowEngine $workflows, private TenantContext $context) {}
 
     /** Every change of status goes through here, so that the history, tasks and automations stay in step. */
@@ -26,7 +31,7 @@ class Leads
         if ($lead->status === $status) {
             return;
         }
-        $lead->update(['status' => $status]);
+        $lead->update(['status' => $status, 'stage_at' => now()]);
         $this->note($lead, 'status', $status);
         $open = fn (array $types) => $lead->tasks()->where('status', 'open')->whereIn('type', $types);
         if ($status === 'contacted') {
@@ -34,7 +39,7 @@ class Leads
             if ($open(['follow_up'])->doesntExist()) {
                 $this->followUp($lead, now($this->context->tenant()->timezone)->addDays(self::FOLLOW_UP)->toDateString());
             }
-        } elseif (in_array($status, ['replied', 'won', 'lost', 'suppressed'], true)) {
+        } elseif (in_array($status, ['replied', 'opportunity', 'won', 'lost', 'suppressed'], true)) {
             $open($status === 'suppressed' ? ['outreach', 'follow_up'] : ['follow_up'])->delete(); // Nobody should be chased after an answer.
         }
         Audit::log($status === 'suppressed' ? 'lead.suppressed' : 'lead.status_changed', $lead->company, ['status' => $status]);
@@ -106,7 +111,7 @@ class Leads
         $page = SafeHttp::page(str_contains($lead->website, '://') ? $lead->website : 'https://'.$lead->website);
         $text = mb_strtolower($page['title'].' '.$page['description'].' '.$page['text']);
         $matched = array_values(array_filter($lead->icp?->keywords ?? [], fn ($k) => $k !== '' && str_contains($text, mb_strtolower($k))));
-        $lead->sources()->updateOrCreate(['type' => 'website', 'source_url' => $page['url']], ['collected_at' => now(), 'evidence' => ['title' => $page['title'], 'description' => $page['description'], 'matched' => $matched, 'excerpt' => mb_substr($page['text'], 0, 600)]]);
+        $lead->sources()->updateOrCreate(['type' => 'website', 'source_url' => $page['url']], ['collected_at' => now(), 'evidence' => ['title' => $page['title'], 'description' => $page['description'], 'matched' => $matched, 'contact' => self::contact($page), 'excerpt' => mb_substr($page['text'], 0, 600)]]);
         if (! $lead->description && $page['description']) {
             $lead->update(['description' => $page['description']]);
         }
@@ -117,17 +122,35 @@ class Leads
     public function score(Lead $lead): Lead
     {
         $lead->load('icp', 'sources');
-        [$score, $reasons] = self::evaluate($lead, $lead->icp, $lead->icp ? $this->lessons($lead->icp) : []);
+        [$score, $reasons] = self::evaluate($lead, $lead->icp, $lead->icp ? $this->lessons($lead->icp) : [], $this->weights());
         $lead->update(['fit_score' => $score, 'score_reasons' => $reasons]);
 
         return $lead;
+    }
+
+    public function weights(): array
+    {
+        return [...self::WEIGHTS, ...($this->context->tenant()->lead_weights ?? [])];
+    }
+
+    /** New weights, or the passing of time, change every score. */
+    public function rescoreAll(): void
+    {
+        $this->context->tenant()->update(['leads_scored_on' => now()->toDateString()]);
+        Icp::all()->each(fn ($icp) => $this->rescore($icp, all: true));
+    }
+
+    /** Whether the page shows how to reach the company. What it shows is not copied. */
+    private static function contact(array $page): bool
+    {
+        return (bool) preg_match('/href=["\'](mailto|tel):|<form[^>]*>(?:(?!<\/form>).)*<textarea/is', $page['html']) || array_any($page['links'], fn ($l) => preg_match('#/(contact|kontakt|contacto|contatti|contactez|contact-us|impressum|imprint)#i', $l));
     }
 
     /** How companies of each kind answered so far: [kind => [replied or bought, said no]]. */
     public function lessons(Icp $icp): array
     {
         $seen = [];
-        foreach (Lead::where('icp_id', $icp->id)->whereIn('status', ['replied', 'won', 'lost'])->whereNotNull('business_type')->groupBy('business_type', 'status')->selectRaw('business_type, status, COUNT(*) as n')->toBase()->get() as $row) {
+        foreach (Lead::where('icp_id', $icp->id)->whereIn('status', ['replied', 'opportunity', 'won', 'lost'])->whereNotNull('business_type')->groupBy('business_type', 'status')->selectRaw('business_type, status, COUNT(*) as n')->toBase()->get() as $row) {
             $kind = mb_strtolower($row->business_type);
             $seen[$kind] ??= [0, 0];
             $seen[$kind][$row->status === 'lost' ? 1 : 0] += (int) $row->n;
@@ -140,8 +163,9 @@ class Leads
     public function rescore(Icp $icp, bool $all = false): void
     {
         $lessons = $this->lessons($icp);
-        Lead::where('icp_id', $icp->id)->when(! $all, fn ($q) => $q->whereIn('status', ['new', 'qualified']))->with('sources')->chunkById(200, fn ($leads) => $leads->each(function ($lead) use ($icp, $lessons) {
-            [$score, $reasons] = self::evaluate($lead, $icp, $lessons);
+        $weights = $this->weights();
+        Lead::where('icp_id', $icp->id)->when(! $all, fn ($q) => $q->whereIn('status', ['new', 'qualified']))->with('sources')->chunkById(200, fn ($leads) => $leads->each(function ($lead) use ($icp, $lessons, $weights) {
+            [$score, $reasons] = self::evaluate($lead, $icp, $lessons, $weights);
             $lead->update(['fit_score' => $score, 'score_reasons' => $reasons]);
         }));
     }
@@ -150,7 +174,7 @@ class Leads
      * @param  array<string, array{0: int, 1: int}>  $lessons
      * @return array{0: int, 1: list<array{label: string, points: int, max: int}>}
      */
-    public static function evaluate(Lead $lead, ?Icp $icp, array $lessons = []): array
+    public static function evaluate(Lead $lead, ?Icp $icp, array $lessons = [], array $weights = self::WEIGHTS): array
     {
         if (! $icp) {
             return [0, [['label' => 'Choose an ideal customer to score this company', 'points' => 0, 'max' => 100]]];
@@ -167,11 +191,19 @@ class Leads
         $hits = array_values(array_filter($keywords, fn ($k) => $k !== '' && str_contains($text, mb_strtolower($k))));
         $country = $in($lead->country, $icp->countries);
         $type = $in($lead->business_type, $icp->business_types);
+        $newest = $lead->sources->max('collected_at');
+        $fresh = match (true) {
+            $newest === null => 0, $newest->gte(now()->subDays(90)) => 1, $newest->gte(now()->subDays(180)) => 0.5, default => 0,
+        };
+        $reach = $lead->contact_channel || ! empty($seen['contact']);
+        $part = fn (string $key, float $share) => ['points' => (int) round($weights[$key] * $share), 'max' => $weights[$key]];
         $reasons = [
-            ['label' => $hits ? 'Mentions '.implode(', ', array_slice($hits, 0, 4)) : 'None of your words found on its pages', 'points' => (int) min(40, round(40 * count($hits) / max(1, min(3, count($keywords))))), 'max' => 40],
-            ['label' => $country ? "{$lead->country} is a target country" : ($lead->country ? "{$lead->country} is not a target country" : 'Country is not known'), 'points' => $country ? 25 : 0, 'max' => 25],
-            ['label' => $type ? "Is a match: {$lead->business_type}" : ($lead->business_type ? "{$lead->business_type} is not in your profile" : 'Kind of business is not known'), 'points' => $type ? 25 : 0, 'max' => 25],
-            ['label' => $seen ? 'Its own website was read' : 'Its website was not read yet', 'points' => $seen ? 10 : 0, 'max' => 10],
+            ['label' => $hits ? 'Mentions '.implode(', ', array_slice($hits, 0, 4)) : 'None of your words found on its pages'] + $part('products', min(1, count($hits) / max(1, min(3, count($keywords))))),
+            ['label' => $country ? "{$lead->country} is a target country" : ($lead->country ? "{$lead->country} is not a target country" : 'Country is not known')] + $part('country', (float) $country),
+            ['label' => $type ? "Is a match: {$lead->business_type}" : ($lead->business_type ? "{$lead->business_type} is not in your profile" : 'Kind of business is not known')] + $part('kind', (float) $type),
+            ['label' => $seen ? 'Its own website was read' : 'Its website was not read yet'] + $part('proof', $seen ? 1 : ($lead->sources->isEmpty() ? 0 : 1 / 3)),
+            ['label' => $newest ? 'Last checked on '.$newest->format('j M Y') : 'Never checked'] + $part('recent', $fresh),
+            ['label' => $reach ? 'Can be contacted' : 'No way to contact it is known yet', 'points' => $reach ? self::CONTACT : 0, 'max' => self::CONTACT],
         ];
 
         [$good, $bad] = $lessons[mb_strtolower((string) $lead->business_type)] ?? [0, 0];

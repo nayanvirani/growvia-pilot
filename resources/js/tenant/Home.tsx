@@ -83,7 +83,7 @@ export function Home() {
                         </Split>
                         <Grid min={190}>
                             <Figure n={d.products.total} label="Products" text={`${number(d.products.weak)} need work`} to="/products" />
-                            <Figure n={d.leads.total} label="Leads" text={`${number(d.leads.qualified)} qualified`} to="/leads" />
+                            <Figure n={d.leads.total} label="Leads" text={`${number(d.leads.qualified)} approved`} to="/leads" />
                             <Figure n={d.content.open} label="Texts in progress" text={`${number(d.content.scheduled)} scheduled`} to="/studio" />
                             <Figure n={d.runs.total} label="Automation runs, 7 days" text={`${number(d.runs.failed)} failed`} to="/automations/runs" />
                         </Grid>

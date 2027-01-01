@@ -7,11 +7,13 @@ use App\Billing\LimitReached;
 use App\Http\Controllers\Controller;
 use App\Leads\DirectorySearch;
 use App\Leads\Leads;
+use App\Leads\Pipeline;
 use App\Leads\Results;
 use App\Models\ContentItem;
 use App\Models\Icp;
 use App\Models\Lead;
 use App\Platform\Providers;
+use App\Support\Audit;
 use App\Support\Csv;
 use App\Support\UserError;
 use App\Tenancy\TenantContext;
@@ -20,7 +22,7 @@ use Illuminate\Validation\Rule;
 
 class LeadController extends Controller
 {
-    private const STATUSES = ['new', 'qualified', 'contacted', 'replied', 'won', 'lost'];
+    private const STATUSES = ['new', 'qualified', 'contacted', 'replied', 'opportunity', 'won', 'lost'];
 
     public function __construct(private Leads $leads) {}
 
@@ -39,6 +41,31 @@ class LeadController extends Controller
             ->orderByDesc('fit_score')->orderByDesc('id')->paginate(25, ['id', 'company', 'country', 'business_type', 'fit_score', 'status']);
     }
 
+    public function board(Request $request, Pipeline $pipeline)
+    {
+        return $pipeline->board($request->validate(['owner' => 'nullable|integer'])['owner'] ?? null);
+    }
+
+    public function weights()
+    {
+        $lead = Lead::with('sources', 'icp')->whereNotNull('icp_id')->where('status', '!=', 'suppressed')->orderByDesc('fit_score')->first();
+
+        return ['weights' => $this->leads->weights(), 'usual' => Leads::WEIGHTS, 'example' => $lead?->only(['id', 'company', 'fit_score', 'score_reasons'])];
+    }
+
+    public function saveWeights(Request $request, TenantContext $context)
+    {
+        $data = array_map(intval(...), $request->validate(array_fill_keys(array_keys(Leads::WEIGHTS), 'required|integer|between:0,90')));
+        if (array_sum($data) !== 90) {
+            throw new UserError('The five numbers must be 90 together. Now they are '.array_sum($data).'.');
+        }
+        $context->tenant()->update(['lead_weights' => $data]);
+        $this->leads->rescoreAll();
+        Audit::log('leads.weights_changed', null, $data);
+
+        return $this->weights();
+    }
+
     public function results(Request $request, Results $results)
     {
         return $results->figures((int) ($request->validate(['days' => 'nullable|in:30,90,365'])['days'] ?? 90));
@@ -46,7 +73,7 @@ class LeadController extends Controller
 
     public function show(Lead $lead)
     {
-        return $lead->load('icp:id,name', 'sources')->toArray() + ['message' => ContentItem::where('lead_id', $lead->id)->where('type', 'outreach')->latest('id')->first(['id', 'title', 'body', 'status', 'warnings']),
+        return $lead->load('icp:id,name', 'sources', 'owner:id,name')->toArray() + ['message' => ContentItem::where('lead_id', $lead->id)->where('type', 'outreach')->latest('id')->first(['id', 'title', 'body', 'status', 'warnings']),
             'follow_up_on' => $lead->tasks()->where('type', 'follow_up')->where('status', 'open')->first()?->due_on->toDateString(), 'events' => $lead->events()->with('user:id,name')->latest('id')->limit(50)->get()];
     }
 
@@ -58,11 +85,15 @@ class LeadController extends Controller
         return response()->json($this->leads->add(array_diff_key($data, ['source_url' => 1, 'icp_id' => 1]), $data['source_url'], 'manual', $icp), 201);
     }
 
-    public function update(Request $request, Lead $lead)
+    public function update(Request $request, Lead $lead, TenantContext $context)
     {
-        $data = $request->validate(['status' => ['sometimes', Rule::in(self::STATUSES)], 'icp_id' => 'sometimes|nullable|integer', 'notes' => 'nullable|string|max:5000', 'contact_channel' => 'nullable|string|max:250']);
+        $data = $request->validate(['status' => ['sometimes', Rule::in(self::STATUSES)], 'icp_id' => 'sometimes|nullable|integer', 'notes' => 'nullable|string|max:5000', 'contact_channel' => 'nullable|string|max:250',
+            'value' => 'sometimes|nullable|numeric|between:0,999999999999', 'currency' => 'required_with:value|nullable|string|size:3|alpha', 'owner_id' => ['sometimes', 'nullable', 'integer', Rule::exists('tenant_user', 'user_id')->where('tenant_id', $context->id())]], ['owner_id.exists' => 'This person is not in your team.']);
         if (! empty($data['icp_id'])) {
             Icp::findOrFail($data['icp_id']);
+        }
+        if (isset($data['currency'])) {
+            $data['currency'] = strtoupper($data['currency']);
         }
         if ($lead->status === 'suppressed') {
             throw new UserError('This company is on your do-not-contact list.');
@@ -70,7 +101,7 @@ class LeadController extends Controller
         $status = $data['status'] ?? $lead->status;
         $moved = $status !== $lead->status;
         $lead->update(array_diff_key($data, ['status' => 1]));
-        if ($lead->wasChanged('icp_id')) {
+        if ($lead->wasChanged(['icp_id', 'contact_channel'])) {
             $this->leads->score($lead);
         }
         if ($moved) {
@@ -171,7 +202,7 @@ class LeadController extends Controller
 
     public function export()
     {
-        $columns = ['company', 'website', 'country', 'business_type', 'contact_channel', 'fit_score', 'status', 'notes'];
+        $columns = ['company', 'website', 'country', 'business_type', 'contact_channel', 'fit_score', 'status', 'value', 'currency', 'notes'];
 
         return Csv::download('leads.csv', [...$columns, 'sources'], Lead::with('sources:id,lead_id,source_url')->orderBy('id')->lazy()->map(fn ($l) => [...array_map(fn ($c) => $l->{$c}, $columns), $l->sources->pluck('source_url')->implode(' ')]));
     }

@@ -16,6 +16,7 @@ use App\Http\Controllers\Tenant\GuardController;
 use App\Http\Controllers\Tenant\HomeController;
 use App\Http\Controllers\Tenant\KeywordController;
 use App\Http\Controllers\Tenant\LeadController;
+use App\Http\Controllers\Tenant\MarketController;
 use App\Http\Controllers\Tenant\PriceController;
 use App\Http\Controllers\Tenant\ProductController;
 use App\Http\Controllers\Tenant\ProgressController;
@@ -71,7 +72,7 @@ Route::post('/browser-errors', [Admin\ErrorController::class, 'browser'])->middl
 Route::post('/workspaces', [WorkspaceController::class, 'store'])->middleware(['auth:web', 'verified']);
 
 /* ---------- workspace ---------- */
-Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['week', 'question', 'fact', 'run', 'approval', 'product', 'store', 'account', 'project', 'lead', 'icp', 'item', 'campaign', 'workflow', 'task', 'user', 'invitation', 'step', 'contact', 'client', 'experiment'])->group(function () {
+Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['competitor', 'week', 'question', 'fact', 'run', 'approval', 'product', 'store', 'account', 'project', 'lead', 'icp', 'item', 'campaign', 'workflow', 'task', 'user', 'invitation', 'step', 'contact', 'client', 'experiment'])->group(function () {
     Route::controller(HomeController::class)->group(function () {
         Route::get('/home', 'index');
         Route::get('/notices', 'notices');
@@ -194,7 +195,24 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['week', 'que
             Route::delete('/{project}', 'destroy');
         });
     });
+    Route::controller(MarketController::class)->group(function () {
+        Route::middleware('feature:watch')->prefix('competitors')->group(function () {
+            Route::get('/', 'competitors');
+            Route::middleware('can.do:content.write')->group(function () {
+                Route::post('/', 'add')->middleware('throttle:20,1');
+                Route::post('/look', 'look')->middleware('throttle:5,1');
+                Route::delete('/{competitor}', 'remove');
+            });
+        });
+        Route::middleware('feature:pages')->prefix('page-check')->group(function () {
+            Route::get('/', 'pages');
+            Route::post('/', 'check')->middleware(['can.do:content.write', 'throttle:5,1']);
+        });
+    });
     Route::controller(LeadController::class)->group(function () {
+        Route::get('/leads/board', 'board');
+        Route::get('/leads/weights', 'weights');
+        Route::put('/leads/weights', 'saveWeights')->middleware('can.do:content.write');
         Route::get('/leads', 'index');
         Route::get('/leads/directory', 'directory');
         Route::get('/leads/export', 'export')->middleware('can.do:data.export');

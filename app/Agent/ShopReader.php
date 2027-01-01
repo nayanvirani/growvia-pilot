@@ -4,28 +4,30 @@ namespace App\Agent;
 
 use App\Support\SafeHttp;
 use App\Support\UserError;
+use Closure;
 
 /** Reads a shop from its public address: product list, main pages and currency. No sign-in, only what every visitor sees. */
 class ShopReader
 {
     private const MAX = 250;
 
-    /** @return array{url: string, currency: string, pages: list<array>, products: list<array>} */
-    public function read(string $address): array
+    /** @return array{url: string, currency: string, pages: list<array>, links: list<string>, products: list<array>} */
+    public function read(string $address, ?Closure $may = null): array
     {
+        $may ??= fn () => true; // The owner asked us to read the own shop.
         $url = preg_match('#^https?://#i', $address) ? $address : "https://{$address}";
         $home = SafeHttp::page($url);
         $p = parse_url($home['url']);
         $base = "{$p['scheme']}://{$p['host']}";
         $currency = preg_match('/Shopify\.currency\s*=\s*\{"active":"([A-Z]{3})"/', $home['html'], $m) || preg_match('/"priceCurrency"\s*:\s*"([A-Z]{3})"/', $home['html'], $m) ? $m[1] : 'INR';
-        $products = $this->shopify($base, $currency) ?: $this->woocommerce($base) ?: $this->pages($home, $currency);
+        $products = ($may("{$base}/products.json") ? $this->shopify($base, $currency) : []) ?: ($may("{$base}/wp-json/wc/store/v1/products") ? $this->woocommerce($base) : []) ?: $this->pages($home, $currency, $may);
         $pages = [$home];
         $about = array_find($home['links'], fn ($l) => preg_match('#/(about|our-story|story|ueber-uns|about-us)#i', $l));
         if ($about && $page = rescue(fn () => SafeHttp::page($about), report: false)) {
             $pages[] = $page;
         }
 
-        return ['url' => $base, 'currency' => $products[0]['currency'] ?? $currency, 'products' => $products, 'pages' => array_map(fn ($x) => ['url' => $x['url'], 'title' => $x['title'], 'description' => $x['description'], 'text' => mb_substr($x['text'], 0, 3000)], $pages)];
+        return ['url' => $base, 'currency' => $products[0]['currency'] ?? $currency, 'products' => $products, 'pages' => array_map(fn ($x) => ['url' => $x['url'], 'title' => $x['title'], 'description' => $x['description'], 'text' => mb_substr($x['text'], 0, 3000)], $pages), 'links' => $home['links']];
     }
 
     private function shopify(string $base, string $currency): array
@@ -52,9 +54,9 @@ class ShopReader
     }
 
     /** Any other shop: product data that pages publish for search engines. */
-    private function pages(array $home, string $currency): array
+    private function pages(array $home, string $currency, Closure $may): array
     {
-        $links = array_slice(array_values(array_filter($home['links'], fn ($l) => preg_match('#/(products?|item|shop|p|listing)/[^/?]+#i', $l))), 0, 12);
+        $links = array_slice(array_values(array_filter($home['links'], fn ($l) => preg_match('#/(products?|item|shop|p|listing)/[^/?]+#i', $l) && $may($l))), 0, 12);
         $found = $this->structured($home, $currency);
         foreach ($links as $link) {
             $page = rescue(fn () => SafeHttp::page($link), report: false);

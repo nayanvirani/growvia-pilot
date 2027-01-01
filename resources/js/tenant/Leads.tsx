@@ -7,16 +7,15 @@ import { day, many, number, when } from '../lib/format';
 import { Area, Bullets, Button, Card, Check, CopyButton, Field, Files, Grid, How, Line, Load, Mut, Note, Out, Page, Pager, Pill, Row, Rows, Select, Split, Table, Tabs, Tile, type Paged } from '../lib/ui';
 import { useMe } from './me';
 import { Score, Status, useGoal } from './shared';
+import { TABS, WHERE } from './stage';
 
 type Source = { id: number; type: string; source_url: string; collected_at: string; evidence: { title?: string; description?: string; excerpt?: string } | null };
-type Lead = { id: number; company: string; country: string | null; business_type: string | null; fit_score: number; status: string; follow_up_on: string | null; sources: Source[] };
+type Lead = { id: number; company: string; country: string | null; business_type: string | null; fit_score: number; status: string; follow_up_on: string | null; sources: Source[]; value: number | null; currency: string | null; owner_id: number | null };
 type Event = { id: number; type: string; text: string | null; created_at: string; user: { name: string } | null };
 type FullLead = Lead & { website: string | null; contact_channel: string | null; description: string | null; notes: string | null; icp_id: number | null; icp: { name: string } | null; score_reasons: { label: string; points: number; max: number }[] | null; events: Event[]; message: { id: number; title: string; body: string; status: string; warnings: string[] | null } | null };
 type Icp = { id: number; name: string; product_category: string; company_size: string | null; use_case: string | null; keywords: string[] | null; countries: string[] | null; business_types: string[] | null; exclusions: string[] | null };
 
 const SOURCE: Record<string, string> = { manual: 'Added by hand', import: 'From a file', directory: 'OpenStreetMap', website: 'Its own website' };
-const TABS: [string, string][] = [['Companies', '/leads'], ['Ideal customers', '/leads/ideal'], ['Results', '/leads/results']];
-const WHERE: [string, string][] = [['new', 'New'], ['qualified', 'Qualified, a good fit'], ['contacted', 'Contacted'], ['replied', 'Replied'], ['won', 'Won'], ['lost', 'Lost']];
 const useIcps = () => useGet<Icp[]>('/icps').data ?? [];
 const icpOptions = (list: Icp[]): [string | number, string][] => [['', 'None'], ...list.map((i): [number, string] => [i.id, i.name])];
 
@@ -44,7 +43,7 @@ export function Leads() {
         <Page title="Lead Finder" lead="Shops and companies that could buy from you, each with its source and a score that explains itself."
             actions={<>{can('data.export') && <Button href={download('/leads/export')}>Export CSV</Button>}{can('content.write') && <><Button onClick={() => setImporting(!importing)}>Import a file</Button><Button kind="main" to="/leads/find">Find companies</Button></>}</>}
             agent={goal.can ? { text: 'The agent can search for companies that fit, read their websites and write a message for each. You approve and send them.', action: 'Find buyers for me', busy: goal.busy, onClick: () => goal.ask('Find shops that could stock my products and write a message for each') } : null}>
-            <How steps={['The agent describes your ideal customer. You can change it.', 'Find companies in the directory, import a file or add one by hand.', 'Open a good one, check why it fits and approve the message. You send it yourself.', 'Tick the task once the message is sent. A reminder is set for one week later.', 'Mark who replied, bought or said no. After three answers, similar companies get a better or lower score.']} />
+            <How steps={['The agent describes your ideal customer. You can change it.', 'Find companies in the directory, import a file or add one by hand.', 'Open a good one, check why it fits and approve the message. You send it yourself.', 'Tick the task once the message is sent. A reminder is set for one week later.', 'Open **Stages** to see who is where and what the open orders are worth.', 'Mark who replied, bought or said no. After three answers, similar companies get a better or lower score.']} />
             <Tabs items={TABS} />
             {importing && <Import icps={icps} close={() => setImporting(false)} />}
             <Card>
@@ -126,6 +125,7 @@ function LeadPage({ l }: { l: FullLead }) {
                 <>
                     <Card title={<>Why the fit is <Score n={l.fit_score} /></>}>
                         <Rows>{(l.score_reasons ?? []).map((r) => <Line key={r.label} title={r.label}><span className="text-mut">{r.max ? `${r.points} of ${r.max}` : r.points > 0 ? `+${r.points}` : r.points}</span></Line>)}</Rows>
+                        <Link className="link" to="/leads/score">How the score is counted</Link>
                         {edit && <Select label="Scored against" value={l.icp_id ?? ''} onValue={(v) => send({ method: 'PATCH', path, body: { icp_id: v ? Number(v) : null } })} options={icpOptions(icps)} />}
                     </Card>
                     <Card title="Where this comes from">
@@ -136,6 +136,7 @@ function LeadPage({ l }: { l: FullLead }) {
                         <Select label="Where are you with this company?" value={l.status} onValue={(status) => send({ method: 'PATCH', path, body: { status }, say: 'Saved' })} options={WHERE} />
                         <FollowUp key={l.follow_up_on ?? ''} l={l} />
                     </Card>}
+                    {edit && <Worth l={l} />}
                 </>
             }>
                 <Card title="Message" action={l.message && <Status of={l.message.status} />}>
@@ -166,6 +167,26 @@ function LeadPage({ l }: { l: FullLead }) {
                 {can('content.write') && <Card title="Your notes"><Area label="Only your team sees this" value={notes} onValue={setNotes} /><Button disabled={!edit} onClick={() => send({ method: 'PATCH', path, body: { notes }, say: 'Saved' })}>Save note</Button></Card>}
             </Split>
         </Page>
+    );
+}
+
+/** What the order is or could be worth, and who takes care of it. */
+function Worth({ l }: { l: FullLead }) {
+    const people = useGet<{ id: number; name: string }[]>('/people').data ?? [];
+    const { send, busy, errors } = useSend();
+    const f = useForm({ value: l.value === null ? '' : String(l.value), currency: l.currency ?? 'INR', owner_id: String(l.owner_id ?? '') }, errors);
+    return (
+        <Card title="Value and person">
+            <form className="flex flex-col gap-3.5" onSubmit={f.submit((v) => send({ method: 'PATCH', path: `/leads/${l.id}`, body: { value: v.value === '' ? null : Number(v.value), currency: v.value === '' ? null : v.currency, owner_id: v.owner_id ? Number(v.owner_id) : null }, say: 'Saved' }))}>
+                <Grid min={120}>
+                    <Field label="Worth about" type="number" min={0} step="any" {...f.at('value')} />
+                    <Field label="Currency" {...f.at('currency')} placeholder="INR" />
+                </Grid>
+                <Select label="Who takes care of it?" {...f.at('owner_id')} options={[['', 'Nobody yet'], ...people.map((p): [number, string] => [p.id, p.name])]} />
+                <Mut small>Your own estimate. It is added up under Stages.</Mut>
+                <Button submit busy={busy}>Save</Button>
+            </form>
+        </Card>
     );
 }
 

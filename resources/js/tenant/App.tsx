@@ -25,6 +25,8 @@ const home = () => import('./Home');
 const products = () => import('./Products');
 const research = () => import('./Research');
 const leads = () => import('./Leads');
+const stages = () => import('./Stages');
+const market = () => import('./Market');
 const help = () => import('./Help');
 const studio = () => import('./Studio');
 const automations = () => import('./Automations');
@@ -42,8 +44,8 @@ const FRAMED = [
     ['/', page(home, 'Home')], ['/week', page(growth, 'Week')], ['/ask', page(growth, 'AskShop')], ['/tasks', page(home, 'Tasks')], ['/analytics', page(home, 'Analytics')], ['/analytics/progress', page(() => import('./Progress'), 'Progress')], ['/analytics/buyers', page(() => import('./Buyers'), 'Buyers')], ['/approvals', page(home, 'Approvals')],
     ['/agent', page(agent, 'Agent')], ['/agent/rules', page(agent, 'Rules')], ['/agent/stopped', Stopped], ['/agent/team', page(team, 'Team')], ['/agent/knowledge', page(team, 'Knowledge')], ['/agent/plan/:id', page(agent, 'Plan')],
     ['/products', page(products, 'Products')], ['/products/restock', page(products, 'Restock')], ['/products/prices', page(() => import('./Prices'), 'Prices')], ['/products/new', only('stores.manage', page(products, 'New'))], ['/products/still', page(products, 'Still')], ['/products/:id', page(products, 'Product')],
-    ['/research', page(research, 'Research')], ['/research/keywords', page(() => import('./Keywords'), 'Keywords')], ['/research/new', only('content.write', page(research, 'Ask'))], ['/research/:id', page(research, 'Findings')],
-    ['/leads', page(leads, 'Leads')], ['/leads/ideal', page(leads, 'Ideal')], ['/leads/find', only('content.write', page(leads, 'Find'))], ['/leads/results', page(leads, 'Results')], ['/leads/:id', page(leads, 'Lead')],
+    ['/research', page(research, 'Research')], ['/research/keywords', page(() => import('./Keywords'), 'Keywords')], ['/research/shops', page(market, 'Competitors')], ['/research/google', page(market, 'GoogleCheck')], ['/research/new', only('content.write', page(research, 'Ask'))], ['/research/:id', page(research, 'Findings')],
+    ['/leads', page(leads, 'Leads')], ['/leads/ideal', page(leads, 'Ideal')], ['/leads/find', only('content.write', page(leads, 'Find'))], ['/leads/stages', page(stages, 'Stages')], ['/leads/score', page(stages, 'Weights')], ['/leads/results', page(leads, 'Results')], ['/leads/:id', page(leads, 'Lead')],
     ['/studio', page(studio, 'Studio')], ['/studio/calendar', page(studio, 'Calendar')], ['/studio/brand', page(studio, 'Brand')], ['/studio/new', only('content.write', page(studio, 'Create'))], ['/studio/:id', page(studio, 'Editor')],
     ['/customers', only('content.write', page(customers, 'Customers'))], ['/settings/clients', only('workspace.manage', page(clients, 'Clients'))],
     ['/campaigns', page(studio, 'Campaigns')], ['/campaigns/tests', page(() => import('./Tests'), 'Tests')], ['/campaigns/:id', page(studio, 'Campaign')],

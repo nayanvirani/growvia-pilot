@@ -37,7 +37,7 @@ export const STATUS: Record<string, [string, Tone]> = {
     pending: ['Needs approval', 'wait'], waiting: ['Waiting for a connection', 'wait'], executing: ['In progress', 'info'], executed: ['Done', 'ok'], cancelled: ['Replaced', 'off'],
     connected: ['Working', 'ok'], needs_reconnect: ['Needs reconnect', 'bad'], disconnected: ['Disconnected', 'off'],
     queued: ['In line', 'off'], running: ['Working', 'info'], retrying: ['Trying again', 'wait'], succeeded: ['Done', 'ok'], paused: ['Paused', 'wait'], stopped: ['Stopped', 'off'], done: ['Done', 'ok'],
-    new: ['New', 'off'], qualified: ['Qualified', 'info'], contacted: ['Contacted', 'info'], replied: ['Replied', 'ok'], won: ['Won', 'ok'], lost: ['Lost', 'off'], suppressed: ['Do not contact', 'bad'],
+    new: ['Found', 'off'], qualified: ['Approved', 'info'], contacted: ['Contacted', 'info'], replied: ['Replied', 'ok'], opportunity: ['Opportunity', 'wait'], won: ['Won', 'ok'], lost: ['Lost', 'off'], suppressed: ['Do not contact', 'bad'],
     planning: ['Planning', 'off'], active: ['Active', 'ok'], finished: ['Finished', 'off'], complete: ['Finished', 'ok'],
     trialing: ['Trial', 'info'], past_due: ['Payment overdue', 'wait'], expired: ['Read-only', 'bad'], suspended: ['Suspended', 'bad'],
 };

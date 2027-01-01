@@ -23,6 +23,7 @@ use App\Models\Store;
 use App\Models\Task;
 use App\Models\Tenant;
 use App\Models\WeekPlan;
+use App\Platform\Features;
 use App\Platform\Providers;
 use App\Platform\Trouble;
 use App\Reports\Sales;
@@ -80,8 +81,8 @@ class Planner
         $fitting = Lead::whereIn('status', ['new', 'qualified'])->where('fit_score', '>=', 60)->whereNotIn('id', $written)->count();
         if ($fitting) {
             $take = min(6, $fitting);
-            $answers = Lead::whereIn('status', ['contacted', 'replied', 'won', 'lost'])->groupBy('status')->selectRaw('status, COUNT(*) as n')->toBase()->pluck('n', 'status');
-            [$all, $yes] = [$answers->sum(), ($answers['replied'] ?? 0) + ($answers['won'] ?? 0)];
+            $answers = Lead::whereIn('status', ['contacted', 'replied', 'opportunity', 'won', 'lost'])->groupBy('status')->selectRaw('status, COUNT(*) as n')->toBase()->pluck('n', 'status');
+            [$all, $yes] = [$answers->sum(), ($answers['replied'] ?? 0) + ($answers['opportunity'] ?? 0) + ($answers['won'] ?? 0)];
             $add('messages', "Write to {$n($take, 'matching company', 'matching companies')}", "{$n($fitting, 'company fits', 'companies fit')} your ideal customer and got no message yet.", $all >= 10 ? "{$yes} of {$all} companies answered you so far" : 'few companies answer a first message. Yours will show how many', 'low', 2 * $take, $agent('outreach', ['count' => $take], ['See the companies', '/leads'], ['contacted' => $all, 'answered' => $yes]));
         } elseif (Icp::exists() && Providers::ready('directory') && Lead::where('created_at', '>=', now()->subDays(14))->doesntExist()) {
             $add('buyers', 'Look for 10 new companies', 'No new company came in for two weeks.', 'up to 10 companies to look at', 'medium', 10, $agent('buyers', ['count' => 10], ['Lead Finder', '/leads']));
@@ -109,6 +110,10 @@ class Planner
         }
         if (Order::exists() && Figures::visits() === null) {
             $add('visits', 'Connect Google Analytics', 'Nobody can see yet how many people visit your shop.', 'you see whether visits or your pages hold you back', 'high', 5, ['link' => ['Connect', '/connect/google'], 'base' => ['provider' => 'google']]);
+        }
+
+        if (($bad = $tenant->page_check['result']['now'] ?? 0) && Features::on('pages', $tenant)) {
+            $add('pages', "Repair {$n($bad, 'page')} for Google", 'Google may not find or show them as they are now.', 'these pages can be found again', 'medium', 5 * min(6, $bad), ['link' => ['See what to do', '/research/google'], 'base' => ['pages' => $bad]]);
         }
 
         $list = array_values(array_filter($list, fn ($t) => ! $t['step'] || (config('growvia.agent.enabled') && $this->guard->may(Agent::kindOf($t['step']['key'])) !== 'never')));
@@ -277,6 +282,7 @@ class Planner
             'posts' => ContentItem::where('agent_run_id', $t['run_id'])->where('status', 'published')->count().' of '.ContentItem::where('agent_run_id', $t['run_id'])->count().' posts are out',
             'buyers' => Lead::where('created_at', '>=', $at)->count().' new companies',
             'approvals' => Approval::open()->count().' wait now',
+            'pages' => (Tenant::find($this->context->id())->page_check['result']['now'] ?? 0)." pages need a repair now, {$base['pages']} before",
             'facts' => ShopFact::whereIn('status', ['asked', 'check'])->count().' questions are open now',
             'ad' => ($m = CampaignMetric::where('source', 'google_ads')->where('campaign_name', $base['campaign'])->latest('id')->first()) ? 'Spent '.(int) round($m->figures['spend'] ?? 0)." in the last 30 days, {$base['spend']} before" : 'No spending any more',
             'visits', 'connection' => in_array($base['provider'] ?? '', array_column(Trouble::broken()->all(), 'provider'), true) ? 'Still not working' : 'Done',
