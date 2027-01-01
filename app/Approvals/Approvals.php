@@ -162,7 +162,10 @@ class Approvals
 
         $scenes = array_map(fn ($s) => "{$s['seconds']} seconds: {$s['picture']}\n“{$s['words']}”", $item->meta['scenes'] ?? []);
 
-        return trim($item->body.($scenes ? "\n\nScenes\n\n".implode("\n\n", $scenes) : '').($faqs ? "\n\nCommon questions\n\n".implode("\n\n", array_map(fn ($f) => "{$f['question']}\n{$f['answer']}", $faqs)) : ''));
+        $points = $item->type === 'market_listing' ? implode("\n", array_map(fn ($b) => "- {$b}", $item->meta['bullets'] ?? []))."\n\n" : '';
+        $words = ! empty($item->meta['search_words']) ? "\n\nHidden search words\n\n{$item->meta['search_words']}" : '';
+
+        return trim($points.$item->body.$words.($scenes ? "\n\nScenes\n\n".implode("\n\n", $scenes) : '').($faqs ? "\n\nCommon questions\n\n".implode("\n\n", array_map(fn ($f) => "{$f['question']}\n{$f['answer']}", $faqs)) : ''));
     }
 
     private function channelRequest(ContentItem $item): array

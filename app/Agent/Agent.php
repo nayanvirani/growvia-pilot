@@ -6,6 +6,7 @@ use App\Ai\AiException;
 use App\Ai\AiRouter;
 use App\Ai\Prompts;
 use App\Billing\Billing;
+use App\Catalog\MarketTexts;
 use App\Guard\Rules;
 use App\Guard\Stopped;
 use App\Jobs\RunAgent;
@@ -119,6 +120,14 @@ class Agent
         return $this->start('listings', 'Better listings for '.count($ids).(count($ids) === 1 ? ' product' : ' products'), $steps, []);
     }
 
+    /** The listings of chosen products in the form of one marketplace. @param list<int> $ids */
+    public function markets(array $ids, string $market): AgentRun
+    {
+        $name = MarketTexts::markets()[$market];
+
+        return $this->start('texts', 'Texts for '.$name, array_map(fn ($part) => ['key' => 'channel_texts', 'title' => "Listings for {$name}", 'about' => 'Uses '.count($part).(count($part) === 1 ? ' AI credit' : ' AI credits'), 'args' => ['ids' => $part, 'market' => $market], 'status' => 'todo', 'note' => null, 'link' => null], array_chunk($ids, 5)), []);
+    }
+
     /** One idea as several texts. @param list<string> $types */
     public function texts(array $types, string $brief, ?int $productId, ?string $language, ?int $campaignId = null): AgentRun
     {
@@ -171,7 +180,7 @@ class Agent
     /** Which rule a step belongs to. Learning about the shop is always allowed: nothing works without it. */
     public static function kindOf(string $step): string
     {
-        return in_array($step, ['listings', 'content', 'text', 'outreach'], true) ? 'drafts' : ($step === 'prices' ? 'prices' : 'research');
+        return in_array($step, ['listings', 'content', 'text', 'channel_texts', 'outreach'], true) ? 'drafts' : ($step === 'prices' ? 'prices' : 'research');
     }
 
     /** Starts a plan the owner has looked at. */

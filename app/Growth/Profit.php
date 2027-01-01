@@ -8,6 +8,8 @@ use App\Models\ChannelAccount;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
+use App\Models\ProductReturn;
+use App\Models\Store;
 use App\Models\Tenant;
 use App\Reports\Sales;
 use Carbon\CarbonImmutable;
@@ -31,36 +33,14 @@ class Profit
         $rules = Prices::rules($tenant);
         $currency = $rules['currency'];
         $from = CarbonImmutable::now()->subDays(self::DAYS);
-        $orders = fn () => Order::where('placed_at', '>=', $from)->whereNotIn('status', Order::LOST);
-        $sales = round((float) $orders()->where('currency', $currency)->sum('total'), 2);
-        $sold = OrderItem::sold()->where('placed_at', '>=', $from)->where('currency', $currency)->groupBy('orders.store_id', 'product_ref')
-            ->selectRaw('orders.store_id, product_ref, MAX(order_items.title) as title, SUM(quantity) as units, SUM(order_items.total) as total')->toBase()->get();
-        $products = collect();
-        foreach ($sold->pluck('product_ref')->whereNotNull()->unique()->chunk(500) as $refs) {
-            $products = $products->concat(Product::whereIn('external_id', $refs)->get(['id', 'store_id', 'external_id', 'title', 'price', 'currency', 'unit_cost']));
-        }
-        $products = $products->keyBy(fn ($p) => "{$p->store_id}:{$p->external_id}");
-        [$goods, $pieces, $missing, $weak] = [0.0, 0, [], []];
-        // Nobody can enter a cost for what left the shop, so its sales do not count as earned either.
-        [$gone, $sold] = $sold->partition(fn ($r) => ! isset($products["{$r->store_id}:{$r->product_ref}"]));
-        $lost = round((float) $gone->sum('total'), 2);
-        foreach ($sold as $row) {
-            $p = $products["{$row->store_id}:{$row->product_ref}"];
-            $pieces += $row->units;
-            if ($p->unit_cost === null) {
-                $missing[] = ['id' => $p->id, 'title' => $p->title, 'units' => (int) $row->units];
-
-                continue;
-            }
-            $goods += $row->units * (float) $p->unit_cost;
-            if ($check = Prices::check($p, $rules)) {
-                $weak[] = ['id' => $p->id, 'title' => $p->title, 'units' => (int) $row->units, 'margin' => $check['margin'], 'left' => round($check['left'] * $row->units, 2)];
-            }
-        }
+        $places = $this->places($from, $rules);
+        $sum = fn (string $key) => array_sum(array_column($places, $key));
+        [$sales, $lost, $goods, $pieces] = [round($sum('sales'), 2), round($sum('lost'), 2), $sum('goods'), $sum('pieces')];
+        [$missing, $weak, $gone] = [array_merge(...array_column($places, 'missing')), array_merge(...array_column($places, 'weak')), collect(array_merge(...array_column($places, 'gone')))];
         usort($missing, fn ($a, $b) => $b['units'] <=> $a['units']);
         usort($weak, fn ($a, $b) => $a['margin'] <=> $b['margin']);
-        $empty = $orders()->where('currency', $currency)->where('total', '>', 0)->whereNotExists(fn ($q) => $q->from('order_items')->whereColumn('order_items.order_id', 'orders.id')->whereColumn('order_items.tenant_id', 'orders.tenant_id'))->count();
-        $other = $orders()->where('currency', '!=', $currency)->count();
+        [$empty, $different] = [$sum('empty'), $sum('different')];
+        $other = Order::where('placed_at', '>=', $from)->whereNotIn('status', Order::LOST)->where('currency', '!=', $currency)->count();
 
         $ads = CampaignMetric::whereIn('source', ['meta_ads', 'google_ads'])->get(['figures']);
         $foreign = $ads->filter(fn ($m) => ($m->figures['spend'] ?? 0) > 0 && ($m->figures['currency'] ?? null) !== $currency)->isNotEmpty();
@@ -68,10 +48,10 @@ class Profit
         $broken = ChannelAccount::whereIn('provider', ['meta', 'google'])->where('status', '!=', 'connected')->where('status', '!=', 'disconnected')->exists();
 
         $set = $tenant->pricing !== null;
-        $known = $sold->count() - count($missing);
+        $known = $different - count($missing);
         $checks = [
             ['key' => 'fees', 'name' => 'Fees and delivery', 'text' => $set ? 'The rates you entered' : 'Not entered yet', 'ok' => $set, 'link' => '/products/prices'],
-            ['key' => 'goods', 'name' => 'Cost of products', 'text' => $sold->isEmpty() ? 'Nothing was sold' : "{$known} of {$sold->count()} sold products known", 'ok' => ! $missing, 'link' => '/products/prices?show=unknown'],
+            ['key' => 'goods', 'name' => 'Cost of products', 'text' => ! $different ? 'Nothing was sold' : "{$known} of {$different} sold products known", 'ok' => ! $missing, 'link' => '/products/prices?show=unknown'],
             ['key' => 'ads', 'name' => 'Ads', 'text' => match (true) {
                 $foreign => "Your ad account uses another currency than {$currency}", $broken => 'An ad account must be connected again', $ads->isEmpty() => 'No ad figures. Ads count as 0', default => 'From Meta and Google',
             }, 'ok' => ! $foreign && ! $broken, 'link' => '/connect'],
@@ -79,20 +59,94 @@ class Profit
         if ($empty) {
             $checks[] = ['key' => 'orders', 'name' => 'Orders', 'text' => $empty.($empty === 1 ? ' order does' : ' orders do').' not say what was bought', 'ok' => false, 'link' => '/connect'];
         }
-        $kept = $sales - $lost;
-        $tax = round($kept * $rules['tax'] / (100 + $rules['tax']), 2);
         $lines = [
-            ['key' => 'sales', 'name' => 'Sales', 'amount' => $sales], ['key' => 'gone', 'name' => 'Products no longer in your list', 'amount' => -$lost], ['key' => 'tax', 'name' => 'Tax inside the prices', 'amount' => -$tax],
-            ['key' => 'goods', 'name' => 'Cost of products', 'amount' => -round($goods, 2)], ['key' => 'delivery', 'name' => 'Delivery and packing', 'amount' => -round($pieces * $rules['shipping'], 2)],
-            ['key' => 'fees', 'name' => 'Shop and payment fees', 'amount' => -round($kept * $rules['fee_percent'] / 100 + $pieces * $rules['fee_fixed'], 2)], ['key' => 'ads', 'name' => 'Ads', 'amount' => -$spend],
+            ['key' => 'sales', 'name' => 'Sales', 'amount' => $sales], ['key' => 'gone', 'name' => 'Products no longer in your list', 'amount' => -$lost], ['key' => 'returned', 'name' => 'Money given back', 'amount' => -round($sum('returned'), 2)], ['key' => 'tax', 'name' => 'Tax inside the prices', 'amount' => -round($sum('tax'), 2)],
+            ['key' => 'goods', 'name' => 'Cost of products', 'amount' => -round($goods, 2)], ['key' => 'delivery', 'name' => 'Delivery and packing', 'amount' => -round($sum('delivery'), 2)],
+            ['key' => 'fees', 'name' => 'Shop and payment fees', 'amount' => -round($sum('fees'), 2)], ['key' => 'ads', 'name' => 'Ads', 'amount' => -$spend],
         ];
         $ready = $sales > 0 && ! array_any($checks, fn ($c) => ! $c['ok']);
 
         return [
             'currency' => $currency, 'days' => self::DAYS, 'from' => $from->toIso8601String(), 'pieces' => $pieces, 'sales' => $sales, 'ready' => $ready, 'checks' => $checks,
             'lines' => $ready ? array_values(array_filter($lines, fn ($l) => $l['key'] === 'sales' || $l['amount'] != 0)) : [], 'profit' => $ready ? round(array_sum(array_column($lines, 'amount')), 2) : null,
-            'missing' => array_slice($missing, 0, 8), 'missing_count' => count($missing), 'gone' => $gone->pluck('title')->take(5)->values()->all(), 'weak' => array_slice($weak, 0, 5), 'other_orders' => $other, 'margin_goal' => $rules['margin'],
+            'missing' => array_slice($missing, 0, 8), 'missing_count' => count($missing), 'gone' => $gone->take(5)->all(), 'weak' => array_slice($weak, 0, 5), 'other_orders' => $other, 'margin_goal' => $rules['margin'],
         ];
+    }
+
+    /** What stays on each channel, before ads: nobody can say which ad brought an order on a marketplace. */
+    public function channels(Tenant $tenant): array
+    {
+        $rules = Prices::rules($tenant);
+        $from = CarbonImmutable::now()->subDays(self::DAYS);
+        $stores = Store::get(['id', 'name', 'mode', 'last_synced_at'])->keyBy('id');
+        $list = [];
+        foreach ($this->places($from, $rules) as $id => $p) {
+            $ready = $tenant->pricing !== null && ! $p['missing'] && ! $p['empty'];
+            $net = $p['sales'] - $p['lost'] - $p['returned'] - $p['tax'] - $p['goods'] - $p['delivery'] - $p['fees'];
+            $money = array_map(fn ($v) => round($v, 2), array_intersect_key($p, array_flip(['sales', 'lost', 'returned', 'tax', 'goods', 'delivery', 'fees'])));
+            $list[] = ['id' => $id, 'name' => $stores[$id]->name, 'file' => $stores[$id]->mode === 'file', 'as_of' => $stores[$id]->last_synced_at, 'orders' => $p['orders'], 'real_fees' => $p['real_fees'], 'missing' => count($p['missing']), 'empty' => $p['empty'],
+                'profit' => $ready ? round($net, 2) : null, 'share' => $ready && $p['sales'] > 0 ? round(100 * $net / $p['sales'], 1) : null] + $money;
+        }
+        usort($list, fn ($a, $b) => [$b['profit'] !== null, $b['profit'] ?? $b['sales']] <=> [$a['profit'] !== null, $a['profit'] ?? $a['sales']]);
+
+        return ['currency' => $rules['currency'], 'days' => self::DAYS, 'ready' => $tenant->pricing !== null, 'channels' => $list];
+    }
+
+    /** @return array<int, array> By shop or marketplace. Real fees of a report count more than the rates the owner entered. */
+    private function places(CarbonImmutable $from, array $rules): array
+    {
+        $currency = $rules['currency'];
+        $lost = "'".implode("', '", Order::LOST)."'";
+        $kept = fn (string $what) => "SUM(CASE WHEN status NOT IN ({$lost}) THEN {$what} ELSE 0 END)";
+        $orders = Order::where('placed_at', '>=', $from)->where('currency', $currency)->groupBy('store_id')
+            ->selectRaw("store_id, {$kept('total')} as sales, {$kept('1')} as orders, {$kept('CASE WHEN fee IS NULL THEN total ELSE 0 END')} as guessed, SUM(fee) as fee, SUM(delivery) as delivery, COUNT(fee) as real_fees")->toBase()->get()->keyBy('store_id');
+        $empty = Order::where('placed_at', '>=', $from)->whereNotIn('status', Order::LOST)->where('currency', $currency)->where('total', '>', 0)
+            ->whereNotExists(fn ($q) => $q->from('order_items')->whereColumn('order_items.order_id', 'orders.id')->whereColumn('order_items.tenant_id', 'orders.tenant_id'))->groupBy('store_id')->selectRaw('store_id, COUNT(*) as n')->toBase()->pluck('n', 'store_id');
+        $returned = ProductReturn::where('returned_on', '>=', $from->toDateString())->whereIn('store_id', Store::where('currency', $currency)->select('id'))->groupBy('store_id')->selectRaw('store_id, SUM(amount) as total')->toBase()->pluck('total', 'store_id');
+        $sold = OrderItem::sold()->where('placed_at', '>=', $from)->where('currency', $currency)->groupBy('orders.store_id', 'product_ref')
+            ->selectRaw('orders.store_id, product_ref, MAX(order_items.title) as title, SUM(quantity) as units, SUM(order_items.total) as total')
+            ->selectRaw('SUM(CASE WHEN orders.fee IS NULL THEN quantity ELSE 0 END) as fee_units, SUM(CASE WHEN orders.delivery IS NULL THEN quantity ELSE 0 END) as ship_units, SUM(CASE WHEN orders.fee IS NULL THEN order_items.total ELSE 0 END) as fee_total')->toBase()->get();
+        $products = collect();
+        foreach ($sold->pluck('product_ref')->whereNotNull()->unique()->chunk(500) as $refs) {
+            $products = $products->concat(Product::whereIn('external_id', $refs)->get(['id', 'store_id', 'external_id', 'title', 'price', 'currency', 'unit_cost']));
+        }
+        $products = $products->keyBy(fn ($p) => "{$p->store_id}:{$p->external_id}");
+        $bySold = $sold->groupBy('store_id');
+        $list = [];
+        foreach ($orders as $id => $o) {
+            $x = ['sales' => (float) $o->sales, 'orders' => (int) $o->orders, 'real_fees' => $o->real_fees > 0, 'empty' => (int) ($empty[$id] ?? 0), 'returned' => (float) ($returned[$id] ?? 0), 'lost' => 0.0, 'goods' => 0.0, 'pieces' => 0, 'different' => 0, 'missing' => [], 'weak' => [], 'gone' => []];
+            [$feeUnits, $shipUnits, $guessed] = [0, 0, (float) $o->guessed];
+            foreach ($bySold[$id] ?? [] as $row) {
+                $p = $products["{$id}:{$row->product_ref}"] ?? null;
+                if (! $p) {
+                    // Nobody can enter a cost for what left the shop, so its sales do not count as earned either.
+                    $x['lost'] += (float) $row->total;
+                    $guessed -= (float) $row->fee_total;
+                    $x['gone'][] = $row->title;
+
+                    continue;
+                }
+                $x['different']++;
+                $x['pieces'] += $row->units;
+                $feeUnits += $row->fee_units;
+                $shipUnits += $row->ship_units;
+                if ($p->unit_cost === null) {
+                    $x['missing'][] = ['id' => $p->id, 'title' => $p->title, 'units' => (int) $row->units];
+
+                    continue;
+                }
+                $x['goods'] += $row->units * (float) $p->unit_cost;
+                if ($check = Prices::check($p, $rules)) {
+                    $x['weak'][] = ['id' => $p->id, 'title' => $p->title, 'units' => (int) $row->units, 'margin' => $check['margin'], 'left' => round($check['left'] * $row->units, 2)];
+                }
+            }
+            $x['tax'] = ($x['sales'] - $x['lost'] - $x['returned']) * $rules['tax'] / (100 + $rules['tax']);
+            $x['delivery'] = (float) $o->delivery + $shipUnits * $rules['shipping'];
+            $x['fees'] = (float) $o->fee + $guessed * $rules['fee_percent'] / 100 + $feeUnits * $rules['fee_fixed'];
+            $list[$id] = $x;
+        }
+
+        return $list;
     }
 
     /** One product now and with another price, cost or number of pieces. */

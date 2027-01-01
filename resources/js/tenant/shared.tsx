@@ -18,9 +18,10 @@ export function useGoal() {
 
 /** Name, address, and the switch of a super admin that hides it. */
 const AREAS = {
+    products: [['All listings', '/products'], ['One catalogue', '/products/catalogue', 'catalogue'], ['Match products', '/products/match', 'catalogue'], ['Change many', '/products/change', 'catalogue']],
     connect: [['Connections', '/connect'], ['What each one allows', '/connect/allowed'], ['Reports you uploaded', '/connect/uploads', 'markets']],
     research: [['Questions', '/research'], ['Keywords', '/research/keywords'], ['Google search', '/research/search', 'search'], ['Competitors', '/research/shops', 'watch'], ['Google check', '/research/google', 'pages']],
-    analytics: [['Sales and reports', '/analytics'], ['Profit', '/analytics/profit', 'profit'], ['What if', '/analytics/what-if', 'profit'], ['Before and now', '/analytics/progress'], ['Your buyers', '/analytics/buyers']],
+    analytics: [['Sales and reports', '/analytics'], ['Profit', '/analytics/profit', 'profit'], ['By channel', '/analytics/channels', 'profit'], ['What if', '/analytics/what-if', 'profit'], ['Before and now', '/analytics/progress'], ['Your buyers', '/analytics/buyers']],
     customers: [['All customers', '/customers'], ['Who comes back', '/customers/returning', 'returning'], ['Automatic e-mails', '/customers/automatic', 'automails']],
     campaigns: [['Campaigns', '/campaigns'], ['Ads', '/campaigns/ads', 'ads'], ['Try and learn', '/campaigns/tests'], ['Page tests', '/campaigns/page-tests', 'splits']],
 } satisfies Record<string, [string, string, string?][]>;
@@ -34,12 +35,12 @@ export function AreaTabs({ area, open }: { area: keyof typeof AREAS; open: strin
 /** Finds one product by its name or SKU. */
 export function PickProduct({ pick, busy, action = 'Start' }: { pick: (p: { id: number; title: string }) => void; busy: boolean; action?: string }) {
     const [words, setWords] = useState('');
-    const q = useGet<{ page: Paged<{ id: number; title: string }> }>(`/products${search({ search: words.trim() })}`);
+    const q = useGet<{ page: Paged<{ id: number; title: string; sku: string | null; store: { name: string } | null }> }>(`/products${search({ search: words.trim() })}`);
     return (
         // Enter only searches here. It must not send the form around it.
         <div className="flex flex-col gap-3" onKeyDown={(e) => { if (e.key === 'Enter' && e.target instanceof HTMLInputElement) e.preventDefault(); }}>
             <Field label="Which product?" value={words} onValue={setWords} placeholder="Search by name or SKU" />
-            <Load q={q}>{(d) => (d.page.data.length ? <Rows>{d.page.data.slice(0, 6).map((p) => <Line key={p.id} title={p.title}><Button disabled={busy} onClick={() => pick({ id: p.id, title: p.title })} label={`${action} ${p.title}`}>{action}</Button></Line>)}</Rows> : <Mut>No product has this name.</Mut>)}</Load>
+            <Load q={q}>{(d) => (d.page.data.length ? <Rows>{d.page.data.slice(0, 6).map((p) => <Line key={p.id} title={p.title} text={[p.store?.name, p.sku].filter(Boolean).join(', ')}><Button disabled={busy} onClick={() => pick({ id: p.id, title: p.title })} label={`${action} ${p.title}`}>{action}</Button></Line>)}</Rows> : <Mut>No product has this name.</Mut>)}</Load>
         </div>
     );
 }

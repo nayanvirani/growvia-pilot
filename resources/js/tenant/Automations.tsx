@@ -174,7 +174,7 @@ function StepBox({ s, i, last, path, depth, flow }: { s: StepOf; i: number; last
                 {s.type === 'action' && (
                     <>
                         <Select label="Action" value={s.action} onValue={(x) => set({ action: x })} options={Object.entries(ACTIONS).map(([k, [t]]) => [k, t])} hint={ACTIONS[s.action!]?.[1]} />
-                        {s.action === 'draft_content' && <Select label="Kind of text" value={s.content_type ?? 'social_caption'} onValue={(x) => set({ content_type: x })} options={Object.entries(TYPES).filter(([k]) => !['listing', 'translated_listing', 'outreach'].includes(k) && (has('long') || !CREDITS[k] || s.content_type === k)).map(([k, t]) => [k, `${t}, ${many(CREDITS[k] ?? 1, 'credit')}`])} />}
+                        {s.action === 'draft_content' && <Select label="Kind of text" value={s.content_type ?? 'social_caption'} onValue={(x) => set({ content_type: x })} options={Object.entries(TYPES).filter(([k]) => !['listing', 'translated_listing', 'market_listing', 'outreach'].includes(k) && (has('long') || !CREDITS[k] || s.content_type === k)).map(([k, t]) => [k, `${t}, ${many(CREDITS[k] ?? 1, 'credit')}`])} />}
                         {['create_task', 'notify', 'draft_content'].includes(s.action!) && <Field label={s.action === 'draft_content' ? 'What is it about?' : 'Text'} value={s.text} onValue={(x) => set({ text: x })} hint="You can use {title}, {stock}, {price}, {total}, {company}, {country}, {change} and {status}" />}
                         {s.action === 'create_task' && <Field label="Due after how many days? (optional)" type="number" min={0} max={365} value={s.due_in} onValue={(x) => set({ due_in: x === '' ? null : x })} hint="0 is the same day" />}
                     </>

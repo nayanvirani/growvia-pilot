@@ -12,6 +12,7 @@ use App\Billing\PlanLimits;
 use App\Campaigns\Experiments;
 use App\Catalog\Catalog;
 use App\Catalog\Keywords;
+use App\Catalog\MarketTexts;
 use App\Catalog\Prices;
 use App\Growth\Knowledge;
 use App\Growth\Planner;
@@ -64,7 +65,7 @@ class Specialists
 
         return match ($key) {
             'prices' => $this->prices($args), 'business' => $this->business(), 'brand' => $this->brand(), 'market' => $this->market(), 'keywords' => $this->keywords(), 'competitors' => $this->competitors(),
-            'listings' => $this->listings($args), 'buyers' => $this->buyers($args), 'outreach' => $this->outreach($args), 'content' => $this->content($args), 'text' => $this->text($args), 'campaigns' => $this->campaigns($args),
+            'listings' => $this->listings($args), 'buyers' => $this->buyers($args), 'outreach' => $this->outreach($args), 'content' => $this->content($args), 'text' => $this->text($args), 'channel_texts' => $this->channelTexts($args), 'campaigns' => $this->campaigns($args),
             'automations' => $this->automations(), 'research' => $this->research($args), 'task' => $this->task($args), 'results' => $this->results(), 'plan' => $this->plan(),
         };
     }
@@ -330,6 +331,21 @@ class Specialists
         $item = $this->writer->idea($args['type'], $args['brief'], Product::find($args['product_id'] ?? 0), Campaign::find($args['campaign_id'] ?? 0), language: $args['language'] ?? null);
 
         return [Str::limit($item->title, 110), "/studio/{$item->id}"];
+    }
+
+    private function channelTexts(array $args): array
+    {
+        $done = 0;
+        foreach (Product::whereIn('id', $args['ids'])->get() as $product) {
+            if (! $this->mayGoOn($done)) {
+                break;
+            }
+            $item = $this->writer->market($product, $args['market']);
+            $this->approvals->offer($item);
+            $done++;
+        }
+
+        return [$this->many($done, 'listing').' for '.MarketTexts::markets()[$args['market']], '/approvals'];
     }
 
     private function campaigns(array $args): array

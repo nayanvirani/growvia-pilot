@@ -5,10 +5,11 @@ import { toast } from '../lib/feedback';
 import { useForm } from '../lib/form';
 import { day, many, money, number, when } from '../lib/format';
 import { Area, Bullets, Button, Card, Check, Field, Grid, How, Line, Load, Mut, Note, Page, Pager, Pill, Row, Rows, Select, Split, Table, Tabs, type Paged } from '../lib/ui';
+import { Places } from './Catalogue';
 import { Undo } from './Home';
 import { useMe } from './me';
 import { PriceCard, type PriceCheck, type Rules } from './Prices';
-import { Score, Status, useGoal } from './shared';
+import { AreaTabs, Score, Status, useGoal } from './shared';
 import { LIST_EXAMPLE, LIST_HINT, PROVIDERS, TYPES } from './types';
 
 type Product = { id: number; title: string; sku: string | null; price: string | null; currency: string | null; stock: number | null; score: number; images: string[] | null; store: { id: number; name: string; platform: string; status?: string } };
@@ -64,6 +65,7 @@ export function Products() {
         <Page title="Products" lead="One catalogue across your stores. The weakest listings come first."
             actions={<>{can('data.export') && <Button href={download('/products/export')}>Export CSV</Button>}{can('stores.manage') && <Button kind="main" to="/products/new">Add products</Button>}</>}
             agent={goal.can && q.data?.page.total ? { text: 'The agent can rewrite the weakest listings for you. You check each one before it goes live.', action: 'Improve my weakest listings', busy: goal.busy, onClick: () => goal.ask('Improve my 5 weakest product listings') } : null}>
+            <AreaTabs area="products" open="/products" />
             <How steps={['Open a product with a low score. The page shows what is missing.', 'Press **Write a better listing** and check the text.', 'Approve it. Then your store is updated.', 'To improve several at once, tick them and let the agent write them.']} />
             {!!soon?.products.length && <Note tone="wait">{many(soon.products.length, 'product')} may run out within {soon.soon} days. <Link className="font-bold underline" to="/products/restock">See what to order again</Link></Note>}
             <Row><Link className="link" to="/products/still">See products that are not selling</Link><Link className="link" to="/products/prices">Check your prices</Link>{has('review') && <Link className="link" to="/products/pages">Why do visitors not buy?</Link>}</Row>
@@ -190,7 +192,7 @@ function Facts({ p }: { p: Full }) {
 export function Product() {
     const { id } = useParams();
     const go = useNavigate();
-    const { can } = useMe();
+    const { can, has } = useMe();
     const q = useGet<Full>(`/products/${id}`);
     const { send, busy } = useSend<{ id: number }>();
     return (
@@ -225,6 +227,7 @@ export function Product() {
                                     <Table head={['Variant', 'Code (SKU)', 'Price', 'Stock']} rows={p.options.map((o) => [o.title, o.sku ?? '', money(o.price, p.currency), o.stock === null ? 'Not counted' : o.stock > 0 ? number(o.stock) : <Pill tone="bad">Sold out</Pill>])} />
                                 </Card>
                             )}
+                            {has('catalogue') && p.store.platform !== 'web' && <Places id={p.id} />}
                             <Facts key={p.updated_at} p={p} />
                             {positioning && <Card title="Who it is for"><p>{positioning}</p><Mut small>The AI wrote this from your product data. Check it before you use it.</Mut></Card>}
                             {p.store.platform === 'csv' && <Card title="This product comes from a file"><Mut>An approved text cannot be sent to your shop by itself. Export your products and import the file there.</Mut><Row><Button href={download('/products/export')}>Export CSV</Button></Row></Card>}

@@ -8,6 +8,7 @@ use App\Ai\Writer;
 use App\Approvals\Approvals;
 use App\Campaigns\Campaigns;
 use App\Catalog\Facts;
+use App\Catalog\MarketTexts;
 use App\Channels\Channels;
 use App\Contacts\GroupMails;
 use App\Contacts\Returning;
@@ -60,7 +61,7 @@ class StudioController extends Controller
     /** Things worth making, taken from the shop's own products and research. No AI credit is used for this. */
     public function ideas(TenantContext $context)
     {
-        $products = Product::where('status', 'active')->whereNotIn('id', ContentItem::whereNotIn('type', ['listing', 'translated_listing'])->whereNotNull('product_id')->where('created_at', '>=', now()->subDays(30))->select('product_id'))->orderByDesc('score')->limit(6)->get(['id', 'title']);
+        $products = Product::where('status', 'active')->whereNotIn('id', ContentItem::whereNotIn('type', ['listing', 'translated_listing', 'market_listing'])->whereNotNull('product_id')->where('created_at', '>=', now()->subDays(30))->select('product_id'))->orderByDesc('score')->limit(6)->get(['id', 'title']);
         $research = array_column(ResearchProject::where('status', 'complete')->latest('id')->value('findings')['ideas'] ?? [], 'idea');
         $what = $context->tenant()->profile['category'] ?? 'your products';
         $ideas = [];
@@ -83,7 +84,7 @@ class StudioController extends Controller
         $find = fn (string $model, string $key) => ! empty($data[$key]) ? $model::findOrFail($data[$key]) : null;
         $product = $find(Product::class, 'product_id');
         $source = $find(ContentItem::class, 'parent_id');
-        if ($source && (! in_array($source->status, ['approved', 'scheduled', 'published'], true) || in_array($source->type, ['listing', 'translated_listing', 'outreach'], true))) {
+        if ($source && (! in_array($source->status, ['approved', 'scheduled', 'published'], true) || in_array($source->type, ['listing', 'translated_listing', 'market_listing', 'outreach'], true))) {
             throw new UserError('Approve this text first. Then it can be reworked for other channels.');
         }
         $this->assertLong([$data['type']]);
@@ -134,6 +135,7 @@ class StudioController extends Controller
             'translations' => ContentItem::where('parent_id', $item->id)->latest('id')->get(['id', 'title', 'status', 'meta'])->filter(fn ($t) => isset($t->meta['language']))->map(fn ($t) => $t->only(['id', 'title', 'status']) + ['language' => $t->meta['language']])->values(),
             'rating' => $item->prompt_version ? Ratings::mine($item, request()->user())?->only(['good', 'reasons', 'note']) : null,
             'comments' => Comments::of($item), 'versions' => Versions::of($item),
+            'market' => $item->type === 'market_listing' && ($p = Product::find($item->product_id)) ? MarketTexts::check($item->channel, $p, $text = MarketTexts::ofItem($item)) + ['rules' => MarketTexts::rules($item->channel), 'words' => MarketTexts::buyerWords($p, $text)] : null,
             'auto' => $item->meta['auto'] ?? null, 'group' => $group && isset(Returning::GROUPS[$group]) ? ['name' => Returning::GROUPS[$group][0], 'people' => $item->status === 'published' ? null : app(GroupMails::class)->count($group)] : null,
             'video' => $item->type === 'video_script' && Features::on('video', app(TenantContext::class)->tenant()) ? ['ready' => Providers::ready('youtube'), 'max_mb' => (int) config('growvia.youtube.max_mb'), 'part' => Videos::PART] : null,
             'provider' => $wanted, 'pictures' => $this->pictures->of($item), 'can_make_pictures' => Pictures::ready(), 'picture_credits' => (int) config('growvia.ai.picture_credits'), 'ai_picture' => Pictures::isAi($item->meta['image_url'] ?? null),
@@ -150,6 +152,7 @@ class StudioController extends Controller
             'scenes' => 'sometimes|array|max:12', 'scenes.*.seconds' => 'required|integer|between:1,60', 'scenes.*.picture' => 'nullable|string|max:500', 'scenes.*.words' => 'nullable|string|max:600',
             'destination' => 'nullable|array:manual,account_id,target', 'destination.manual' => 'boolean', 'destination.account_id' => 'integer', 'destination.target' => 'string|max:190',
             'video' => 'sometimes|nullable|array:privacy,kids,synthetic', 'video.privacy' => 'required_with:video|in:public,unlisted,private', 'video.kids' => 'nullable|boolean', 'video.synthetic' => 'boolean',
+            'bullets' => 'sometimes|array|max:10', 'bullets.*' => 'string|max:500', 'search_words' => 'sometimes|nullable|string|max:500',
             'answers' => 'nullable|array', 'answers.*' => 'in:yes,no',
         ]);
         if ($item->status === 'published') {
@@ -161,7 +164,7 @@ class StudioController extends Controller
         $before = Versions::wording($item);
         $this->approvals->withdraw($item);
         $meta = array_filter(array_intersect_key($data, array_flip(['link', 'image_url', 'meta_title', 'meta_description', 'hashtags']))) + array_diff_key($item->meta ?? [], array_filter(array_intersect_key($data, array_flip(['link', 'image_url'])), 'is_null'));
-        $lists = array_intersect_key($data, ['faqs' => 1, 'faqs_off' => 1, 'scenes' => 1]);
+        $lists = array_intersect_key($data, ['faqs' => 1, 'faqs_off' => 1, 'scenes' => 1, 'bullets' => 1, 'search_words' => 1]);
         $meta = array_filter($lists) + array_diff_key($meta, $lists);
         if (isset($meta['video'], $data['video'])) {
             $meta['video'] = ['privacy' => $data['video']['privacy'], 'kids' => $data['video']['kids'] ?? null, 'synthetic' => $data['video']['synthetic'] ?? false] + $meta['video'];
@@ -192,7 +195,7 @@ class StudioController extends Controller
             throw new UserError('This text cannot be written again.');
         }
         $this->assertLong([$item->type]);
-        $new = $item->type === 'listing' && $item->product ? $this->writer->listing($item->product) : $this->writer->content($item->type, $item->channel, trim(($item->meta['brief'] ?? $item->title)." {$wish}"), $item->product, $item->campaign, null, $item->meta['language'] ?? null);
+        $new = $item->type === 'market_listing' && $item->product ? $this->writer->market($item->product, $item->channel, $item->meta['language'] ?? null) : ($item->type === 'listing' && $item->product ? $this->writer->listing($item->product) : $this->writer->content($item->type, $item->channel, trim(($item->meta['brief'] ?? $item->title)." {$wish}"), $item->product, $item->campaign, null, $item->meta['language'] ?? null));
         $before = Versions::wording($item);
         $this->approvals->withdraw($item);
         $item->update(['title' => $new->title, 'body' => $new->body, 'warnings' => $new->warnings, 'questions' => $new->questions, 'prompt_version' => $new->prompt_version, 'status' => 'draft', 'meta' => $new->meta + ($item->meta ?? [])]);
@@ -207,8 +210,8 @@ class StudioController extends Controller
     public function translate(Request $request, ContentItem $item)
     {
         $language = $request->validate(['language' => ['required', Rule::in(Prompts::LANGUAGES)]])['language'];
-        if (! in_array($item->status, ['approved', 'scheduled', 'published'], true) || $item->type === 'outreach') {
-            throw new UserError('Approve this text first. Then its facts are checked and it can be translated.');
+        if (! in_array($item->status, ['approved', 'scheduled', 'published'], true) || in_array($item->type, ['outreach', 'market_listing'], true)) {
+            throw new UserError($item->type === 'market_listing' ? 'Choose the language when you write this text.' : 'Approve this text first. Then its facts are checked and it can be translated.');
         }
         if (ContentItem::where('parent_id', $item->id)->where('status', '!=', 'rejected')->get(['id', 'meta'])->contains(fn ($t) => ($t->meta['language'] ?? null) === $language)) {
             throw new UserError("There is already a text in {$language}. Delete it first to translate again.");
@@ -271,7 +274,7 @@ class StudioController extends Controller
     public function picture(Request $request, ContentItem $item)
     {
         $data = $request->validate(['idea' => 'required_without:photo|nullable|string|max:500', 'photo' => 'nullable|url:http,https|max:1000']);
-        if (in_array($item->status, ['published', 'scheduled'], true) || in_array($item->type, ['listing', 'translated_listing', 'outreach'], true)) {
+        if (in_array($item->status, ['published', 'scheduled'], true) || in_array($item->type, ['listing', 'translated_listing', 'market_listing', 'outreach'], true)) {
             throw new UserError('Pictures can be added to drafts of posts, Pins, e-mails and ads.');
         }
         empty($data['photo']) ? $this->pictures->generate($item->loadMissing('product'), $data['idea']) : $this->pictures->fromPhoto($item, $data['photo']);

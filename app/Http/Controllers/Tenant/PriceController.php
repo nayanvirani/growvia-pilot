@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Tenant;
 
 use App\Approvals\Approvals;
+use App\Catalog\Matches;
 use App\Catalog\Prices;
 use App\Http\Controllers\Controller;
 use App\Models\Product;
@@ -58,6 +59,7 @@ class PriceController extends Controller
                 // Without touching updated_at: that is when the shop's copy was read.
                 Product::whereKey($c['id'])->toBase()->update(['unit_cost' => $c['cost']]);
             }
+            Matches::spreadCost(array_column($data['costs'], 'id'));
         });
         Audit::log('prices.costs_changed', null, ['products' => count($data['costs'])]);
 

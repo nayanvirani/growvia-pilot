@@ -13,7 +13,7 @@ class Versions
     private const MOST = 20;
 
     /** What counts as wording. Dates, places and pictures are not part of it. */
-    private const META = ['meta_title', 'meta_description', 'hashtags', 'faqs', 'faqs_off', 'scenes', 'sources'];
+    private const META = ['meta_title', 'meta_description', 'hashtags', 'faqs', 'faqs_off', 'scenes', 'sources', 'bullets', 'search_words'];
 
     /** @return array{title: string, body: ?string, meta: array, questions: ?array} */
     public static function wording(ContentItem $item): array

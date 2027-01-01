@@ -5,6 +5,7 @@ namespace App\Ai;
 use App\Agent\Agent;
 use App\Catalog\Facts;
 use App\Catalog\Keywords;
+use App\Catalog\MarketTexts;
 use App\Growth\Knowledge;
 use App\Models\BrandProfile;
 use App\Models\Campaign;
@@ -25,6 +26,18 @@ class Writer
         Knowledge::wonder($product, $d['ask_owner']);
 
         return $this->save(['type' => 'listing', 'product_id' => $product->id, 'title' => $d['title'], 'body' => $d['description'], 'meta' => ['meta_title' => mb_substr($d['meta_title'], 0, 250), 'meta_description' => $d['meta_description'], 'keywords' => $d['keywords'], 'positioning' => $d['positioning'], 'faqs' => array_slice($d['faqs'], 0, 10)]], $d['to_confirm']);
+    }
+
+    /** For one marketplace. Limits are kept here, whatever the AI answers. */
+    public function market(Product $product, string $market, ?string $language = null): ContentItem
+    {
+        $rules = MarketTexts::rules($market);
+        $d = $this->ai->run($this->prompts->market($product, MarketTexts::markets()[$market], $rules, Keywords::for($product), $language))->data;
+        $title = mb_strlen($d['title']) > $rules['title'] ? rtrim(preg_replace('/\s+\S*$/u', '', mb_substr($d['title'], 0, $rules['title'])), ' ,-') : $d['title'];
+
+        return $this->save(['type' => 'market_listing', 'channel' => $market, 'product_id' => $product->id, 'title' => $title, 'body' => $d['description'], 'meta' => array_filter([
+            'bullets' => array_slice(array_values(array_filter(array_map(trim(...), $d['bullets']))), 0, $rules['bullets']), 'search_words' => MarketTexts::words($d['search_words'], $title, $rules['words']), 'language' => $language,
+        ])], $d['to_confirm']);
     }
 
     public function content(string $type, ?string $channel, string $brief, ?Product $product = null, ?Campaign $campaign = null, ?ContentItem $parent = null, ?string $language = null): ContentItem

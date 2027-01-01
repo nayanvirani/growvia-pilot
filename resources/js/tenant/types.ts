@@ -23,6 +23,7 @@ export type Item = {
     prompt_version: string | null; rating: { good: boolean; reasons: string[] | null; note: string | null } | null;
     pictures: Picture[]; can_make_pictures: boolean; picture_credits: number; ai_picture: boolean;
     comments: { id: number; text: string; user_id: number | null; by: string | null; created_at: string }[]; versions: Version[];
+    market: { name: string; score: number; checks: { label: string; text: string | null; passed: boolean }[]; rules: { title: number; bullets: number; bullet: number; words: number }; words: { word: string; used: boolean }[] } | null;
     auto: string | null; group: { name: string; people: number | null } | null;
     video: { ready: boolean; max_mb: number; part: number } | null;
     provider: string | null; places: { account_id: number; provider: string; target: string; name: string; default: boolean }[]; open_approval: { id: number; status: string; needs: string | null; error: string | null } | null;
@@ -32,7 +33,7 @@ export type Item = {
 export const LANGUAGES = ['English', 'Hindi', 'Gujarati', 'Marathi', 'Bengali', 'Tamil', 'Telugu', 'German', 'French', 'Spanish', 'Italian', 'Dutch', 'Portuguese', 'Polish', 'Swedish', 'Danish', 'Turkish', 'Arabic', 'Japanese', 'Korean', 'Chinese'];
 /** Kept the same as Ratings::REASONS on the server. */
 export const REASONS: Record<string, string> = { fact: 'It said something that is not true', long: 'It was too long', short: 'It was too short', tone: 'It did not sound like us', general: 'It was too general' };
-export const TYPES: Record<string, string> = { listing: 'Product text', translated_listing: 'Translated product text', social_caption: 'Social post', pin: 'Pin', email: 'E-mail', blog_outline: 'Blog outline', ad_copy: 'Ad copy', creative_brief: 'Photo brief', outreach: 'Message to a buyer', blog_post: 'Blog post', landing_page: 'Landing page', video_script: 'Video script' };
+export const TYPES: Record<string, string> = { listing: 'Product text', translated_listing: 'Translated product text', market_listing: 'Marketplace text', social_caption: 'Social post', pin: 'Pin', email: 'E-mail', blog_outline: 'Blog outline', ad_copy: 'Ad copy', creative_brief: 'Photo brief', outreach: 'Message to a buyer', blog_post: 'Blog post', landing_page: 'Landing page', video_script: 'Video script' };
 /** Kept the same as Prompts::CREDITS on the server. Every other text uses 1. */
 export const CREDITS: Record<string, number> = { blog_post: 3, landing_page: 3, video_script: 2 };
 export type Scene = { seconds: number; picture: string; words: string };

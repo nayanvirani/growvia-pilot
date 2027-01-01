@@ -8,6 +8,7 @@ use App\Http\Controllers\Tenant\AccountController;
 use App\Http\Controllers\Tenant\AgentController;
 use App\Http\Controllers\Tenant\ApprovalController;
 use App\Http\Controllers\Tenant\AutomationController;
+use App\Http\Controllers\Tenant\CatalogueController;
 use App\Http\Controllers\Tenant\ClientController;
 use App\Http\Controllers\Tenant\ConnectController;
 use App\Http\Controllers\Tenant\ContactController;
@@ -155,6 +156,7 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['competitor'
     Route::controller(MoneyController::class)->group(function () {
         Route::middleware('feature:profit')->group(function () {
             Route::get('/profit', 'profit');
+            Route::get('/profit/channels', 'channels');
             Route::get('/profit/export', 'export')->middleware('can.do:data.export');
             Route::get('/what-if', 'whatIf');
         });
@@ -179,6 +181,22 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['competitor'
         Route::put('/{product}/facts', 'facts')->middleware('can.do:content.write');
         Route::post('/improve', 'improveMany')->middleware(['can.do:content.write', 'throttle:ai']);
         Route::post('/{product}/improve', 'improve')->middleware(['can.do:content.write', 'throttle:ai']);
+    });
+    Route::controller(CatalogueController::class)->prefix('catalogue')->middleware('feature:catalogue')->group(function () {
+        Route::get('/', 'index');
+        Route::get('/match', 'suggestions');
+        Route::get('/export', 'export')->middleware('can.do:data.export');
+        Route::get('/changes/export', 'exportChanges')->middleware('can.do:data.export');
+        Route::middleware('can.do:content.write')->group(function () {
+            Route::post('/match', 'match');
+            Route::post('/change/preview', 'preview')->middleware('throttle:60,1');
+            Route::post('/change', 'apply')->middleware('throttle:20,1');
+            Route::post('/texts', 'writeMany')->middleware('throttle:ai');
+            Route::delete('/{product}/match', 'separate');
+            Route::put('/{product}/set', 'set');
+            Route::post('/{product}/text', 'write')->middleware('throttle:ai');
+        });
+        Route::get('/{product}', 'show');
     });
     Route::controller(PriceController::class)->prefix('prices')->group(function () {
         Route::get('/', 'index');

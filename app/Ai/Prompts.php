@@ -139,6 +139,23 @@ class Prompts
             });
     }
 
+    /** A listing in the form one marketplace wants. @param array{title: int, bullets: int, bullet: int, words: int} $rules */
+    public function market(Product $p, string $market, array $rules, array $keywords = [], ?string $language = null): AiRequest
+    {
+        $facts = array_values(array_filter(array_map(fn ($a) => trim(($a['name'] ?? '').': '.($a['value'] ?? ''), ': '), $p->specs ?? [])));
+
+        return $this->make('market_listing', "Write the listing of this product for {$market}. title: at most {$rules['title']} characters; say what it is, the material, the size or number of pieces and the colour if the data has them, no word more than twice, no promotion. "
+            .($rules['bullets'] ? "bullets: {$rules['bullets']} short points of at most {$rules['bullet']} characters, each about one thing a buyer wants to know, beginning with the most important; write fewer if the data is not enough. " : 'bullets: leave empty. ')
+            .($rules['words'] ? 'search_words: other words buyers could type for exactly this product, separated by spaces, without words of the title, brands of others or repeated words. ' : 'search_words: leave empty. ')
+            .'description: at least 150 characters. Never mention prices, discounts, delivery, other shops or “best”. In to_confirm list statements that the data does not prove.'.$this->in($language),
+            ['product' => $p->only(['title', 'description', 'sku']) + ['attributes' => $facts, ...self::known($p)], 'buyer_words' => array_slice($keywords, 0, 40), 'team_remarks' => self::remarks()] + $this->words($language, "{$p->title} {$p->description}"),
+            ['title' => 'string', 'bullets' => ['string'], 'description' => 'string', 'search_words' => 'string', 'to_confirm' => ['string']],
+            fn () => [
+                'title' => Str::limit($p->title, $rules['title'], ''), 'bullets' => array_slice([...$facts, ...($p->facts ?? [])], 0, $rules['bullets']),
+                'description' => trim((string) $p->description) ?: "{$p->title}.", 'search_words' => implode(' ', array_slice($keywords, 0, 10)), 'to_confirm' => [],
+            ]);
+    }
+
     /** What people already answered about a product. */
     public static function known(Product $p): array
     {

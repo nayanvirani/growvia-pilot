@@ -24,6 +24,11 @@ class MoneyController extends Controller
         return $profit->month($this->context->tenant());
     }
 
+    public function channels(Profit $profit)
+    {
+        return $profit->channels($this->context->tenant());
+    }
+
     public function export(Profit $profit)
     {
         $p = $profit->month($this->context->tenant());

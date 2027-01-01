@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { download, search, useGet, useSend } from '../lib/api';
 import { useForm } from '../lib/form';
 import { many, money, number, when } from '../lib/format';
-import { Bullets, Button, Card, Field, Grid, How, Line, Load, Mut, Note, Out, Page, Pager, Pill, Row, Rows, Select, Split, Table, Tile, type Paged, type Tone } from '../lib/ui';
+import { Bar, Bullets, Button, Card, Field, Grid, How, Line, Load, Mut, Note, Out, Page, Pager, Pill, Row, Rows, Select, Split, Table, Tile, type Paged, type Tone } from '../lib/ui';
 import { useMe } from './me';
 import { AreaTabs } from './shared';
 
@@ -52,6 +52,43 @@ export function Profit() {
                         </Split>
                     </>
                 )}
+            </Load>
+        </Page>
+    );
+}
+
+/* ---------- by channel ---------- */
+type ChannelRow = { id: number; name: string; file: boolean; as_of: string | null; orders: number; real_fees: boolean; missing: number; empty: number; sales: number; lost: number; returned: number; tax: number; goods: number; delivery: number; fees: number; profit: number | null; share: number | null };
+const COSTS: [keyof ChannelRow, string][] = [['lost', 'Products no longer in your list'], ['returned', 'Money given back'], ['tax', 'Tax inside the prices'], ['goods', 'Cost of products'], ['delivery', 'Delivery'], ['fees', 'Fees']];
+
+export function ByChannel() {
+    const q = useGet<{ currency: string; days: number; ready: boolean; channels: ChannelRow[] }>('/profit/channels');
+    return (
+        <Page title="Which channel earns the most?" lead={`The last ${q.data?.days ?? 30} days, before ads.`}>
+            <AreaTabs area="analytics" open="/analytics/channels" />
+            <Load q={q}>
+                {(d) => {
+                    const known = d.channels.filter((c) => c.profit !== null);
+                    const most = [...d.channels].sort((a, b) => b.sales - a.sales)[0];
+                    const signedCost = (n: number) => (n ? signed(-n, d.currency) : '');
+                    if (!d.channels.length) return <Card title="No sales yet"><Mut>No order in {d.currency} came in during the last {d.days} days. Connect a shop or upload an order report.</Mut><Row><Button to="/connect" kind="main">Open your connections</Button></Row></Card>;
+                    return (
+                        <>
+                            {!d.ready && <Note tone="wait">Enter your fees and delivery costs first. Then you see what stays. <Link className="font-bold underline" to="/products/prices">Enter them</Link></Note>}
+                            {known.length > 1 && known.length === d.channels.length && <Card title={`${known[0].name} brings the most profit`}><Mut>{most.id === known[0].id ? 'It also has the most sales.' : `${most.name} has the most sales, but less of them stays with you.`}</Mut></Card>}
+                            <Card title="From sales to profit">
+                                <Table head={['Channel', 'Orders', 'Sales', ...COSTS.filter(([k]) => d.channels.some((c) => c[k])).map(([, n]) => n), 'Profit before ads']} keys={d.channels.map((c) => c.id)} rows={d.channels.map((c) => [
+                                    <>{c.name}<span className="text-mut block text-sm font-normal">{c.file ? 'Report of ' : 'Read '}{when(c.as_of)}</span></>, number(c.orders), money(c.sales, d.currency), ...COSTS.filter(([k]) => d.channels.some((x) => x[k])).map(([k]) => signedCost(c[k] as number)),
+                                    c.profit !== null ? <b className={c.profit < 0 ? 'text-bad' : ''}>{signed(c.profit, d.currency)}</b> : c.missing ? <Link className="link" to="/products/prices?show=unknown">{many(c.missing, 'cost')} missing</Link> : c.empty ? 'Orders without products' : 'Fees missing',
+                                ])} />
+                            </Card>
+                            <Grid>
+                                {known.some((c) => c.share !== null) && <Card title="Of every 100 in sales you keep">{known.filter((c) => c.share !== null).map((c) => <Bar key={c.id} label={c.name} value={Math.max(0, c.share!)} max={100} text={number(c.share!)} />)}</Card>}
+                                <Card title="How it is counted"><Bullets items={['Cancelled and returned orders are left out of the sales.', d.channels.some((c) => c.real_fees) ? 'Fees come from the report of the marketplace where it names them. Elsewhere the rates you entered count.' : 'Fees and delivery use the rates you entered under “Check your prices”.', 'The cost of a returned product still counts, because it is often not sold again.', `Only orders in ${d.currency} are counted.`]} /></Card>
+                            </Grid>
+                        </>
+                    );
+                }}
             </Load>
         </Page>
     );

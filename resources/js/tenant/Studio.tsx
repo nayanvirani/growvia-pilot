@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { api, useGet, useSend } from '../lib/api';
+import { api, download, useGet, useSend } from '../lib/api';
 import { ask, toast } from '../lib/feedback';
 import { lines, useForm } from '../lib/form';
 import { day, forInput, fromInput, many, money, number, when } from '../lib/format';
@@ -9,7 +9,7 @@ import { Area, Bar, Bullets, Button, Card, Check, CopyButton, CopyLine, Field, F
 import { figures } from './Home';
 import { useMe } from './me';
 import { CampaignTests } from './Tests';
-import { AreaTabs, PickProduct, Status, useGoal } from './shared';
+import { AreaTabs, PickProduct, Score, Status, useGoal } from './shared';
 import { CREDITS, FIGURES, LANGUAGES, PROVIDERS, REASONS, STATUS, TYPES, type Item, type Scene, type Version } from './types';
 
 type Small = { id: number; type: string; channel: string | null; title: string; status: string; scheduled_at: string | null; published_at: string | null; campaign_id: number | null; product_id: number | null };
@@ -253,6 +253,7 @@ function EditorForm({ i }: { i: Item }) {
     const m = i.meta ?? {};
     const listing = i.type === 'listing';
     const translated = i.type === 'translated_listing';
+    const market = i.type === 'market_listing';
     const product = listing || translated;
     const outreach = i.type === 'outreach';
     const webPage = i.type === 'blog_post' || i.type === 'landing_page';
@@ -264,6 +265,9 @@ function EditorForm({ i }: { i: Item }) {
     const [faqs, setFaqs] = useState(startFaqs);
     const startScenes: Scene[] = m.scenes ?? [];
     const [scenes, setScenes] = useState(startScenes);
+    const startPoints: string[] = m.bullets ?? [];
+    const [points, setPoints] = useState(startPoints.join('\n'));
+    const [hidden, setHidden] = useState<string>(m.search_words ?? '');
     const [faqsOn, setFaqsOn] = useState(!m.faqs_off);
     const [answers, setAnswers] = useState<Record<number, 'yes' | 'no'>>({});
     const [wish, setWish] = useState('');
@@ -271,14 +275,14 @@ function EditorForm({ i }: { i: Item }) {
     const film = !!m.video?.file;
     const filmed = film && (v.privacy !== m.video.privacy || v.synthetic !== !!m.video.synthetic || v.kids !== (m.video.kids === true ? 'yes' : m.video.kids === false ? 'no' : ''));
     const moved = v.scheduled_at !== forInput(i.scheduled_at);
-    const edited = filmed || v.title !== i.title || v.body !== (i.body ?? '') || v.place !== start || v.link !== (m.link ?? '') || v.image_url !== (m.image_url ?? '') || v.meta_title !== (m.meta_title ?? '') || v.meta_description !== (m.meta_description ?? '') || v.hashtags !== (m.hashtags ?? []).join(' ') || Object.keys(answers).length > 0 || JSON.stringify(faqs) !== JSON.stringify(startFaqs) || JSON.stringify(scenes) !== JSON.stringify(startScenes) || faqsOn === !!m.faqs_off;
+    const edited = filmed || points !== startPoints.join('\n') || hidden !== (m.search_words ?? '') || v.title !== i.title || v.body !== (i.body ?? '') || v.place !== start || v.link !== (m.link ?? '') || v.image_url !== (m.image_url ?? '') || v.meta_title !== (m.meta_title ?? '') || v.meta_description !== (m.meta_description ?? '') || v.hashtags !== (m.hashtags ?? []).join(' ') || Object.keys(answers).length > 0 || JSON.stringify(faqs) !== JSON.stringify(startFaqs) || JSON.stringify(scenes) !== JSON.stringify(startScenes) || faqsOn === !!m.faqs_off;
     const changed = edited || moved;
     const canMove = moved && !edited && !!v.scheduled_at && (i.status === 'review' || (['approved', 'scheduled'].includes(i.status) && can('approvals.review')));
     const body = () => {
         const [account, target] = v.place.split('|');
         return {
             title: v.title, body: v.body, link: v.link || null, image_url: v.image_url || null, scheduled_at: fromInput(v.scheduled_at), campaign_id: i.campaign_id, meta_title: v.meta_title || null, meta_description: v.meta_description || null, hashtags: v.hashtags.split(/\s+/).filter(Boolean),
-            destination: v.place === 'manual' ? { manual: true } : target ? { account_id: Number(account), target } : null, ...(Object.keys(answers).length ? { answers } : {}), ...(product || webPage ? { faqs: faqs.filter((x) => x.question || x.answer), faqs_off: !faqsOn } : {}), ...(video ? { scenes } : {}), ...(film ? { video: { privacy: v.privacy, kids: v.kids === '' ? null : v.kids === 'yes', synthetic: v.synthetic } } : {}),
+            destination: v.place === 'manual' ? { manual: true } : target ? { account_id: Number(account), target } : null, ...(Object.keys(answers).length ? { answers } : {}), ...(product || webPage ? { faqs: faqs.filter((x) => x.question || x.answer), faqs_off: !faqsOn } : {}), ...(video ? { scenes } : {}), ...(market ? { bullets: points.split('\n').map((x) => x.trim()).filter(Boolean), search_words: hidden || null } : {}), ...(film ? { video: { privacy: v.privacy, kids: v.kids === '' ? null : v.kids === 'yes', synthetic: v.synthetic } } : {}),
         };
     };
     const save = (then?: () => void) => send({ method: 'PUT', path, body: body(), say: then ? undefined : 'Saved', then });
@@ -291,10 +295,11 @@ function EditorForm({ i }: { i: Item }) {
             {open?.status === 'waiting' && <Note tone="wait">Approved. It goes out after you connect {open.needs === 'store' ? 'your store' : PROVIDERS[open.needs ?? '']}. <Link className="font-bold underline" to={open.needs === 'store' ? '/connect' : `/connect/${open.needs}`}>Connect now</Link></Note>}
             {open?.status === 'failed' && <Note tone="bad">{open.error}</Note>}
             {i.status === 'published' && <Note tone="ok">Published {when(i.published_at)}. {i.external_url && <Out to={i.external_url}>See it online</Out>}</Note>}
-            {!locked && ['review', 'approved', 'scheduled'].includes(i.status) && <Note>If you save a change, this needs approval again.{!product && !outreach && ' A new date alone does not: press Move.'}</Note>}
+            {!locked && ['review', 'approved', 'scheduled'].includes(i.status) && <Note>If you save a change, this needs approval again.{!product && !outreach && !market && ' A new date alone does not: press Move.'}</Note>}
             <Split side={
                 <>
-                    {!outreach && !product && (
+                    {market && i.market && <MarketCheck i={i} changed={changed} />}
+                    {!outreach && !product && !market && (
                         <Card title="Where and when">
                             <fieldset disabled={locked} className="flex flex-col gap-3.5">
                                 {i.provider ? (
@@ -316,7 +321,7 @@ function EditorForm({ i }: { i: Item }) {
                         </Card>
                     )}
                     {i.video && (i.video.ready || film) && i.status !== 'published' && <Film i={i} locked={locked} changed={changed} />}
-                    {!outreach && !product && !film && <Pictures i={i} locked={locked || i.status === 'scheduled'} changed={changed} />}
+                    {!outreach && !product && !market && !film && <Pictures i={i} locked={locked || i.status === 'scheduled'} changed={changed} />}
                     {translated && <Card title="How to use it"><Bullets items={['Copy the text into this language in your shop.', 'Your shop is not changed by the app.']} />{i.product && <Mut small>For {i.product.title}</Mut>}</Card>}
                     {i.type === 'blog_post' && (
                         <Card title="Sources">
@@ -334,7 +339,7 @@ function EditorForm({ i }: { i: Item }) {
                         ); })}
                         {!i.warnings?.length && !i.questions?.length && <Rows><Line title="No open questions" text="No word from your avoid list, no unproven fact"><Pill tone="ok">Good</Pill></Line></Rows>}
                     </Card>
-                    {!outreach && !product && ['approved', 'scheduled', 'published'].includes(i.status) && can('content.write') && (
+                    {!outreach && !product && !market && ['approved', 'scheduled', 'published'].includes(i.status) && can('content.write') && (
                         <Card title="Use it again">
                             <Mut small>Reworks this approved text for another channel. Uses 1 AI credit and needs its own approval.</Mut>
                             <Row>{[['pin', 'Make a Pin'], ['email', 'Make an e-mail'], ['ad_copy', 'Make an ad'], ['social_caption', 'Make a post']].filter(([t]) => t !== i.type).map(([type, label]) => <Button key={type} disabled={busy} onClick={() => send({ path: '/content', body: { type, brief: i.title, product_id: i.product_id, campaign_id: i.campaign_id, parent_id: i.id }, then: (r) => go(`/studio/${r.id}`) })}>{label}</Button>)}</Row>
@@ -346,8 +351,10 @@ function EditorForm({ i }: { i: Item }) {
                 <Card title="Text">
                     <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); save(); }}>
                         <fieldset disabled={locked} className="flex flex-col gap-4">
-                            <Field label={outreach ? 'Subject' : 'Title'} {...f.at('title')} hint={listing ? `${v.title.length} characters. Best between 20 and 70.` : undefined} required />
-                            <Area label={product ? 'Description' : 'Text'} rows={webPage ? 22 : 10} {...f.at('body')} hint={webPage ? 'A line that starts with ## is a heading.' : video ? 'This is posted with the video.' : listing ? `${v.body.length} characters. Best 150 or more.` : undefined} />
+                            <Field label={outreach ? 'Subject' : 'Title'} {...f.at('title')} hint={listing ? `${v.title.length} characters. Best between 20 and 70.` : i.market ? `${v.title.length} of ${i.market.rules.title} characters` : undefined} required />
+                            {!!i.market?.rules.bullets && <Area label="Short points, one per line" rows={7} value={points} onValue={setPoints} error={Object.entries(errors).find(([k]) => k.startsWith('bullets'))?.[1]} hint={`${points.split('\n').filter((x) => x.trim()).length} of ${i.market.rules.bullets}. Each at most ${i.market.rules.bullet} characters.`} />}
+                            <Area label={product || market ? 'Description' : 'Text'} rows={webPage ? 22 : 10} {...f.at('body')} hint={webPage ? 'A line that starts with ## is a heading.' : video ? 'This is posted with the video.' : listing ? `${v.body.length} characters. Best 150 or more.` : undefined} />
+                            {!!i.market?.rules.words && <Area label="Hidden search words" rows={2} value={hidden} onValue={setHidden} error={errors.search_words} hint={`${new TextEncoder().encode(hidden).length} of ${i.market.rules.words}. Words that are already in the title are not needed.`} />}
                             {(product || webPage) && <><Field label="Title for Google" {...f.at('meta_title')} hint={`${v.meta_title.length} of 60 characters`} /><Area label="Description for Google" rows={2} {...f.at('meta_description')} hint={`${v.meta_description.length} of 155 characters`} /></>}
                             {['social_caption', 'pin', 'video_script'].includes(i.type) && <Field label="Hashtags" {...f.at('hashtags')} />}
                         </fieldset>
@@ -359,18 +366,34 @@ function EditorForm({ i }: { i: Item }) {
                 {!locked && !outreach && !translated && i.status !== 'scheduled' && (
                     <Card title="Not what you wanted?">
                         <form className="flex flex-col gap-3.5" onSubmit={(e) => { e.preventDefault(); send({ path: `${path}/rewrite`, body: { wish: wish || null }, say: 'Written again', then: () => setWish('') }); }}>
-                            {!listing && <Field label="What should be different? (optional)" value={wish} onValue={setWish} placeholder="Shorter, and mention free delivery" />}
+                            {!listing && !market && <Field label="What should be different? (optional)" value={wish} onValue={setWish} placeholder="Shorter, and mention free delivery" />}
                             <Button submit busy={now === `${path}/rewrite`}>Write it again</Button>
                             <Mut small>Uses {many(CREDITS[i.type] ?? 1, 'AI credit')} and replaces the text above. The old text is kept under Earlier versions.</Mut>
                         </form>
                     </Card>
                 )}
-                {!outreach && (i.translations.length > 0 || (['approved', 'scheduled', 'published'].includes(i.status) && can('content.write'))) && <Translate i={i} />}
+                {!outreach && !market && (i.translations.length > 0 || (['approved', 'scheduled', 'published'].includes(i.status) && can('content.write'))) && <Translate i={i} />}
                 {i.prompt_version && can('content.write') && <Rate key={i.prompt_version + String(i.rating?.good)} i={i} />}
                 <Comments i={i} />
                 {i.versions.length > 0 && <Versions i={i} locked={locked} changed={changed} />}
             </Split>
         </Page>
+    );
+}
+
+/** How well the text fits the marketplace, counted without AI. */
+function MarketCheck({ i, changed }: { i: Item; changed: boolean }) {
+    const { can } = useMe();
+    const m = i.market!;
+    return (
+        <>
+            <Card title={<>{m.name}: <Score n={m.score} /></>}>
+                <Rows>{m.checks.map((c) => <Line key={c.label} title={c.label} text={c.text}><Pill tone={c.passed ? 'ok' : 'wait'}>{c.passed ? 'Good' : 'To do'}</Pill></Line>)}</Rows>
+                <Mut small>{changed ? 'Save to check your changes. ' : ''}These are usual limits. {m.name} decides in the end.</Mut>
+            </Card>
+            {m.words.length > 0 && <Card title="Words buyers use"><Row>{m.words.map((w) => <Pill key={w.word} tone={w.used ? 'ok' : 'off'}>{w.word}</Pill>)}</Row><Mut small>Green words are in the text. They come from your research and were not measured by {m.name}.</Mut></Card>}
+            {i.status === 'approved' && can('data.export') && <Card title="Put it online"><Mut>Download all approved texts for {m.name} as a file, or copy this one into your listing there.</Mut><Button kind="main" href={download(`/catalogue/export?market=${i.channel}`)}>Download the file</Button></Card>}
+        </>
     );
 }
 
