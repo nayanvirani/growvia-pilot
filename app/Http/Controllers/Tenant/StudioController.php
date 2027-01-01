@@ -20,9 +20,11 @@ use App\Models\ChannelAccount;
 use App\Models\ContentComment;
 use App\Models\ContentItem;
 use App\Models\ContentVersion;
+use App\Models\Picture;
 use App\Models\Product;
 use App\Models\ResearchProject;
 use App\Models\TextRating;
+use App\Pictures\Library;
 use App\Pictures\Pictures;
 use App\Platform\Features;
 use App\Platform\Providers;
@@ -273,11 +275,17 @@ class StudioController extends Controller
     /** A new AI picture, or every channel size from a photo. The text needs approval again afterwards. */
     public function picture(Request $request, ContentItem $item)
     {
-        $data = $request->validate(['idea' => 'required_without:photo|nullable|string|max:500', 'photo' => 'nullable|url:http,https|max:1000']);
+        $data = $request->validate(['idea' => 'required_without_all:photo,file|nullable|string|max:500', 'photo' => 'nullable|url:http,https|max:1000', 'file' => 'nullable|integer']);
         if (in_array($item->status, ['published', 'scheduled'], true) || in_array($item->type, ['listing', 'translated_listing', 'market_listing', 'outreach'], true)) {
             throw new UserError('Pictures can be added to drafts of posts, Pins, e-mails and ads.');
         }
-        empty($data['photo']) ? $this->pictures->generate($item->loadMissing('product'), $data['idea']) : $this->pictures->fromPhoto($item, $data['photo']);
+        if (! empty($data['file'])) {
+            $picture = Picture::findOrFail($data['file']);
+            app(Library::class)->assertUsable($picture);
+            $this->pictures->use($item, $picture);
+        } else {
+            empty($data['photo']) ? $this->pictures->generate($item->loadMissing('product'), $data['idea']) : $this->pictures->fromPhoto($item, $data['photo']);
+        }
         $this->approvals->withdraw($item);
         $item->update(['status' => 'draft']);
 

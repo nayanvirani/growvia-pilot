@@ -6,6 +6,7 @@ use App\Catalog\ProductPages;
 use App\Contacts\GroupMails;
 use App\Growth\Ads;
 use App\Growth\SearchWords;
+use App\Models\AdWord;
 use App\Models\CampaignMetric;
 use App\Models\ChannelAccount;
 use App\Models\ContentItem;
@@ -112,6 +113,16 @@ class Channels
             }
             if ($channel instanceof GoogleChannel && config('growvia.google.search') && ! empty($account->selected['search'])) {
                 app(SearchWords::class)->save($account, $channel->searches($account));
+            }
+            if ($channel instanceof GoogleChannel && config('growvia.google.ads') && ! empty($account->selected['ads'])) {
+                // An extra: the figures above count also when Google refuses this one.
+                rescue(function () use ($account, $channel) {
+                    $words = array_map(fn ($w) => $w + ['tenant_id' => $account->tenant_id, 'channel_account_id' => $account->id], $channel->adWords($account));
+                    DB::transaction(function () use ($account, $words) {
+                        AdWord::where('channel_account_id', $account->id)->delete();
+                        AdWord::insert($words);
+                    });
+                });
             }
             DB::transaction(function () use ($account, $rows) {
                 CampaignMetric::where('channel_account_id', $account->id)->delete();

@@ -15,11 +15,13 @@ use App\Models\Store;
 use App\Models\SyncRun;
 use App\Platform\Permissions;
 use App\Platform\Providers;
+use App\Stores\Markets;
 use App\Stores\Stores;
 use App\Stores\WooCommerceConnector;
 use App\Support\Audit;
 use App\Support\Csv;
 use App\Support\UserError;
+use App\Tenancy\TenantContext;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 
@@ -32,7 +34,7 @@ class ConnectController extends Controller
 
         return [
             'problem' => ($problem['at'] ?? 0) > now()->subMinutes(10)->getTimestamp() ? $problem : null,
-            'providers' => Providers::all(),
+            'providers' => Providers::all(), 'sells' => $this->sells(),
             'stores' => Store::with('integration:id,store_id,health,last_error,checked_at,scopes')->withCount('products')->where('status', '!=', 'disconnected')->orderBy('name')->get()
                 ->each(fn ($s) => $s->setAttribute('allowed', Permissions::of($s->platform, $s->integration?->scopes))),
             'channels' => ChannelAccount::orderBy('name')->get(['id', 'provider', 'name', 'status', 'options', 'selected', 'last_error', 'synced_at', 'scopes'])
@@ -40,6 +42,15 @@ class ConnectController extends Controller
             'history' => SyncRun::with('store:id,name')->latest('id')->limit(15)->get(['id', 'store_id', 'resource', 'status', 'processed', 'error', 'created_at', 'finished_at']),
             'waiting' => Approval::where('status', 'waiting')->groupBy('needs')->selectRaw('needs, COUNT(*) as n')->toBase()->pluck('n', 'needs'),
         ];
+    }
+
+    /** The places an owner named at the start, with what to do next for each. */
+    private function sells(): array
+    {
+        $stores = Store::where('status', '!=', 'disconnected')->pluck('status', 'platform');
+
+        return array_map(fn ($key) => ['key' => $key, 'name' => $key === 'indiamart' ? 'IndiaMART' : Markets::name($key), 'done' => $key === 'indiamart' ? ChannelAccount::where('provider', 'indiamart')->where('status', 'connected')->exists() : isset($stores[$key]),
+            'link' => Providers::ready($key) ? "/connect/{$key}" : (isset(Markets::REPORTS[$key]) ? "/connect/report/{$key}" : null), 'live' => Providers::ready($key)], app(TenantContext::class)->tenant()->sells ?? []);
     }
 
     public function woocommerce(Request $request, Stores $stores, WooCommerceConnector $woo)

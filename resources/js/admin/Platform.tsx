@@ -197,6 +197,9 @@ function PrivacyForm({ values }: { values: Values }) {
                         {months('activity', 'Activity and notices', 'Who did what in a workspace')}
                         {months('ai', 'AI records', 'Use for each request, and finished agent runs')}
                     </Grid>
+                </Card>
+                <Card title="Approvals nobody decided on">
+                    <Field label="Days to wait for a decision" type="number" min={0} max={365} {...g.at('approval_days')} hint="Afterwards the request is taken off the list, because its prices and texts are old. The draft stays. 0 keeps it for good." required />
                     <Button submit kind="main" busy={g.busy}>Save</Button>
                 </Card>
             </form>

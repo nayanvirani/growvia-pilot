@@ -12,7 +12,7 @@ class Picture extends Model
 
     protected function casts(): array
     {
-        return ['sizes' => 'array'];
+        return ['sizes' => 'array', 'rights_until' => 'date:Y-m-d'];
     }
 
     public function path(string $size): string

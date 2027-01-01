@@ -97,7 +97,7 @@ export function Home() {
 
 /* ---------- Approvals ---------- */
 type Approval = {
-    risk: number; reason: string | null; later_until: string | null; limit?: { inside: boolean; text: string } | null;
+    until?: string | null; risk: number; reason: string | null; later_until: string | null; limit?: { inside: boolean; text: string } | null;
     id: number; title: string; action_type: string; status: string; can_undo: boolean; undone_at: string | null; needs: string | null; error: string | null; note: string | null; created_at: string; reviewed_at: string | null; payload: Record<string, any>;
     content_item: { id: number; type: string; warnings: string[] | null; questions: Question[] | null; agent_run_id: number | null; comments_count: number } | null; requester: { name: string } | null; reviewer: { name: string } | null;
 };
@@ -202,6 +202,7 @@ function Decision({ a }: { a: Approval }) {
             <Mut small>{item?.agent_run_id || (['change_price', 'change_ad', 'update_crm'].includes(a.action_type) && !a.requester) ? 'Prepared by your AI agent' : a.requester ? `Asked by ${a.requester.name}` : 'Prepared by an automation'}, {when(a.created_at)}. {ACTION[a.action_type]}.</Mut>
             <What a={a} />
             {a.reason && <p><b>Why:</b> {a.reason}</p>}
+            {a.until && new Date(a.until).getTime() - Date.now() < 7 * 864e5 && <Note tone="wait">Decide until {day(a.until)}. Afterwards it is taken off the list, because it is out of date. The draft stays.</Note>}
             <Mut small>{item ? 'Approving costs nothing more. The AI credits for writing it are already used.' : 'This costs no AI credits.'}</Mut>
             {a.limit && <Note tone={a.limit.inside ? 'ok' : 'bad'}><b>{a.limit.inside ? 'This is inside your limit.' : 'This is outside your limit.'}</b> {a.limit.text} {can('workspace.manage') && <Link className="font-bold underline" to="/agent/rules">Change limits</Link>}</Note>}
             {a.later_until && new Date(a.later_until) > new Date() && <Mut small>You put this off until {when(a.later_until)}.</Mut>}

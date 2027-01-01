@@ -4,6 +4,7 @@ namespace App\Growth;
 
 use App\Agent\Agent;
 use App\Guard\Rules;
+use App\Models\AdWord;
 use App\Models\CampaignMetric;
 use App\Models\ChannelAccount;
 use App\Models\Tenant;
@@ -17,6 +18,9 @@ use Illuminate\Support\Collection;
 class Ads
 {
     private const NAMES = ['meta_ads' => 'Meta', 'google_ads' => 'Google'];
+
+    /** Fewer clicks without a result are chance. */
+    private const CLICKS = 10;
 
     /** Share of the month's spending from which a campaign is worth a warning. */
     private const WORTH = 0.05;
@@ -41,7 +45,7 @@ class Ads
 
         return [
             'connected' => ChannelAccount::whereIn('provider', ['meta', 'google'])->get(['selected'])->contains(fn ($a) => ! empty($a->selected['ads'])), 'read_at' => ChannelAccount::whereIn('provider', ['meta', 'google'])->max('synced_at'),
-            'can_change' => $this->changes->sources(), 'ads_up' => Agent::rules($tenant)['limits']['ads_up'], 'totals' => $totals, 'plan' => $plan, 'warnings' => $this->warnings($tenant, $rows), 'campaigns' => $rows->sortByDesc('spend')->take(100)->values()->all(),
+            'wasted' => $this->wasted($rows), 'can_change' => $this->changes->sources(), 'ads_up' => Agent::rules($tenant)['limits']['ads_up'], 'totals' => $totals, 'plan' => $plan, 'warnings' => $this->warnings($tenant, $rows), 'campaigns' => $rows->sortByDesc('spend')->take(100)->values()->all(),
         ];
     }
 
@@ -57,6 +61,16 @@ class Ads
             ->map(fn ($r) => $r + ['state' => match (true) {
                 $r['return'] === null => 'unknown', $r['return'] < 1 => 'bad', $r['return'] < 2 => 'fair', default => 'good',
             }])->values();
+    }
+
+    /** Words that cost money again and again and brought nothing. Only when Google counts results at all. @return list<array> */
+    private function wasted(Collection $rows): array
+    {
+        if (! $rows->contains(fn ($r) => $r['source'] === 'google_ads' && ($r['results'] ?? 0) > 0)) {
+            return [];
+        }
+
+        return AdWord::where('results', 0)->where('clicks', '>=', self::CLICKS)->orderByDesc('spend')->orderBy('id')->limit(20)->get(['word', 'campaign', 'clicks', 'spend', 'currency'])->toArray();
     }
 
     private function per(float $sales, float $spend): ?float

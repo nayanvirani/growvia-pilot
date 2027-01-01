@@ -71,6 +71,7 @@ class Settings
                 'growvia.retention.orders' => $months('Months to keep orders'),
                 'growvia.retention.activity' => $months('Months to keep activity and notices'),
                 'growvia.retention.ai' => $months('Months to keep AI records'),
+                'growvia.approval_days' => ['type' => 'int', 'label' => 'Days to wait for a decision', 'min' => 0, 'max' => 365],
             ],
             'backup' => [
                 'growvia.backup.enabled' => ['type' => 'bool', 'label' => 'Nightly backup'],

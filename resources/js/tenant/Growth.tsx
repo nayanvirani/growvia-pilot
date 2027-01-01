@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { useGet, useSend } from '../lib/api';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { search, useGet, useSend } from '../lib/api';
 import { ask } from '../lib/feedback';
 import { useForm } from '../lib/form';
 import { day, many, money, number, when } from '../lib/format';
-import { Area, Bar, Button, Card, Field, Grid, Line, Load, Mut, Note, Page, Pill, Row, Rows, Split, Table, Tabs, Tile, type Tone } from '../lib/ui';
+import { Area, Bar, Button, Card, Field, Grid, Line, Load, Mut, Note, Page, Pill, Row, Rows, Select, Split, Table, Tabs, Tile, type Tone } from '../lib/ui';
 import { useMe } from './me';
 import { Columns } from './Sales';
 
@@ -12,7 +12,7 @@ import { Columns } from './Sales';
 type Sum = { currency: string; orders: number; total: number; earlier: number; earlier_orders: number; points: number[] };
 type Goal = { key: string; label: string; goal: number; now: number; currency?: string };
 type Overview = {
-    days: number; comparable: boolean; dates: string[]; step: number; main: Sum | null; others: Sum[]; visits: number | null; visits_known: boolean; ads_known: boolean; currency: string;
+    shops: { id: number; name: string }[]; shop: number | null; days: number; comparable: boolean; dates: string[]; step: number; main: Sum | null; others: Sum[]; visits: number | null; visits_known: boolean; ads_known: boolean; currency: string;
     ads: { currency: string | null; spend: number; clicks: number; conversions: number | null }[] | null; leads: { new: number; good: number };
     briefing: { label: string; text: string; link: [string, string] | null }[]; goals: Goal[];
 };
@@ -22,7 +22,10 @@ export function GrowthCards() {
     const { has } = useMe();
     const [params] = useSearchParams();
     const days = Number(params.get('days')) || 30;
-    const q = useGet<Overview>(`/growth?days=${days}`);
+    const shop = params.get('shop');
+    const go = useNavigate();
+    const at = (n: number, s: string | null) => `/${search({ days: n === 30 ? null : n, shop: s })}`;
+    const q = useGet<Overview>(`/growth${search({ days, shop })}`);
     return (
         <Load q={q}>
             {(d) => {
@@ -33,11 +36,12 @@ export function GrowthCards() {
                 return (
                     <>
                         <Card title={part === null ? 'How your shop is doing' : part === 0 ? `Sales are the same as in the ${time} before` : `Sales are ${part > 0 ? 'up' : 'down'} ${number(Math.abs(part))}% on the ${time} before`} action={has('plan') ? <Button to="/week" kind="main">Plan for this week</Button> : null}>
-                            <Tabs label="Period" items={PERIODS.map(([n, label]) => [label, n === 30 ? '/' : `/?days=${n}`, d.days === n])} />
+                            <Tabs label="Period" items={PERIODS.map(([n, label]) => [label, at(n, shop), d.days === n])} />
+                            {d.shops.length > 1 && <Select label="Shop" value={d.shop ?? ''} onValue={(v) => go(at(d.days, v || null))} options={[['', 'All shops'], ...d.shops.map((s): [number, string] => [s.id, s.name])]} hint={d.shop ? 'Sales and orders are of this shop. The rest is of the whole workspace.' : undefined} />}
                             <Grid min={170}>
                                 <Tile name="Sales" value={m ? money(m.total, m.currency) : 'None yet'} text={m && d.comparable ? `${money(m.earlier, m.currency)} before` : m ? 'Too early to compare' : 'Connect your shop to see them'} />
                                 <Tile name="Orders" value={number(m?.orders)} text={m?.orders ? `${money(Math.round(m.total / m.orders), m.currency)} on average` : 'In this time'} />
-                                <Tile name="Visits" value={d.visits === null ? 'Not known' : number(d.visits)} text={d.visits === null ? (d.visits_known ? 'Known for 30 days only' : 'Connect Google Analytics') : m?.orders && d.visits >= m.orders ? `${number(Math.round((1000 * m.orders) / d.visits) / 10)} orders for 100 visits` : 'From Google Analytics'} />
+                                <Tile name="Visits" value={d.visits === null ? 'Not known' : number(d.visits)} text={d.visits === null ? (d.visits_known ? 'Known for 30 days only' : 'Connect Google Analytics') : m?.orders && !d.shop && d.visits >= m.orders ? `${number(Math.round((1000 * m.orders) / d.visits) / 10)} orders for 100 visits` : 'From Google Analytics'} />
                                 <Tile name="Ads" value={ads ? money(ads.spend, ads.currency) : 'Not known'} text={ads ? [many(ads.clicks, 'click'), ads.conversions !== null && `${number(ads.conversions)} results`].filter(Boolean).join(', ') : d.ads_known ? 'Known for 30 days only' : 'No ad account connected'} />
                                 <Tile name="New leads" value={number(d.leads.new)} text={`${number(d.leads.good)} fit well`} />
                             </Grid>
@@ -45,15 +49,26 @@ export function GrowthCards() {
                             {d.others.some((o) => o.orders > 0) && <Mut small>Also {d.others.filter((o) => o.orders > 0).map((o) => money(o.total, o.currency)).join(', ')} in other currencies.</Mut>}
                         </Card>
                         <Split side={<Goals key={JSON.stringify(d.goals)} d={d} />}>
-                            <Card title="Today’s briefing">
-                                <Rows>{d.briefing.map((b) => <Line key={b.label} title={b.label} text={b.text}>{b.link && (b.link[1] !== '/week' || has('plan')) && <Button to={b.link[1]} label={`${b.link[0]}: ${b.label}`}>{b.link[0]}</Button>}</Line>)}</Rows>
-                                <Mut small>Counted from your figures. No AI credits are used for it.</Mut>
-                            </Card>
+                            <Briefing today={d.briefing} plan={has('plan')} />
                         </Split>
                     </>
                 );
             }}
         </Load>
+    );
+}
+
+type Said = { label: string; text: string; link: [string, string] | null }[];
+function Briefing({ today, plan }: { today: Said; plan: boolean }) {
+    const [days, setDays] = useState(1);
+    const q = useGet<Said>(days === 1 ? null : `/growth/briefing?days=${days}`);
+    const rows = (list: Said) => <Rows>{list.map((b) => <Line key={b.label} title={b.label} text={b.text}>{b.link && (b.link[1] !== '/week' || plan) && <Button to={b.link[1]} label={`${b.link[0]}: ${b.label}`}>{b.link[0]}</Button>}</Line>)}</Rows>;
+    return (
+        <Card title="Your briefing">
+            <Row>{([[1, 'Today'], [7, 'Last 7 days'], [30, 'Last 30 days']] as [number, string][]).map(([n, name]) => <Button key={n} kind={n === days ? 'main' : 'plain'} onClick={() => setDays(n)}>{name}</Button>)}</Row>
+            {days === 1 ? rows(today) : <Load q={q}>{rows}</Load>}
+            <Mut small>Counted from your figures. No AI credits are used for it.</Mut>
+        </Card>
     );
 }
 
@@ -101,6 +116,7 @@ export function Week() {
                 return (
                     <Page title={plan?.first ? 'Your first 7 days' : 'Your plan for this week'} lead={plan?.headline ?? 'The tasks that help your shop most, each with the reason.'}
                         actions={may && plan ? <>{open.length > 0 && !plan.approved_at && <Button kind="main" busy={now === `/week/${plan.id}/start`} onClick={() => send({ path: `/week/${plan.id}/start`, say: mine ? 'The agent starts now' : 'Your tasks are in the list' })}>Approve the plan</Button>}<Button busy={now === '/week'} onClick={() => void again()}>Plan again</Button></> : null}>
+                        <Tabs items={WEEKS.map(([n, to]) => [n, to, to === '/week'])} />
                         {!plan && (
                             <Card title="No plan for this week yet">
                                 <p>The agent looks at your orders, products, companies and connections, and picks the 3 to 7 tasks that help most. This uses 1 AI credit.</p>
@@ -148,6 +164,35 @@ export function Week() {
                 );
             }}
         </Load>
+    );
+}
+
+/* ---------- the next 30 days ---------- */
+type MonthData = { weeks: { from: string; to: string; minutes: number; tasks: Pick<Task, 'key' | 'title' | 'why' | 'expected' | 'sure' | 'minutes' | 'kind' | 'link'>[] }[]; goals: (Goal & { end: number | null; state: 'reached' | 'early' | 'well' | 'behind' })[] };
+const PACE: Record<string, [string, Tone]> = { reached: ['Reached', 'ok'], well: ['On the way', 'ok'], behind: ['Too slow', 'wait'], early: ['Too early to say', 'off'] };
+const WEEKS: [string, string][] = [['This week', '/week'], ['Next 30 days', '/week/month']];
+
+export function Month() {
+    const q = useGet<MonthData>('/week/month');
+    return (
+        <Page title="Your next 30 days" lead="What helps your shop most, spread over four weeks.">
+            <Tabs items={WEEKS.map(([n, to]) => [n, to, to === '/week/month'])} />
+            <Load q={q}>
+                {(d) => (
+                    <>
+                        <Card title="Will you reach your goals?">
+                            {d.goals.length ? <Rows>{d.goals.map((g) => { const show = (n: number) => (g.currency ? money(n, g.currency) : number(n)); return <Line key={g.key} title={g.label} text={`${show(g.now)} of ${show(g.goal)} this month${g.end === null ? '' : `. At this speed about ${show(g.end)} at the end`}`}><Pill tone={PACE[g.state][1]}>{PACE[g.state][0]}</Pill></Line>; })}</Rows> : <><Mut>You have no goals for this month yet.</Mut><Button to="/">Set goals</Button></>}
+                        </Card>
+                        {d.weeks.map((w, i) => (
+                            <Card key={w.from} title={`Week ${i + 1}: ${day(w.from)} to ${day(w.to)}`} action={w.minutes > 0 && <Mut small>About {many(w.minutes, 'minute')} for you</Mut>}>
+                                {w.tasks.length ? <Rows>{w.tasks.map((t, k) => <Line key={k} title={t.title} text={<>{t.why} <b>Expected:</b> {upper(t.expected)}. Sure: {SURE[t.sure]}.</>}>{t.kind === 'agent' && <Pill tone="info">Agent can do it</Pill>}{t.link && <Button to={t.link[1]} label={`${t.link[0]}: ${t.title}`}>{t.link[0]}</Button>}</Line>)}</Rows> : <Mut>Free so far. New tasks come from fresh figures.</Mut>}
+                            </Card>
+                        ))}
+                        <Mut small>A preview from today’s figures, without AI credits. You start the work under “This week”. “Expected” is an estimate, not a promise.</Mut>
+                    </>
+                )}
+            </Load>
+        </Page>
     );
 }
 

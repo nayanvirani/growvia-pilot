@@ -225,6 +225,29 @@ class Approvals
         return ['done' => $count, 'left' => $left];
     }
 
+    /** What nobody decided on for a long time is out of date: its price, text or moment no longer fits. The draft stays. */
+    public function expire(): int
+    {
+        $days = (int) config('growvia.approval_days');
+        if ($days < 1) {
+            return 0;
+        }
+        $count = 0;
+        Approval::with('contentItem')->open()->where('created_at', '<', now()->subDays($days))->chunkById(100, function ($items) use (&$count, $days) {
+            foreach ($items as $a) {
+                if (Approval::whereKey($a->id)->where('status', 'pending')->update(['status' => 'overdue', 'note' => "Nobody decided within {$days} days", 'reviewed_at' => now()])) {
+                    $a->contentItem?->update(['status' => 'draft']);
+                    $count++;
+                }
+            }
+        });
+        if ($count) {
+            Audit::alert($count === 1 ? "A request waited {$days} days and was taken off the list. Its draft is still there." : "{$count} requests waited {$days} days and were taken off the list. Their drafts are still there.", 'info', '/approvals?show=history');
+        }
+
+        return $count;
+    }
+
     /** The worker was stopped in the middle. Nobody can tell whether the change went out, so a person looks before it is tried again. */
     public function interrupted(int $id): void
     {

@@ -47,6 +47,44 @@ class Planner
 
     public function __construct(private TenantContext $context, private AiRouter $ai, private Prompts $prompts, private Agent $agent, private Rules $guard) {}
 
+    /** Tasks that pay off several weeks in a row while there is enough left to do: key => how much one week takes. */
+    private const AGAIN = ['listings' => 5, 'messages' => 6];
+
+    private const NEXT = ['listings' => 'Write better texts for the next products', 'messages' => 'Write to the next matching companies', 'posts' => 'Write 3 more posts'];
+
+    private const PER_WEEK = 3;
+
+    /**
+     * The next 30 days, spread over four weeks. Counted now and not saved: each Monday the real plan is made from fresh figures.
+     */
+    public function month(): array
+    {
+        $tenant = $this->context->tenant();
+        $today = CarbonImmutable::now($tenant->timezone)->startOfDay();
+        $weeks = array_map(fn ($i) => ['from' => $today->addDays(7 * $i)->toDateString(), 'to' => $today->addDays($i === 3 ? 29 : 7 * $i + 6)->toDateString(), 'tasks' => []], range(0, 3));
+        $single = 0;
+        foreach ($this->candidates($tenant) as $c) {
+            $task = array_intersect_key($c, array_flip(['key', 'title', 'why', 'expected', 'sure', 'minutes', 'kind', 'link']));
+            $times = $c['key'] === 'posts' ? 4 : (isset(self::AGAIN[$c['key']]) ? min(4, (int) ceil($c['all'] / self::AGAIN[$c['key']])) : 0);
+            if ($times) {
+                for ($i = 0; $i < $times; $i++) {
+                    $weeks[$i]['tasks'][] = $i ? ['title' => self::NEXT[$c['key']], 'why' => 'So that it goes on.'] + $task : $task;
+                }
+            } else {
+                $weeks[min(3, intdiv($single++, self::PER_WEEK))]['tasks'][] = $task;
+            }
+        }
+        $done = $today->day;
+        $goals = array_map(function ($g) use ($done, $today) {
+            // In the first days of a month nobody can tell yet.
+            $end = $g['key'] === 'listings' ? null : ($done >= 7 ? round($g['now'] / $done * $today->daysInMonth) : null);
+
+            return $g + ['end' => $end, 'state' => $g['now'] >= $g['goal'] ? 'reached' : ($end === null ? 'early' : ($end >= $g['goal'] ? 'well' : 'behind'))];
+        }, app(Growth::class)->goals($tenant));
+
+        return ['weeks' => array_map(fn ($w) => $w + ['minutes' => array_sum(array_column($w['tasks'], 'minutes'))], $weeks), 'goals' => $goals];
+    }
+
     /** What could be done now, the most useful first. */
     public function candidates(Tenant $tenant): array
     {
@@ -75,7 +113,7 @@ class Planner
             $ids = (clone $weak)->limit(5)->pluck('id')->all();
             $known = array_filter(Sales::listings(), fn ($r) => $r['before'] !== null);
             [$before, $after] = [array_sum(array_column($known, 'before')), array_sum(array_column($known, 'after'))];
-            $add('listings', 'Write better texts for '.$n(count($ids), 'product'), "{$n($count, 'listing')} ".($count === 1 ? 'scores' : 'score').' below 80 of 100.', $known ? "After your last new texts these products sold {$after} pieces, {$before} before" : 'clearer pages. Your first new texts will show how much that brings', $known ? 'medium' : 'low', 2 * count($ids), $agent('listings', ['ids' => $ids], ['See the products', '/products'], ['products' => $ids]));
+            $add('listings', 'Write better texts for '.$n(count($ids), 'product'), "{$n($count, 'listing')} ".($count === 1 ? 'scores' : 'score').' below 80 of 100.', $known ? "After your last new texts these products sold {$after} pieces, {$before} before" : 'clearer pages. Your first new texts will show how much that brings', $known ? 'medium' : 'low', 2 * count($ids), $agent('listings', ['ids' => $ids], ['See the products', '/products'], ['products' => $ids]) + ['all' => $count]);
         }
 
         $written = ContentItem::where('type', 'outreach')->whereNotNull('lead_id')->select('lead_id');
@@ -84,7 +122,7 @@ class Planner
             $take = min(6, $fitting);
             $answers = Lead::whereIn('status', ['contacted', 'replied', 'opportunity', 'won', 'lost'])->groupBy('status')->selectRaw('status, COUNT(*) as n')->toBase()->pluck('n', 'status');
             [$all, $yes] = [$answers->sum(), ($answers['replied'] ?? 0) + ($answers['opportunity'] ?? 0) + ($answers['won'] ?? 0)];
-            $add('messages', "Write to {$n($take, 'matching company', 'matching companies')}", "{$n($fitting, 'company fits', 'companies fit')} your ideal customer and got no message yet.", $all >= 10 ? "{$yes} of {$all} companies answered you so far" : 'few companies answer a first message. Yours will show how many', 'low', 2 * $take, $agent('outreach', ['count' => $take], ['See the companies', '/leads'], ['contacted' => $all, 'answered' => $yes]));
+            $add('messages', "Write to {$n($take, 'matching company', 'matching companies')}", "{$n($fitting, 'company fits', 'companies fit')} your ideal customer and got no message yet.", $all >= 10 ? "{$yes} of {$all} companies answered you so far" : 'few companies answer a first message. Yours will show how many', 'low', 2 * $take, $agent('outreach', ['count' => $take], ['See the companies', '/leads'], ['contacted' => $all, 'answered' => $yes]) + ['all' => $fitting]);
         } elseif (Icp::exists() && Providers::ready('directory') && Lead::where('created_at', '>=', now()->subDays(14))->doesntExist()) {
             $add('buyers', 'Look for 10 new companies', 'No new company came in for two weeks.', 'up to 10 companies to look at', 'medium', 10, $agent('buyers', ['count' => 10], ['Lead Finder', '/leads']));
         }

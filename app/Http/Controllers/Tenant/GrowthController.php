@@ -12,6 +12,7 @@ use App\Http\Controllers\Controller;
 use App\Models\BrandProfile;
 use App\Models\Question;
 use App\Models\ShopFact;
+use App\Models\Store;
 use App\Models\WeekPlan;
 use App\Support\Audit;
 use App\Tenancy\TenantContext;
@@ -25,7 +26,14 @@ class GrowthController extends Controller
 
     public function index(Request $request, Growth $growth)
     {
-        return $growth->overview($this->context->tenant(), (int) ($request->validate(['days' => 'nullable|in:7,30,91'])['days'] ?? 30));
+        $f = $request->validate(['days' => 'nullable|in:7,30,91', 'shop' => 'nullable|integer']);
+
+        return $growth->overview($this->context->tenant(), (int) ($f['days'] ?? 30), isset($f['shop']) ? Store::findOrFail($f['shop'])->id : null);
+    }
+
+    public function briefing(Request $request, Growth $growth)
+    {
+        return $growth->look($this->context->tenant(), (int) $request->validate(['days' => 'required|in:7,30'])['days']);
     }
 
     public function goals(Request $request, Growth $growth)
@@ -49,6 +57,11 @@ class GrowthController extends Controller
     public function week(Planner $planner)
     {
         return $planner->show();
+    }
+
+    public function month(Planner $planner)
+    {
+        return $planner->month();
     }
 
     public function plan(Planner $planner)

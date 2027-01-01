@@ -14,6 +14,7 @@ use App\Http\Controllers\Tenant\ConnectController;
 use App\Http\Controllers\Tenant\ContactController;
 use App\Http\Controllers\Tenant\EnquiryController;
 use App\Http\Controllers\Tenant\ExperimentController;
+use App\Http\Controllers\Tenant\FileController;
 use App\Http\Controllers\Tenant\GrowthController;
 use App\Http\Controllers\Tenant\GuardController;
 use App\Http\Controllers\Tenant\HomeController;
@@ -81,7 +82,7 @@ Route::post('/browser-errors', [Admin\ErrorController::class, 'browser'])->middl
 Route::post('/workspaces', [WorkspaceController::class, 'store'])->middleware(['auth:web', 'verified']);
 
 /* ---------- workspace ---------- */
-Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['enquiry', 'review', 'offer', 'competitor', 'test', 'week', 'question', 'fact', 'run', 'approval', 'product', 'store', 'account', 'project', 'lead', 'icp', 'item', 'campaign', 'workflow', 'task', 'user', 'invitation', 'step', 'contact', 'client', 'experiment'])->group(function () {
+Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['picture', 'enquiry', 'review', 'offer', 'competitor', 'test', 'week', 'question', 'fact', 'run', 'approval', 'product', 'store', 'account', 'project', 'lead', 'icp', 'item', 'campaign', 'workflow', 'task', 'user', 'invitation', 'step', 'contact', 'client', 'experiment'])->group(function () {
     Route::controller(HomeController::class)->group(function () {
         Route::get('/home', 'index');
         Route::get('/notices', 'notices');
@@ -117,10 +118,12 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['enquiry', '
     });
     Route::controller(GrowthController::class)->group(function () {
         Route::get('/growth', 'index');
+        Route::get('/growth/briefing', 'briefing');
         Route::put('/growth/goals', 'goals')->middleware('can.do:content.write');
         Route::get('/team', 'team');
         Route::middleware('feature:plan')->prefix('week')->group(function () {
             Route::get('/', 'week');
+            Route::get('/month', 'month');
             Route::middleware('can.do:content.write')->group(function () {
                 Route::post('/', 'plan')->middleware('throttle:ai');
                 Route::post('/{week}/start/{step?}', 'start')->whereNumber('step');
@@ -356,6 +359,14 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['enquiry', '
             Route::get('/', 'automatic');
             Route::post('/{kind}/write', 'write')->middleware('throttle:ai')->whereIn('kind', array_keys(AutoMails::KINDS));
             Route::put('/{kind}', 'save')->middleware('can.do:approvals.review')->whereIn('kind', array_keys(AutoMails::KINDS));
+        });
+    });
+    Route::controller(FileController::class)->prefix('files')->middleware('feature:files')->group(function () {
+        Route::get('/', 'index');
+        Route::middleware('can.do:content.write')->group(function () {
+            Route::post('/', 'store')->middleware('throttle:60,1');
+            Route::put('/{picture}', 'update');
+            Route::delete('/{picture}', 'destroy');
         });
     });
     Route::controller(StudioController::class)->group(function () {

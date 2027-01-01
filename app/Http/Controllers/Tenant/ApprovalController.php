@@ -28,7 +28,7 @@ class ApprovalController extends Controller
 
         return [
             'counts' => ['all' => (int) $open->sum(), 'later' => $later(Approval::query())->count(), 'high' => Approval::open()->where('risk', '>', 2)->count()] + array_map($sum, self::GROUPS),
-            'page' => $query->latest('id')->simplePaginate(20)->through(fn ($a) => $show === 'history' ? $a : $a->setAttribute('limit', $rules->note($a))),
+            'page' => $query->latest('id')->simplePaginate(20)->through(fn ($a) => $show === 'history' ? $a : $a->setAttribute('limit', $rules->note($a))->setAttribute('until', ($days = (int) config('growvia.approval_days')) ? $a->created_at->addDays($days) : null)),
         ];
     }
 

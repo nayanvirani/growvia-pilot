@@ -97,6 +97,19 @@ class GoogleChannel implements ChangesAds, Channel
         return $rows;
     }
 
+    /** What people typed before they pressed an ad. Words the owner already added or shut out are left away. @return list<array> */
+    public function adWords(ChannelAccount $account): array
+    {
+        $parts = $this->call('Google Ads', fn ($http) => $http->withToken($this->accessToken($account))->post($this->adsUrl("{$account->selected['ads']}/googleAds:searchStream"), [
+            'query' => "SELECT campaign.name, customer.currency_code, search_term_view.search_term, metrics.clicks, metrics.cost_micros, metrics.conversions FROM search_term_view WHERE segments.date DURING LAST_30_DAYS AND metrics.clicks > 0 AND search_term_view.status = 'NONE' ORDER BY metrics.cost_micros DESC LIMIT 300",
+        ]));
+
+        return array_map(fn ($r) => [
+            'campaign' => mb_substr($r['campaign']['name'] ?? '', 0, 250), 'word' => mb_substr($r['searchTermView']['searchTerm'] ?? '', 0, 250), 'clicks' => (int) ($r['metrics']['clicks'] ?? 0),
+            'spend' => round((int) ($r['metrics']['costMicros'] ?? 0) / 1_000_000, 2), 'results' => round((float) ($r['metrics']['conversions'] ?? 0), 2), 'currency' => $r['customer']['currencyCode'] ?? null,
+        ], array_merge(...array_map(fn ($b) => $b['results'] ?? [], array_values($parts))));
+    }
+
     private function allowed(ChannelAccount $account, string $scope): bool
     {
         return $account->scopes === null || in_array($scope, $account->scopes, true);

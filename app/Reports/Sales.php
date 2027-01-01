@@ -15,7 +15,7 @@ class Sales
     private const COMPARE = 28;
 
     /** Sums per day, or per week for the long period, with the same length of time before it. */
-    public static function period(int $days, string $tz): array
+    public static function period(int $days, string $tz, ?int $store = null): array
     {
         $step = $days > 31 ? 7 : 1;
         $count = intdiv($days, $step);
@@ -28,11 +28,11 @@ class Sales
         // Each order goes into one bar: -1 is the time before, -2 the rest between the two.
         $bar = 'CASE WHEN placed_at < ? THEN -1 WHEN placed_at < ? THEN -2'.str_repeat(' WHEN placed_at < ? THEN %d', $count).' END';
         $bar = sprintf($bar, ...range(0, $count - 1));
-        $bars = Order::whereNotIn('status', Order::LOST)->where('placed_at', '>=', $before[0])->where('placed_at', '<', $utc[$count])
+        $bars = Order::whereNotIn('status', Order::LOST)->when($store, fn ($q) => $q->where('store_id', $store))->where('placed_at', '>=', $before[0])->where('placed_at', '<', $utc[$count])
             ->select(['tenant_id', 'currency', 'total'])->selectRaw("{$bar} as bar", [$before[1], $utc[0], ...array_slice($utc, 1)]);
         $rows = Order::fromSub($bars, 'orders')->groupBy('currency', 'bar')->selectRaw('currency, bar, COUNT(*) as n, SUM(total) as total')->toBase()->get()->groupBy('currency');
 
-        $first = Order::min('placed_at');
+        $first = Order::when($store, fn ($q) => $q->where('store_id', $store))->min('placed_at');
 
         return [
             // Without orders from the whole time before, a comparison would mislead.
@@ -43,7 +43,7 @@ class Sales
 
                 return ['currency' => (string) $currency, 'orders' => (int) $group->where('bar', '>=', 0)->sum('n'), 'total' => round(array_sum($points), 2), 'earlier' => round((float) ($group[-1]->total ?? 0), 2), 'earlier_orders' => (int) ($group[-1]->n ?? 0), 'points' => $points];
             })->sortByDesc('orders')->values()->all(),
-            'best' => self::best($utc[0]),
+            'best' => $store ? [] : self::best($utc[0]),
         ];
     }
 

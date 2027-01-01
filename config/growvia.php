@@ -29,7 +29,7 @@ return [
     // Stops the AI work of every customer at once.
     'stopped' => false,
     // Who has which part of the app. See App\Platform\Features.
-    'features' => ['alone' => 'all', 'markets' => 'all', 'catalogue' => 'all', 'enquiries' => 'all', 'visibility' => 'all', 'reviews' => 'all', 'stockreturns' => 'all', 'promotions' => 'all', 'prices' => 'all', 'plan' => 'all', 'ask' => 'all', 'watch' => 'all', 'pages' => 'all', 'profit' => 'all', 'ads' => 'all', 'adchange' => 'all', 'search' => 'all', 'review' => 'all', 'long' => 'all', 'hooks' => 'all', 'splits' => 'all', 'returning' => 'all', 'automails' => 'all'],
+    'features' => ['alone' => 'all', 'markets' => 'all', 'catalogue' => 'all', 'enquiries' => 'all', 'visibility' => 'all', 'reviews' => 'all', 'stockreturns' => 'all', 'promotions' => 'all', 'files' => 'all', 'prices' => 'all', 'plan' => 'all', 'ask' => 'all', 'watch' => 'all', 'pages' => 'all', 'profit' => 'all', 'ads' => 'all', 'adchange' => 'all', 'search' => 'all', 'review' => 'all', 'long' => 'all', 'hooks' => 'all', 'splits' => 'all', 'returning' => 'all', 'automails' => 'all'],
 
     'billing' => ['trial_days' => 14, 'trial_plan' => 'growth', 'grace_days' => 7, 'reminder_days' => 7, 'instructions' => null, 'receipt_from' => null, 'usd_rate' => 0],
 
@@ -43,6 +43,9 @@ return [
     ],
 
     // Months old data is kept before the nightly clean-up deletes it. 0 keeps it for good.
+    // Days after which something nobody decided on is taken off the list. 0 keeps it.
+    'approval_days' => 30,
+
     'retention' => ['leads' => 24, 'contacts' => 0, 'orders' => 0, 'activity' => 24, 'ai' => 13],
 
     // Nightly copies in storage/app/backups, and how many are kept.

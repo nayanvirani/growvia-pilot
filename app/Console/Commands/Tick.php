@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Agent\Agent;
+use App\Approvals\Approvals;
 use App\Billing\Billing;
 use App\Campaigns\Campaigns;
 use App\Campaigns\SplitTests;
@@ -154,6 +155,11 @@ class Tick extends Command
             }
             foreach ($on(AutoMail::class)->where('active', true)->distinct()->pluck('tenant_id') as $id) {
                 SendAutoMails::dispatch($id);
+            }
+            if ($days = (int) config('growvia.approval_days')) {
+                foreach (Tenant::whereIn('id', $in(Approval::class)->open()->where('created_at', '<', now()->subDays($days))->select('tenant_id'))->with('plan')->get() as $tenant) {
+                    rescue(fn () => $context->run($tenant, fn () => app(Approvals::class)->expire()));
+                }
             }
             $selling = $in(Order::class)->where('placed_at', '>=', now()->subDays(28))->select('tenant_id');
             foreach (Tenant::whereIn('id', $selling)->with('plan')->get() as $tenant) {

@@ -18,6 +18,7 @@ class Features
         'reviews' => ['What buyers say', 'Reviews sorted by topic, with answer drafts'],
         'stockreturns' => ['Stock and returns', 'What runs out, what stands still and why products come back'],
         'promotions' => ['Offers', 'Planning an offer and seeing what it costs before it starts'],
+        'files' => ['Files', 'All pictures with who made them and where they may be used'],
         'plan' => ['Weekly plan', 'A plan for each week with the tasks that help most'],
         'watch' => ['Watching other shops', 'A weekly look at the public pages of chosen shops'],
         'pages' => ['Google check', 'Checking the own shop pages for search engines'],

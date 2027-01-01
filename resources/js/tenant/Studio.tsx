@@ -7,13 +7,14 @@ import { lines, useForm } from '../lib/form';
 import { day, forInput, fromInput, many, money, number, when } from '../lib/format';
 import { Area, Bar, Bullets, Button, Card, Check, CopyButton, CopyLine, Field, Files, Grid, How, Line, Load, More, Mut, Note, Out, Page, Pill, Row, Rows, Select, Split, Table, Tabs, type Tone } from '../lib/ui';
 import { figures } from './Home';
+import { PickFile } from './Files';
 import { useMe } from './me';
 import { CampaignTests } from './Tests';
 import { AreaTabs, PickProduct, Score, Status, useGoal } from './shared';
 import { CREDITS, FIGURES, LANGUAGES, PROVIDERS, REASONS, STATUS, TYPES, type Item, type Scene, type Version } from './types';
 
 type Small = { id: number; type: string; channel: string | null; title: string; status: string; scheduled_at: string | null; published_at: string | null; campaign_id: number | null; product_id: number | null };
-const TABS: [string, string][] = [['Texts', '/studio'], ['Calendar', '/studio/calendar'], ['Brand voice', '/studio/brand'], ['Word list', '/studio/words']];
+const TABS: [string, string][] = [['Texts', '/studio'], ['Calendar', '/studio/calendar'], ['Brand voice', '/studio/brand'], ['Files', '/studio/files'], ['Word list', '/studio/words']];
 const BG: Record<Tone, string> = { ok: 'bg-ok-soft text-ok', wait: 'bg-wait-soft text-wait', bad: 'bg-bad-soft text-bad', info: 'bg-sky text-info', off: 'bg-off-soft text-off' };
 
 export function Studio() {
@@ -592,6 +593,7 @@ function Faqs({ list, set, on, setOn, locked, errors }: { list: Faq[]; set: (l: 
 const SIZES: Record<string, string> = { '1080x1080': 'Square post', '1080x1350': 'Tall post', '1080x1920': 'Story', '1000x1500': 'Pin', '1200x630': 'Link and e-mail' };
 function Pictures({ i, locked, changed }: { i: Item; locked: boolean; changed: boolean }) {
     const { send, now } = useSend();
+    const { has } = useMe();
     const [idea, setIdea] = useState<string>(i.meta?.image_idea ?? '');
     const path = `/content/${i.id}/picture`;
     const photo = i.meta?.image_url && !/\/media\//.test(i.meta.image_url) ? i.meta.image_url : i.product?.images?.[0];
@@ -609,6 +611,7 @@ function Pictures({ i, locked, changed }: { i: Item; locked: boolean; changed: b
             )}
             {!locked && (
                 <>
+                    {has('files') && <PickFile busy={now === path} pick={(file) => make({ file }, 'The picture is in the text')} />}
                     {photo && <><Button busy={now === path} onClick={() => make({ photo }, 'Every size is ready')}>Make every size from my photo</Button><Mut small>Free. Nothing in the photo is changed.</Mut></>}
                     {i.can_make_pictures ? (
                         <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); make({ idea }, 'The picture is ready'); }}>

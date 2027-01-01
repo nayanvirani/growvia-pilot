@@ -8,7 +8,7 @@ import { many, when } from '../lib/format';
 import { Front } from '../lib/front';
 import { Area, Bar, Button, Card, Check, Dot, Field, Files, Line, Load, Mut, Note, Pill, Row, Rows, Select } from '../lib/ui';
 import { useMe } from './me';
-import { KINDS, LIST_EXAMPLE, LIST_HINT } from './types';
+import { KINDS, LIST_EXAMPLE, LIST_HINT, SELLS } from './types';
 import type { Run } from './types';
 
 type AgentState = { runs: Run[]; waiting: { status: string; action_type: string; needs: string | null; n: number }[] };
@@ -21,6 +21,7 @@ export function Shop() {
     const { send, busy, errors } = useSend<Run>();
     const [file, setFile] = useState<File | null>(null);
     const [reading, setReading] = useState(false);
+    const [sells, setSells] = useState<string[]>([]);
     const f = useForm({ kind: '', url: '', about: '', list: '' }, errors);
     const active = agent.data?.runs.find((r) => r.kind === 'setup' && ['queued', 'running', 'paused'].includes(r.status));
     if (active) return <Navigate to={`/start/building/${active.id}`} replace />;
@@ -28,9 +29,9 @@ export function Shop() {
     const start = async () => {
         const { kind, url, about, list } = f.values;
         if (!url && !about && !list.trim() && !file) return toast('Enter your shop address, or open "No shop online yet?" below.', 'bad');
-        if (kind) {
+        if (kind || sells.length) {
             try {
-                await api('PATCH', '/workspace/kind', { kind });
+                await api('PATCH', '/workspace/kind', { ...(kind && { kind }), ...(sells.length && { sells }) });
             } catch (e) {
                 return toast((e as Error).message, 'bad');
             }
@@ -58,6 +59,11 @@ export function Shop() {
             <form className="flex flex-col gap-4.5" onSubmit={(e) => (e.preventDefault(), void start())}>
                 <Field label="Shop address" {...f.at('url')} placeholder="my-shop.com" hint="Your website, or your Shopify, Etsy or Alibaba.com page" autoFocus />
                 <Select label="What kind of business is it?" {...f.at('kind')} options={KINDS} hint="It decides what the agent does first. You can change it later in Settings." />
+                <fieldset>
+                    <legend className="font-semibold">Where do you sell today?</legend>
+                    <Mut small>Tick all of them. We help you connect them at the end. You can skip this.</Mut>
+                    <div className="grid gap-2 pt-2 sm:grid-cols-2">{SELLS.map(([key, name, how]) => <Check key={key} label={name} hint={how} value={sells.includes(key)} onValue={(on: boolean) => setSells(on ? [...sells, key] : sells.filter((x) => x !== key))} />)}</div>
+                </fieldset>
                 <Button submit kind="main" big full busy={busy || reading}><Sparkles size={22} aria-hidden />Build everything for me</Button>
                 <Note>Nothing is published and nobody is contacted until you approve it.</Note>
                 <details>
@@ -167,7 +173,7 @@ export function Result() {
     );
 }
 
-type Connections = { providers: Record<string, boolean>; stores: { platform: string; status: string }[]; channels: { provider: string; status: string }[]; waiting: Record<string, number> };
+type Connections = { sells: { key: string; name: string; done: boolean; live: boolean; link: string | null }[]; providers: Record<string, boolean>; stores: { platform: string; status: string }[]; channels: { provider: string; status: string }[]; waiting: Record<string, number> };
 
 export function Accounts() {
     const { can } = useMe();
@@ -185,7 +191,7 @@ export function Accounts() {
                     const has = (p: string) => d.channels.some((c) => c.provider === p && c.status === 'connected');
                     return (
                         <Rows>
-                            {line('Your store', '/connect', store, 'So approved listings can go live', 'store', 'listing')}
+                            {d.sells.length ? d.sells.map((s) => <Line key={s.key} title={s.name} text={s.key === 'indiamart' && s.link ? 'So enquiries from buyers arrive by themselves' : s.live ? 'So your products and orders arrive by themselves' : s.link ? 'You upload a report' : 'Not available yet'}>{s.done ? <Pill tone="ok">Connected</Pill> : !s.link ? <Pill>Not available yet</Pill> : !can('stores.manage') ? <Pill>An owner or admin connects it</Pill> : <Button to={s.link} kind="main" label={`${s.live ? 'Connect' : 'Upload a report for'} ${s.name}`}>{s.live ? 'Connect' : 'Upload'}</Button>}</Line>) : line('Your store', '/connect', store, 'So approved listings can go live', 'store', 'listing')}
                             {line('Facebook Page', '/connect/meta', has('meta'), 'To publish approved posts', 'meta', 'post')}
                             {line('Pinterest', '/connect/pinterest', has('pinterest'), 'To publish approved Pins', 'pinterest', 'Pin')}
                             {line('Mailchimp', '/connect/mailchimp', has('mailchimp'), 'To send approved e-mails', 'mailchimp', 'e-mail')}

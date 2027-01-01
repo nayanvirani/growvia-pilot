@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { download, search, useGet, useSend } from '../lib/api';
 import { useForm } from '../lib/form';
 import { many, money, number, when } from '../lib/format';
-import { Bar, Bullets, Button, Card, Field, Grid, How, Line, Load, Mut, Note, Out, Page, Pager, Pill, Row, Rows, Select, Split, Table, Tile, type Paged, type Tone } from '../lib/ui';
+import { Bar, Bullets, Button, Card, CopyButton, Field, Grid, How, Line, Load, Mut, Note, Out, Page, Pager, Pill, Row, Rows, Select, Split, Table, Tile, type Paged, type Tone } from '../lib/ui';
 import { useMe } from './me';
 import { AreaTabs } from './shared';
 
@@ -184,7 +184,7 @@ function Next({ f }: { f: Forecast }) {
 type Total = { currency: string | null; spend: number; week_spend: number; sales: number | null; results: number | null; return: number | null; week_return: number | null; planned: number | null };
 type Campaign = { id: number; ref?: string; on?: boolean; budget?: number | null; name: string; source: string; currency: string; spend: number; sales?: number; clicks?: number; return: number | null; state: 'good' | 'fair' | 'bad' | 'unknown' };
 type Fix = { source: string; campaign: string; what: 'off' | 'on' | 'budget'; budget?: number };
-type AdsData = { connected: boolean; read_at: string | null; totals: Total[]; plan: { amount: number; currency: string } | null; warnings: { key: string; level: 'bad' | 'wait' | 'ok'; title: string; text: string; steps: string[]; fix: Fix | null }[]; campaigns: Campaign[]; can_change: string[]; ads_up: number };
+type AdsData = { wasted: { word: string; campaign: string; clicks: number; spend: number; currency: string | null }[]; connected: boolean; read_at: string | null; totals: Total[]; plan: { amount: number; currency: string } | null; warnings: { key: string; level: 'bad' | 'wait' | 'ok'; title: string; text: string; steps: string[]; fix: Fix | null }[]; campaigns: Campaign[]; can_change: string[]; ads_up: number };
 const LEVEL: Record<string, [string, Tone]> = { bad: ['Losing money', 'bad'], wait: ['Look at this', 'wait'], ok: ['Chance', 'ok'] };
 const STATE: Record<Campaign['state'], [string, Tone]> = { good: ['Good', 'ok'], fair: ['Thin', 'wait'], bad: ['Bad', 'bad'], unknown: ['Not counted', 'off'] };
 
@@ -215,6 +215,12 @@ export function Ads() {
                         {d.warnings.length > 0 && (
                             <Card title="Needs attention">
                                 <Rows>{d.warnings.map((w) => <li key={w.key} className="flex flex-col gap-2 py-3.5 first:pt-0 last:pb-0"><Row between><b className="min-w-0 flex-[1_1_240px] break-words">{w.title}</b><Pill tone={LEVEL[w.level][1]}>{LEVEL[w.level][0]}</Pill></Row><Mut>{w.text}</Mut><details><summary className="link min-h-7 w-fit">Show me what to do</summary><ol className="flex list-decimal flex-col gap-1 pt-2 pl-5">{w.steps.map((s) => <li key={s}>{s}</li>)}</ol></details>{w.fix && can('content.write') && d.can_change.includes(w.fix.source) && <Row><Button disabled={busy} onClick={() => change(w.fix!)} label={`${fixName(w.fix)}: ${w.title}`}>{fixName(w.fix)}</Button></Row>}</li>)}</Rows>
+                            </Card>
+                        )}
+                        {d.wasted.length > 0 && (
+                            <Card title="Searches that cost money and brought nothing" action={<CopyButton value={d.wasted.map((w) => `"${w.word}"`).join('\n')}>Copy all</CopyButton>}>
+                                <Table head={['People searched for', 'Campaign', 'Clicks', 'Spent']} rows={d.wasted.map((w) => [w.word, w.campaign, number(w.clicks), money(w.spend, w.currency)])} />
+                                <Mut small>Google, 30 days, at least 10 clicks and no result. Leave out words that fit your shop. For the others open Google Ads, go to the campaign, then to Negative keywords, and paste them there. The app changes nothing.</Mut>
                             </Card>
                         )}
                         {d.totals.length > 0 && !d.warnings.length && <Note tone="ok">Nothing needs your attention.</Note>}

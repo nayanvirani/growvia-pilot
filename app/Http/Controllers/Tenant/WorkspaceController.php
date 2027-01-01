@@ -15,6 +15,8 @@ use App\Models\Subscription;
 use App\Models\Task;
 use App\Models\Tenant;
 use App\Notifications\WorkspaceInvitation;
+use App\Platform\Providers;
+use App\Stores\Markets;
 use App\Support\Audit;
 use App\Support\UserError;
 use App\Tenancy\TenantContext;
@@ -27,7 +29,7 @@ use Illuminate\Validation\Rule;
 
 class WorkspaceController extends Controller
 {
-    private const EXPORTED = ['Enquiry', 'Promotion', 'ReportUpload', 'ProductReturn', 'ListingFigure', 'Review', 'SetPart', 'Competitor', 'CompetitorChange', 'PageCheck', 'PageReview', 'ShopFact', 'WeekPlan', 'Question', 'Feedback', 'Experiment', 'SearchFigure', 'SplitTest', 'SplitVisitor', 'Store', 'Product', 'Order', 'OrderItem', 'BrandProfile', 'ResearchProject', 'Icp', 'Lead', 'LeadSource', 'LeadEvent', 'Suppression', 'Campaign', 'CampaignMetric', 'Payment', 'ContentItem', 'Task', 'Workflow', 'WorkflowVersion', 'Approval', 'Report', 'AgentRun', 'AiUsage', 'Contact', 'GroupMail', 'GroupMailPerson', 'AutoMail', 'Basket', 'CreditTopup', 'Picture', 'SupportRequest', 'ContentComment', 'ContentVersion', 'MonthFigure', 'TextRating', 'Keyword'];
+    private const EXPORTED = ['Enquiry', 'Promotion', 'AdWord', 'ReportUpload', 'ProductReturn', 'ListingFigure', 'Review', 'SetPart', 'Competitor', 'CompetitorChange', 'PageCheck', 'PageReview', 'ShopFact', 'WeekPlan', 'Question', 'Feedback', 'Experiment', 'SearchFigure', 'SplitTest', 'SplitVisitor', 'Store', 'Product', 'Order', 'OrderItem', 'BrandProfile', 'ResearchProject', 'Icp', 'Lead', 'LeadSource', 'LeadEvent', 'Suppression', 'Campaign', 'CampaignMetric', 'Payment', 'ContentItem', 'Task', 'Workflow', 'WorkflowVersion', 'Approval', 'Report', 'AgentRun', 'AiUsage', 'Contact', 'GroupMail', 'GroupMailPerson', 'AutoMail', 'Basket', 'CreditTopup', 'Picture', 'SupportRequest', 'ContentComment', 'ContentVersion', 'MonthFigure', 'TextRating', 'Keyword'];
 
     public function __construct(private TenantContext $context) {}
 
@@ -72,7 +74,7 @@ class WorkspaceController extends Controller
     /** Decides what the agent does first. */
     public function kind(Request $request)
     {
-        $this->context->tenant()->update($request->validate(['kind' => 'required|in:shop,export,marketplace,agency']));
+        $this->context->tenant()->update($request->validate(['kind' => 'required_without:sells|in:shop,export,marketplace,agency', 'sells' => 'sometimes|array|max:25', 'sells.*' => ['distinct', Rule::in([...Providers::STORES, 'indiamart', ...array_keys(Markets::REPORTS)])]]));
 
         return $this->show();
     }
