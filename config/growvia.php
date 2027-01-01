@@ -29,7 +29,7 @@ return [
     // Stops the AI work of every customer at once.
     'stopped' => false,
     // Who has which part of the app. See App\Platform\Features.
-    'features' => ['alone' => 'all', 'prices' => 'all', 'plan' => 'all', 'ask' => 'all', 'watch' => 'all', 'pages' => 'all', 'profit' => 'all', 'ads' => 'all', 'review' => 'all', 'long' => 'all', 'hooks' => 'all'],
+    'features' => ['alone' => 'all', 'prices' => 'all', 'plan' => 'all', 'ask' => 'all', 'watch' => 'all', 'pages' => 'all', 'profit' => 'all', 'ads' => 'all', 'review' => 'all', 'long' => 'all', 'hooks' => 'all', 'returning' => 'all', 'automails' => 'all'],
 
     'billing' => ['trial_days' => 14, 'trial_plan' => 'growth', 'grace_days' => 7, 'reminder_days' => 7, 'instructions' => null, 'receipt_from' => null, 'usd_rate' => 0],
 
@@ -61,7 +61,7 @@ return [
         'search_key' => null,
     ],
 
-    'shopify' => ['enabled' => true, 'client_id' => null, 'client_secret' => null, 'version' => '2026-10', 'scopes' => 'read_products,write_products,read_orders'],
+    'shopify' => ['enabled' => true, 'client_id' => null, 'client_secret' => null, 'version' => '2026-10', 'customers' => false, 'scopes' => 'read_products,write_products,read_orders'],
     'woocommerce' => ['enabled' => true],
     'etsy' => ['enabled' => false, 'client_id' => null, 'client_secret' => null],
     'alibaba' => ['enabled' => false, 'client_id' => null, 'client_secret' => null, 'gateway' => 'https://open-api.alibaba.com', 'authorize_url' => 'https://open-api.alibaba.com/oauth/authorize'],
@@ -69,5 +69,6 @@ return [
     'google' => ['enabled' => false, 'client_id' => null, 'client_secret' => null, 'ads' => false, 'ads_version' => 'v26'],
     'pinterest' => ['enabled' => false, 'client_id' => null, 'client_secret' => null, 'base_url' => 'https://api.pinterest.com/v5'],
     'mailchimp' => ['enabled' => false, 'client_id' => null, 'client_secret' => null],
+    'klaviyo' => ['enabled' => false, 'client_id' => null, 'client_secret' => null, 'version' => '2026-10-15'],
     'directory' => ['enabled' => false, 'endpoint' => null],
 ];

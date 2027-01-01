@@ -5,6 +5,7 @@ namespace App\Approvals;
 use App\Ai\Prompts;
 use App\Catalog\Prices;
 use App\Channels\Channels;
+use App\Contacts\Returning;
 use App\Guard\Rules;
 use App\Jobs\ExecuteApproval;
 use App\Models\Approval;
@@ -42,7 +43,8 @@ class Approvals
             return $open;
         }
         $item->loadMissing('product.store', 'lead');
-        $manual = $item->destination['manual'] ?? false;
+        // An automatic e-mail is only approved here. It goes out by its own rule, to one customer after the other.
+        $manual = ($item->destination['manual'] ?? false) || isset($item->meta['auto']);
         [$action, $title, $needs, $payload] = match (true) {
             $item->type === 'outreach' => ['send_outreach', 'Message to '.($item->lead->company ?? 'a buyer').": {$item->title}", null,
                 ['lead_id' => $item->lead_id, 'subject' => $item->title, 'body' => $item->body]],
@@ -163,10 +165,11 @@ class Approvals
     private function channelRequest(ContentItem $item): array
     {
         $place = $item->destination ? $this->channels->destination($item, $item->destination) : $this->channels->defaultDestination($item);
-        $provider = Channels::FOR_TYPE[$item->type];
+        $provider = $place['provider'] ?? Channels::usual($item->type);
+        $group = $item->type === 'email' ? $item->meta['group'] ?? null : null;
         $text = ['title' => $item->title, 'body' => trim($item->body."\n\n".implode(' ', $item->meta['hashtags'] ?? []))];
 
-        return ['publish_channel', ($place ? "Publish to {$place['target_name']}" : 'Publish to '.Providers::name($provider)).": {$item->title}", $provider, ($place ?? ['provider' => $provider, 'link' => $item->meta['link'] ?? $item->product?->url, 'image_url' => $item->meta['image_url'] ?? $item->product?->images[0] ?? null]) + $text + ['ai_picture' => Pictures::isAi($place['image_url'] ?? $item->meta['image_url'] ?? null)]];
+        return ['publish_channel', $group ? 'E-mail to the group “'.Returning::GROUPS[$group][0]."”: {$item->title}" : ($place ? "Publish to {$place['target_name']}" : 'Publish to '.Providers::name($provider)).": {$item->title}", $provider, ($place ?? ['provider' => $provider, 'link' => $item->meta['link'] ?? $item->product?->url, 'image_url' => $item->meta['image_url'] ?? $item->product?->images[0] ?? null]) + $text + ($group ? ['group' => $group, 'content_item_id' => $item->id] : []) + ['ai_picture' => Pictures::isAi($place['image_url'] ?? $item->meta['image_url'] ?? null)]];
     }
 
     public function decide(Approval $approval, bool $approve, ?string $note = null, bool $byRule = false): Approval
@@ -309,7 +312,9 @@ class Approvals
         $tz = $this->context->tenant()->timezone;
         $day = CarbonImmutable::now($tz)->addDay()->setTime(10, 0);
         $released = 0;
-        foreach (Approval::with('contentItem.product.store')->where('status', 'waiting')->where('needs', $need)->orderBy('id')->get() as $approval) {
+        // A text that waits for no particular account can use any that publishes its kind.
+        $peers = array_values(array_unique([$need, ...array_merge(...array_values(array_filter(Channels::FOR_TYPE, fn ($list) => in_array($need, $list, true))))]));
+        foreach (Approval::with('contentItem.product.store')->where('status', 'waiting')->whereIn('needs', $peers)->orderBy('id')->get() as $approval) {
             $payload = $approval->payload;
             if ($need === 'store') {
                 if (! Product::with('store')->find($payload['product_id'])?->store->live()) {
@@ -337,7 +342,7 @@ class Approvals
                     $day = $day->addDay();
                 }
             }
-            $approval->update(['status' => 'approved', 'payload' => $payload]);
+            $approval->update(['status' => 'approved', 'payload' => $payload, 'needs' => $payload['provider'] ?? $approval->needs]);
             ExecuteApproval::dispatch($approval->id, $approval->tenant_id)->afterCommit();
             $released++;
         }

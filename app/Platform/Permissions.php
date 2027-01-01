@@ -6,7 +6,7 @@ namespace App\Platform;
 class Permissions
 {
     private const NEEDED = [
-        'shopify' => ['read_products' => 'Read products', 'write_products' => 'Update a listing after you approve it', 'read_orders' => 'Read orders'],
+        'shopify' => ['read_products' => 'Read products', 'write_products' => 'Update a listing after you approve it', 'read_orders' => 'Read orders', 'read_customers' => 'Recognise returning customers'],
         'meta' => ['pages_show_list' => 'See your Pages', 'pages_manage_posts' => 'Publish an approved post', 'pages_read_engagement' => 'Read your Page', 'ads_read' => 'Read ad results'],
         'google' => ['https://www.googleapis.com/auth/analytics.readonly' => 'Read Google Analytics', 'https://www.googleapis.com/auth/adwords' => 'Read Google Ads results'],
         'pinterest' => ['boards:read' => 'See your boards', 'pins:write' => 'Publish an approved Pin'],
@@ -21,6 +21,9 @@ class Permissions
         $needed = self::NEEDED[$provider] ?? [];
         if ($provider === 'google' && ! config('growvia.google.ads')) {
             unset($needed['https://www.googleapis.com/auth/adwords']);
+        }
+        if ($provider === 'shopify' && ! config('growvia.shopify.customers')) {
+            unset($needed['read_customers']);
         }
         if (! $needed || $granted === null) {
             return null;

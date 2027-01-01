@@ -35,7 +35,7 @@ class OAuthController extends Controller
         return ['url' => match (true) {
             $provider === 'shopify' => $shopify->authorizeUrl($shop, $state),
             in_array($provider, Providers::STORES, true) => $this->stores->connector($provider)->authorizeUrl($state, $this->back($provider), $verifier),
-            default => $this->channels->channel($provider)->authorizeUrl($state, $this->back($provider)),
+            default => $this->channels->channel($provider)->authorizeUrl($state, $this->back($provider), $verifier),
         }];
     }
 
@@ -79,7 +79,7 @@ class OAuthController extends Controller
             $d = $this->stores->connector($provider)->connect($code, $this->back($provider), $state['verifier']);
             $this->stores->start($this->stores->connect($provider, $d['name'], $d['domain'], $d['integration'], $d['currency']));
         } else {
-            $account = $this->channels->connect($provider, $code, $this->back($provider));
+            $account = $this->channels->connect($provider, $code, $this->back($provider), $state['verifier']);
             // Posts that waited for this account go out when their place is known.
             $approvals->release($provider);
             SyncChannel::dispatch($account->id, $account->tenant_id);

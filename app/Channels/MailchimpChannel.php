@@ -8,16 +8,16 @@ use App\Stores\ApiCalls;
 use App\Stores\ConnectorException;
 
 /** Sends to audiences managed in Mailchimp, where consent and unsubscribes are recorded. */
-class MailchimpChannel implements Channel
+class MailchimpChannel implements Channel, SendsToGroups
 {
     use ApiCalls;
 
-    public function authorizeUrl(string $state, string $redirect): string
+    public function authorizeUrl(string $state, string $redirect, string $verifier = ''): string
     {
         return 'https://login.mailchimp.com/oauth2/authorize?'.http_build_query(['response_type' => 'code', 'client_id' => config('growvia.mailchimp.client_id'), 'redirect_uri' => $redirect, 'state' => $state]);
     }
 
-    public function connect(string $code, string $redirect): array
+    public function connect(string $code, string $redirect, string $verifier = ''): array
     {
         $json = $this->call('Mailchimp', fn ($http) => $http->asForm()->post('https://login.mailchimp.com/oauth2/token', ['grant_type' => 'authorization_code', 'client_id' => config('growvia.mailchimp.client_id'), 'client_secret' => config('growvia.mailchimp.client_secret'), 'redirect_uri' => $redirect, 'code' => $code]));
         $tokens = $this->tokens(['expires_in' => null] + $json); // Mailchimp tokens do not expire.
@@ -43,11 +43,8 @@ class MailchimpChannel implements Channel
         if (! $list || ! $list['from_name'] || ! $list['reply_to']) {
             throw new ConnectorException('The audience has no default sender. Set one in Mailchimp, then refresh the connection.', 'validation');
         }
-        $campaign = $this->api($account, 'post', '/campaigns', ['type' => 'regular', 'recipients' => ['list_id' => $post['target']], 'settings' => ['subject_line' => $post['title'], 'title' => $post['title'], 'from_name' => $list['from_name'], 'reply_to' => $list['reply_to']]]);
-        $html = '<div style="font-family:Arial,sans-serif;font-size:16px;line-height:1.5;max-width:600px;margin:auto">'
-            .($post['image_url'] ? '<p><img src="'.e($post['image_url']).'" alt="" style="max-width:100%"></p>' : '').'<p>'.nl2br(e($post['body']), false).'</p>'
-            .($post['link'] ? '<p><a href="'.e($post['link']).'">'.e($post['link']).'</a></p>' : '')
-            .'<p style="font-size:12px;color:#666">*|LIST:ADDRESSLINE|*<br><a href="*|UNSUB|*">Unsubscribe</a></p></div>';
+        $campaign = $this->api($account, 'post', '/campaigns', ['type' => 'regular', 'recipients' => ['list_id' => $post['target']] + (isset($post['segment']) ? ['segment_opts' => ['saved_segment_id' => (int) $post['segment']]] : []), 'settings' => ['subject_line' => $post['title'], 'title' => $post['title'], 'from_name' => $list['from_name'], 'reply_to' => $list['reply_to']]]);
+        $html = EmailHtml::body($post).'<p style="font-family:Arial,sans-serif;font-size:12px;color:#666;max-width:600px;margin:auto">*|LIST:ADDRESSLINE|*<br><a href="*|UNSUB|*">Unsubscribe</a></p>';
         $this->api($account, 'put', "/campaigns/{$campaign['id']}/content", ['html' => $html]);
         $check = $this->api($account, 'get', "/campaigns/{$campaign['id']}/send-checklist");
         if (! ($check['is_ready'] ?? false)) {
@@ -64,6 +61,11 @@ class MailchimpChannel implements Channel
         $reports = $this->api($account, 'get', '/reports', ['count' => 200, 'since_send_time' => now()->subDays(30)->toIso8601String()])['reports'] ?? [];
 
         return array_map(fn ($r) => ['source' => 'mailchimp', 'campaign_name' => $r['campaign_title'] ?? $r['subject_line'] ?? 'Untitled', 'figures' => ['sent' => (int) $r['emails_sent'], 'opens' => (int) ($r['opens']['unique_opens'] ?? 0), 'clicks' => (int) ($r['clicks']['unique_clicks'] ?? 0), 'unsubscribed' => (int) ($r['unsubscribed'] ?? 0)]], $reports);
+    }
+
+    public function group(ChannelAccount $account, string $audience, string $name, array $people): string
+    {
+        return (string) $this->api($account, 'post', '/lists/'.rawurlencode($audience).'/segments', ['name' => $name, 'static_segment' => array_column($people, 'email')])['id'];
     }
 
     /**

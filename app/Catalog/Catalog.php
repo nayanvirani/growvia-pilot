@@ -2,7 +2,10 @@
 
 namespace App\Catalog;
 
+use App\Contacts\Buyer;
+use App\Contacts\Contacts;
 use App\Models\Approval;
+use App\Models\Basket;
 use App\Models\ContentItem;
 use App\Models\Order;
 use App\Models\OrderItem;
@@ -10,6 +13,7 @@ use App\Models\Product;
 use App\Models\Store;
 use App\Support\SafeHttp;
 use App\Workflows\WorkflowEngine;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
 /** Saves shop data a page at a time and starts automations for real changes. */
@@ -81,7 +85,13 @@ class Catalog
             $withLines = OrderItem::whereIn('order_id', $known->pluck('id'))->distinct()->pluck('order_id')->flip();
             foreach ($items as $data) {
                 $lines = $data['lines'] ?? [];
-                unset($data['lines']);
+                $person = array_intersect_key($data, ['email' => 1, 'name' => 1, 'agreed' => 1]);
+                unset($data['lines'], $data['email'], $data['name'], $data['agreed']);
+                if (isset($person['email'])) {
+                    // The address itself is never written on the order.
+                    $data['buyer'] = Buyer::key($store->tenant_id, $person['email']);
+                    isset($person['agreed']) && Contacts::heard($person['email'], $person['name'] ?? null, $person['agreed']);
+                }
                 if (array_key_exists('country', $data)) {
                     $data['country'] = preg_match('/^[A-Z]{2}$/', strtoupper((string) $data['country'])) ? strtoupper($data['country']) : null;
                 }
@@ -98,6 +108,21 @@ class Catalog
             }
         });
         $this->workflows->fireAll($events);
+    }
+
+    /** @param list<array{external_id: string, left_at: string, done: bool, email: ?string, name: ?string, agreed: ?bool}> $baskets */
+    public function saveBaskets(Store $store, array $baskets): void
+    {
+        foreach ($baskets as $b) {
+            $buyer = Buyer::key($store->tenant_id, $b['email']);
+            if ($b['done'] || ! $buyer) {
+                Basket::where('store_id', $store->id)->where('external_id', $b['external_id'])->delete();
+
+                continue;
+            }
+            isset($b['agreed']) && Contacts::heard($b['email'], $b['name'], $b['agreed']);
+            Basket::updateOrCreate(['store_id' => $store->id, 'external_id' => $b['external_id']], ['buyer' => $buyer, 'left_at' => CarbonImmutable::parse($b['left_at'])->utc()]);
+        }
     }
 
     /** @param list<array{product_ref: ?string, title: string, quantity: int, total: mixed}> $lines */

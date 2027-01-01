@@ -39,6 +39,10 @@ export const GUIDES: Record<string, Guide> = {
         name: 'Pinterest', kind: 'channel', about: 'Publish Pins to your boards.', lead: 'Publish Pins to your own boards.', need: ['A Pinterest business account', 'At least one board'], approve: 'Allow access to boards and Pins.', after: '', pick: 'Choose your usual board', may: ['See your boards', 'Create a Pin, only after approval or inside your own rules'],
         fix: ['**No boards listed:** create one at Pinterest, then press Refresh.', '**Others cannot see the Pin:** your provider still has trial access.'], make: 'pin',
     },
+    klaviyo: {
+        name: 'Klaviyo', kind: 'channel', about: 'Send e-mail campaigns.', lead: 'Send approved e-mails to people who signed up.', need: ['A Klaviyo account. Sign in as its owner or an admin', 'A list of people who agreed to get e-mail', 'A default sender, in Klaviyo under Settings > Organization'], approve: 'Check the account name and press **Allow**.', after: '', pick: 'Choose your list',
+        may: ['See your lists', 'Add customers who agreed', 'Send a campaign, only after approval or inside your own rules', 'Read opens and clicks'], fix: ['**No default sender:** set it in Klaviyo, then press Refresh the list.', '**Extra lists in Klaviyo:** their names end with “(CommercePilot group)”. Each belongs to one e-mail. You may delete them after it was sent.'], make: 'email',
+    },
     mailchimp: {
         name: 'Mailchimp', kind: 'channel', about: 'Send e-mail campaigns.', lead: 'Send approved e-mails to people who signed up.', need: ['A Mailchimp account', 'An audience of people who agreed to get e-mail'], approve: 'Sign in and allow access.', after: '', pick: 'Choose your audience',
         may: ['See your audiences', 'Send a campaign, only after approval or inside your own rules', 'Read opens and clicks'], fix: ['**Sending refused:** verify your sender address in Mailchimp first.'], make: 'email',

@@ -2,7 +2,9 @@
 
 namespace App\Models;
 
+use App\Contacts\Buyer;
 use App\Tenancy\BelongsToTenant;
+use App\Tenancy\TenantContext;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
@@ -10,6 +12,11 @@ use Illuminate\Database\Eloquent\Model;
 class Contact extends Model
 {
     use BelongsToTenant;
+
+    protected static function booted(): void
+    {
+        static::saving(fn (self $c) => $c->isDirty('email') ? $c->buyer = Buyer::key($c->tenant_id ?? app(TenantContext::class)->id(), $c->email) : null);
+    }
 
     protected function casts(): array
     {

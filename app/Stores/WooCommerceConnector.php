@@ -196,6 +196,7 @@ class WooCommerceConnector implements Connector, PriceWriter
             'currency' => $o['currency'] ?? 'INR',
             'status' => $o['status'] ?? 'unknown',
             'placed_at' => isset($o['date_created_gmt']) ? $o['date_created_gmt'].'Z' : null,
+            'email' => $o['billing']['email'] ?? null,
             'country' => ($o['shipping']['country'] ?? '') ?: ($o['billing']['country'] ?? null),
             'lines' => array_map(fn ($l) => ['product_ref' => empty($l['product_id']) ? null : (string) $l['product_id'], 'title' => ($l['parent_name'] ?? null) ?: ($l['name'] ?? 'Product'), 'quantity' => (int) ($l['quantity'] ?? 1), 'total' => $l['total'] ?? 0], $o['line_items'] ?? []),
         ];

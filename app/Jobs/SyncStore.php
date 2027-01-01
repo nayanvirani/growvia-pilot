@@ -7,6 +7,7 @@ use App\Catalog\Catalog;
 use App\Models\SyncRun;
 use App\Platform\Trouble;
 use App\Stores\ConnectorException;
+use App\Stores\ShopifyConnector;
 use App\Stores\Stores;
 
 /** Pages through one resource, saving the cursor after every page so a retry resumes where it stopped. */
@@ -67,6 +68,9 @@ class SyncStore extends TenantJob
         if (in_array($other, [null, 'succeeded'], true)) {
             $store->integration->update(['health' => 'healthy', 'last_error' => null, 'checked_at' => now()]);
             Trouble::over($store->integration, $store->name, "/connect/{$store->platform}");
+        }
+        if ($run->resource === 'orders' && $connector instanceof ShopifyConnector) {
+            rescue(fn () => $catalog->saveBaskets($store, $connector->fetchBaskets($store->integration)));
         }
         if ($run->resource === 'products') {
             // The public copy of the shop is replaced, then approved changes that waited for it can go out.

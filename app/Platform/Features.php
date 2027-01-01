@@ -19,6 +19,8 @@ class Features
         'review' => ['Product page check', 'Why visitors may not buy on a product page'],
         'long' => ['Blog posts, landing pages and video scripts', 'Long texts that use 2 or 3 AI credits each'],
         'hooks' => ['Automations started from outside', 'Another system can start an automation with a secret web address'],
+        'returning' => ['Returning customers', 'Who buys again, groups of customers, and e-mails to one group'],
+        'automails' => ['Automatic e-mails', 'Welcome, forgotten basket, thank you, time for more and win-back'],
         'ask' => ['Questions about the shop', 'Answers to questions from the figures of the shop'],
     ];
 

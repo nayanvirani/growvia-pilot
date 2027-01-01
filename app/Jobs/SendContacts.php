@@ -2,13 +2,13 @@
 
 namespace App\Jobs;
 
-use App\Channels\MailchimpChannel;
+use App\Channels\Channels;
 use App\Models\ChannelAccount;
 use App\Models\Contact;
 use App\Stores\ConnectorException;
 use App\Support\Audit;
 
-/** Adds people who agreed to one Mailchimp audience. People already in it, also those who unsubscribed there, are not changed. */
+/** Adds people who agreed to one audience in Mailchimp or Klaviyo. People already in it, also those who unsubscribed there, are not changed. */
 class SendContacts extends TenantJob
 {
     /** @var array{int, int} Added and refused in the parts before this one */
@@ -21,7 +21,7 @@ class SendContacts extends TenantJob
 
     protected function process(): void
     {
-        $account = ChannelAccount::where('provider', 'mailchimp')->where('status', 'connected')->find($this->recordId);
+        $account = ChannelAccount::whereIn('provider', Channels::EMAIL)->where('status', 'connected')->find($this->recordId);
         if (! $account) {
             return;
         }
@@ -29,7 +29,7 @@ class SendContacts extends TenantJob
         $started = now();
         try {
             $all = Contact::toSend($this->audience, $this->group)->chunkById(500, function ($people) use ($account, $started, &$added, &$refused) {
-                $result = app(MailchimpChannel::class)->addMembers($account, $this->audience, $people->all());
+                $result = app(Channels::class)->mailer($account->provider)->addMembers($account, $this->audience, $people->all());
                 $added += $result['added'];
                 $refused += $result['refused'];
                 Contact::whereIn('id', $people->modelKeys())->update(['sent_to' => $this->audience, 'sent_at' => now()]);
@@ -37,7 +37,7 @@ class SendContacts extends TenantJob
                 return ! $this->timeUp($started);
             });
         } catch (ConnectorException $e) {
-            Audit::alert("Not every customer was sent to Mailchimp: {$e->getMessage()}", 'error', '/customers');
+            Audit::alert("Not every customer was sent: {$e->getMessage()}", 'error', '/customers');
 
             return;
         }
@@ -49,7 +49,7 @@ class SendContacts extends TenantJob
             return;
         }
         Audit::log('contacts.sent', $this->name, ['added' => $added, 'not_added' => $refused]);
-        Audit::alert("{$added} customers were added to {$this->name}.".($refused ? " {$refused} were not, because they are already in it or Mailchimp refused them." : ''), 'info', '/customers');
+        Audit::alert("{$added} customers were added to {$this->name}.".($refused ? " {$refused} were not, because they are already in it or were refused there." : ''), 'info', '/customers');
     }
 
     protected function interrupted(): void

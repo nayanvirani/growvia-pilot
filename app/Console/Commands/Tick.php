@@ -10,12 +10,14 @@ use App\Jobs\ExecuteApproval;
 use App\Jobs\RepeatResearch;
 use App\Jobs\RunAgent;
 use App\Jobs\RunWorkflow;
+use App\Jobs\SendAutoMails;
 use App\Jobs\SendWeeklyReport;
 use App\Jobs\SyncChannel;
 use App\Jobs\WatchCompetitor;
 use App\Leads\Leads;
 use App\Models\AgentRun;
 use App\Models\Approval;
+use App\Models\AutoMail;
 use App\Models\Campaign;
 use App\Models\ChannelAccount;
 use App\Models\Competitor;
@@ -133,6 +135,9 @@ class Tick extends Command
             }
             foreach ((clone $usable)->whereNotNull('progress')->select('*')->get() as $tenant) {
                 rescue(fn () => $context->run($tenant, fn () => (new Progress($tenant))->monthly()));
+            }
+            foreach ($on(AutoMail::class)->where('active', true)->distinct()->pluck('tenant_id') as $id) {
+                SendAutoMails::dispatch($id);
             }
             $selling = $in(Order::class)->where('placed_at', '>=', now()->subDays(28))->select('tenant_id');
             foreach (Tenant::whereIn('id', $selling)->with('plan')->get() as $tenant) {

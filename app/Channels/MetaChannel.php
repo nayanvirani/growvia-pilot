@@ -10,7 +10,7 @@ class MetaChannel implements Channel
 {
     use ApiCalls;
 
-    public function authorizeUrl(string $state, string $redirect): string
+    public function authorizeUrl(string $state, string $redirect, string $verifier = ''): string
     {
         return 'https://www.facebook.com/'.config('growvia.meta.version').'/dialog/oauth?'.http_build_query([
             'client_id' => config('growvia.meta.client_id'), 'redirect_uri' => $redirect, 'state' => $state, 'response_type' => 'code', 'scope' => 'pages_show_list,pages_manage_posts,pages_read_engagement,ads_read',
@@ -18,7 +18,7 @@ class MetaChannel implements Channel
         ]);
     }
 
-    public function connect(string $code, string $redirect): array
+    public function connect(string $code, string $redirect, string $verifier = ''): array
     {
         $app = ['client_id' => config('growvia.meta.client_id'), 'client_secret' => config('growvia.meta.client_secret')];
         $exchange = fn (array $params) => $this->call('Meta', fn ($http) => $http->get($this->url('/oauth/access_token'), $app + $params));

@@ -21,6 +21,21 @@ class Contacts
 
     public function __construct(private TenantContext $context) {}
 
+    /** What the shop says about one customer. A yes never brings back somebody who said no here. */
+    public static function heard(string $email, ?string $name, bool $agreed): void
+    {
+        $email = mb_strtolower(trim($email));
+        if (mb_strlen($email) > 190 || ! filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            return;
+        }
+        $known = Contact::where('email', $email)->first();
+        if (! $known) {
+            $agreed && Contact::create(['email' => $email, 'name' => Str::limit((string) $name, 250, '') ?: null, 'status' => 'subscribed', 'consent_at' => now(), 'source' => 'shop']);
+        } elseif ($agreed ? $known->status === 'no_consent' : $known->status === 'subscribed') {
+            $known->update($agreed ? ['status' => 'subscribed', 'consent_at' => now(), 'source' => 'shop'] : ['status' => 'unsubscribed', 'consent_at' => null]);
+        }
+    }
+
     /** @return array{saved: int, subscribed: int, skipped: int, has_consent: bool} */
     public function import(UploadedFile $file): array
     {
@@ -56,7 +71,7 @@ class Contacts
                     default => $old->status ?? 'no_consent',
                 };
                 $subscribed += $status === 'subscribed' ? 1 : 0;
-                $save[] = ['tenant_id' => $this->context->id(), 'email' => $email, 'name' => $p['name'], 'country' => $p['country'], 'orders' => $p['orders'], 'status' => $status, 'consent_at' => $status === 'subscribed' ? ($old->consent_at ?? $now) : null, 'created_at' => $now, 'updated_at' => $now];
+                $save[] = ['tenant_id' => $this->context->id(), 'email' => $email, 'buyer' => Buyer::key($this->context->id(), $email), 'name' => $p['name'], 'country' => $p['country'], 'orders' => $p['orders'], 'status' => $status, 'consent_at' => $status === 'subscribed' ? ($old->consent_at ?? $now) : null, 'created_at' => $now, 'updated_at' => $now];
             }
             Contact::upsert($save, ['tenant_id', 'email'], ['name', 'country', 'orders', 'status', 'consent_at', 'updated_at']);
         }

@@ -31,7 +31,7 @@ class ShopifyConnector implements Connector, PriceWriter
     {
         return "https://{$shop}/admin/oauth/authorize?".http_build_query([
             'client_id' => config('growvia.shopify.client_id'),
-            'scope' => config('growvia.shopify.scopes'),
+            'scope' => implode(',', array_unique([...preg_split('/[\s,]+/', (string) config('growvia.shopify.scopes'), -1, PREG_SPLIT_NO_EMPTY), ...(config('growvia.shopify.customers') ? ['read_customers'] : [])])),
             'redirect_uri' => url('/integrations/shopify/callback'),
             'state' => $state,
         ]);
@@ -81,15 +81,17 @@ class ShopifyConnector implements Connector, PriceWriter
 
     public function fetchOrders(Integration $integration, ?string $cursor, ?CarbonInterface $since): Page
     {
-        $data = $this->pageOf($integration, 'orders', <<<'GQL'
+        $customer = $this->knowsCustomers($integration) ? 'customer { '.self::CUSTOMER.' }' : '';
+        $data = $this->pageOf($integration, 'orders', str_replace('#customer', $customer, <<<'GQL'
             query($first: Int!, $after: String, $query: String) {
               orders(first: $first, after: $after, query: $query) {
                 pageInfo { hasNextPage endCursor }
-                nodes { id createdAt displayFinancialStatus currentTotalPriceSet { shopMoney { amount currencyCode } }
+                nodes { id #customer
+                  createdAt displayFinancialStatus currentTotalPriceSet { shopMoney { amount currencyCode } }
                   lineItems(first: 50) { nodes { title quantity currentQuantity product { id } discountedTotalSet { shopMoney { amount } } } } }
               }
             }
-            GQL, $cursor, $since);
+            GQL), $cursor, $since);
 
         return new Page(array_map(fn ($o) => [
             'external_id' => $o['id'],
@@ -97,9 +99,39 @@ class ShopifyConnector implements Connector, PriceWriter
             'currency' => $o['currentTotalPriceSet']['shopMoney']['currencyCode'],
             'status' => strtolower($o['displayFinancialStatus'] ?? 'unknown'),
             'placed_at' => $o['createdAt'],
+            ...(array_key_exists('customer', $o) ? self::person($o['customer']) : []),
             // The sum still includes returned pieces, so only the part that was kept counts.
             'lines' => array_map(fn ($l) => ['product_ref' => $l['product']['id'] ?? null, 'title' => $l['title'], 'quantity' => $l['currentQuantity'], 'total' => round($l['discountedTotalSet']['shopMoney']['amount'] * $l['currentQuantity'] / max(1, $l['quantity']), 2)], $o['lineItems']['nodes'] ?? []),
         ], $data['nodes']), $data['pageInfo']['hasNextPage'] ? $data['pageInfo']['endCursor'] : null);
+    }
+
+    private const CUSTOMER = 'displayName defaultEmailAddress { emailAddress marketingState }';
+
+    /** Shopify must have approved the app for customer data, and the shop must have allowed it. Asking without that would stop all orders. */
+    private function knowsCustomers(Integration $integration): bool
+    {
+        return config('growvia.shopify.customers') && in_array('read_customers', $integration->scopes ?? [], true);
+    }
+
+    /** @return array{email: ?string, name: ?string, agreed: ?bool} "agreed" is null when the person never said yes or no */
+    private static function person(?array $c): array
+    {
+        $mail = $c['defaultEmailAddress'] ?? [];
+
+        return ['email' => $mail['emailAddress'] ?? null, 'name' => $c['displayName'] ?? null, 'agreed' => match ($mail['marketingState'] ?? '') {
+            'SUBSCRIBED' => true, 'UNSUBSCRIBED' => false, default => null
+        }];
+    }
+
+    /** Baskets left in the last two days by people with an e-mail address. */
+    public function fetchBaskets(Integration $integration): array
+    {
+        if (! $this->knowsCustomers($integration)) {
+            return [];
+        }
+        $rows = $this->graphql($integration, 'query($query: String) { abandonedCheckouts(first: 100, sortKey: CREATED_AT, reverse: true, query: $query) { nodes { id updatedAt completedAt customer { '.self::CUSTOMER.' } } } }', ['query' => 'created_at:>='.now()->subDays(2)->utc()->format('Y-m-d\TH:i:s\Z')])['abandonedCheckouts']['nodes'];
+
+        return array_map(fn ($b) => ['external_id' => $b['id'], 'left_at' => $b['updatedAt'], 'done' => $b['completedAt'] !== null] + self::person($b['customer']), $rows);
     }
 
     public function publishProduct(Integration $integration, Product $product, array $changes): void

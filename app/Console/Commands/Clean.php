@@ -32,6 +32,9 @@ class Clean extends Command
         DB::table('provider_checks')->where('created_at', '<', now()->subDays(180))->delete();
         DB::table('provider_usage')->where('day', '<', now()->subMonths(13)->toDateString())->delete();
 
+        DB::table('baskets')->where('left_at', '<', now()->subDays(30))->delete();
+        DB::table('group_mail_people')->where('created_at', '<', now()->subMonths(13))->delete();
+
         $done = [];
         foreach (['leads', 'contacts', 'orders', 'activity', 'ai'] as $kind) {
             $months = (int) config("growvia.retention.{$kind}");

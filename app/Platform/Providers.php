@@ -9,9 +9,12 @@ class Providers
 {
     public const STORES = ['shopify', 'woocommerce', 'etsy', 'alibaba'];
 
-    public const CHANNELS = ['meta', 'google', 'pinterest', 'mailchimp'];
+    public const CHANNELS = ['meta', 'google', 'pinterest', 'mailchimp', 'klaviyo'];
 
-    private const NAMES = ['shopify' => 'Shopify', 'woocommerce' => 'WooCommerce', 'etsy' => 'Etsy', 'alibaba' => 'Alibaba.com', 'meta' => 'Facebook', 'google' => 'Google', 'pinterest' => 'Pinterest', 'mailchimp' => 'Mailchimp', 'directory' => 'The business directory'];
+    /** Connected by signing in at the other website. */
+    public const SIGN_IN = ['shopify', 'etsy', 'alibaba', ...self::CHANNELS];
+
+    private const NAMES = ['shopify' => 'Shopify', 'woocommerce' => 'WooCommerce', 'etsy' => 'Etsy', 'alibaba' => 'Alibaba.com', 'meta' => 'Facebook', 'google' => 'Google', 'pinterest' => 'Pinterest', 'mailchimp' => 'Mailchimp', 'klaviyo' => 'Klaviyo', 'directory' => 'The business directory'];
 
     public static function configured(string $provider): bool
     {

@@ -6,10 +6,10 @@ use App\Models\ChannelAccount;
 
 interface Channel
 {
-    public function authorizeUrl(string $state, string $redirect): string;
+    public function authorizeUrl(string $state, string $redirect, string $verifier = ''): string;
 
     /** @return array{external_id: string, name: string, credentials: array, expires_at: mixed} */
-    public function connect(string $code, string $redirect): array;
+    public function connect(string $code, string $redirect, string $verifier = ''): array;
 
     /**
      * What the account offers, by kind.

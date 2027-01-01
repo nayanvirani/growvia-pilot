@@ -10,12 +10,12 @@ class PinterestChannel implements Channel
 {
     use ApiCalls;
 
-    public function authorizeUrl(string $state, string $redirect): string
+    public function authorizeUrl(string $state, string $redirect, string $verifier = ''): string
     {
         return 'https://www.pinterest.com/oauth/?'.http_build_query(['client_id' => config('growvia.pinterest.client_id'), 'redirect_uri' => $redirect, 'response_type' => 'code', 'scope' => 'boards:read,pins:read,pins:write,user_accounts:read', 'state' => $state]);
     }
 
-    public function connect(string $code, string $redirect): array
+    public function connect(string $code, string $redirect, string $verifier = ''): array
     {
         $tokens = $this->grant(['grant_type' => 'authorization_code', 'code' => $code, 'redirect_uri' => $redirect]);
         $me = $this->call('Pinterest', fn ($http) => $http->withToken($tokens['credentials']['access_token'])->get($this->url('/user_account')));

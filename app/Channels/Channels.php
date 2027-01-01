@@ -3,6 +3,7 @@
 namespace App\Channels;
 
 use App\Catalog\ProductPages;
+use App\Contacts\GroupMails;
 use App\Growth\Ads;
 use App\Models\CampaignMetric;
 use App\Models\ChannelAccount;
@@ -18,19 +19,58 @@ use Illuminate\Support\Facades\DB;
 /** Marketing accounts: connecting, choosing where to publish, publishing and reading results. */
 class Channels
 {
-    /** Which kind of account publishes which kind of content. */
-    public const FOR_TYPE = ['social_caption' => 'meta', 'pin' => 'pinterest', 'email' => 'mailchimp'];
+    /** Which accounts a kind of content goes to by itself. The first one is the usual one. */
+    public const FOR_TYPE = ['social_caption' => ['meta'], 'pin' => ['pinterest'], 'email' => self::EMAIL];
+
+    /** Accounts for posts. A person may choose any of them for a post or a Pin. */
+    public const POSTS = ['meta', 'pinterest'];
+
+    /** Accounts that send e-mails. */
+    public const EMAIL = ['mailchimp', 'klaviyo'];
 
     public function channel(string $provider): Channel
     {
         return match ($provider) {
-            'meta' => app(MetaChannel::class), 'google' => app(GoogleChannel::class), 'pinterest' => app(PinterestChannel::class), 'mailchimp' => app(MailchimpChannel::class),
+            'meta' => app(MetaChannel::class), 'google' => app(GoogleChannel::class), 'pinterest' => app(PinterestChannel::class), 'mailchimp' => app(MailchimpChannel::class), 'klaviyo' => app(KlaviyoChannel::class),
         };
     }
 
-    public function connect(string $provider, string $code, string $redirect): ChannelAccount
+    public function mailer(string $provider): Channel&SendsToGroups
     {
-        $data = $this->channel($provider)->connect($code, $redirect);
+        $channel = $this->channel($provider);
+
+        return $channel instanceof SendsToGroups ? $channel : throw new UserError('E-mails can only go to an audience in Mailchimp or Klaviyo.');
+    }
+
+    /** The account and the audience the owner chose for e-mails. @return array{ChannelAccount, array{id: string, name: string}}|null */
+    public function sender(): ?array
+    {
+        foreach (ChannelAccount::whereIn('provider', self::EMAIL)->where('status', 'connected')->orderBy('id')->get() as $account) {
+            if ($target = array_find($account->options['publish'] ?? [], fn ($t) => $t['id'] === ($account->selected['publish'] ?? null))) {
+                return [$account, $target];
+            }
+        }
+
+        return null;
+    }
+
+    /** @return list<string> Accounts a person may choose for this kind of text */
+    public static function allowed(string $type): array
+    {
+        return in_array($type, ['social_caption', 'pin'], true) ? self::POSTS : self::FOR_TYPE[$type] ?? [];
+    }
+
+    /** The account a text of this kind would use: a connected one, or the first that is switched on. */
+    public static function usual(string $type): ?string
+    {
+        $all = self::FOR_TYPE[$type] ?? [];
+
+        return ChannelAccount::whereIn('provider', $all)->orderByRaw("CASE WHEN status = 'connected' THEN 0 ELSE 1 END")->orderBy('id')->value('provider') ?? array_find($all, Providers::ready(...)) ?? $all[0] ?? null;
+    }
+
+    public function connect(string $provider, string $code, string $redirect, string $verifier = ''): ChannelAccount
+    {
+        $data = $this->channel($provider)->connect($code, $redirect, $verifier);
         $account = ChannelAccount::updateOrCreate(['provider' => $provider, 'external_id' => $data['external_id']], $data + ['status' => 'connected', 'last_error' => null] + Trouble::FINE);
         Audit::log('channel.connected', $account->name, ['provider' => $provider]);
         $this->refresh($account);
@@ -76,8 +116,9 @@ class Channels
     /** The place the owner chose for this kind of content, or null while nothing is connected or chosen. */
     public function defaultDestination(ContentItem $item): ?array
     {
-        $provider = self::FOR_TYPE[$item->type] ?? null;
-        foreach ($provider ? ChannelAccount::where('provider', $provider)->where('status', 'connected')->get() : [] as $account) {
+        $providers = self::FOR_TYPE[$item->type] ?? [];
+        $accounts = ChannelAccount::whereIn('provider', $providers)->where('status', 'connected')->orderBy('id')->get()->sortBy(fn ($a) => array_search($a->provider, $providers, true));
+        foreach ($accounts as $account) {
             if ($target = $account->selected['publish'] ?? null) {
                 return $this->destination($item, ['account_id' => $account->id, 'target' => $target]);
             }
@@ -106,8 +147,8 @@ class Channels
         if (! isset(self::FOR_TYPE[$item->type])) {
             throw new UserError('This kind of text is not published to channels.');
         }
-        if (($item->type === 'email') !== ($account->provider === 'mailchimp')) {
-            throw new UserError($item->type === 'email' ? 'E-mails can only go to a Mailchimp audience.' : 'Only e-mails can go to Mailchimp.');
+        if (! in_array($account->provider, self::allowed($item->type), true)) {
+            throw new UserError($item->type === 'email' ? 'E-mails can only go to an audience in Mailchimp or Klaviyo.' : 'This kind of text cannot go to '.Providers::name($account->provider).'.');
         }
         $image = $input['image_url'] ?? $item->meta['image_url'] ?? $item->product?->images[0] ?? null;
         if ($account->provider === 'pinterest' && ! $image) {
@@ -125,7 +166,7 @@ class Channels
         }
         Providers::assertReady($account->provider);
         try {
-            return $this->channel($account->provider)->publish($account, $payload);
+            return isset($payload['group']) ? app(GroupMails::class)->send($this->mailer($account->provider), $account, $payload) : $this->channel($account->provider)->publish($account, $payload);
         } catch (ConnectorException $e) {
             $this->failed($account, $e);
             // Without an answer the post may still exist, and trying again could publish it twice.

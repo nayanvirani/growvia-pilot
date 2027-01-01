@@ -4,6 +4,7 @@ namespace App\Guard;
 
 use App\Agent\Agent;
 use App\Catalog\Prices;
+use App\Channels\Channels;
 use App\Models\Approval;
 use App\Models\ContentItem;
 use App\Models\Product;
@@ -43,7 +44,7 @@ class Rules
     {
         return match ($approval->action_type) {
             'publish_product', 'restore_product' => 'listings', 'change_price' => 'prices', 'send_outreach' => 'messages',
-            'publish_channel' => $approval->needs === 'mailchimp' ? 'emails' : 'posts', default => 'drafts',
+            'publish_channel' => in_array($approval->needs, Channels::EMAIL, true) ? 'emails' : 'posts', default => 'drafts',
         };
     }
 
@@ -76,7 +77,7 @@ class Rules
         $now = $at = CarbonImmutable::now($this->context->tenant()->timezone);
         $email = self::kind($approval) === 'emails';
         $sent = fn () => Approval::where('action_type', 'publish_channel')->whereKeyNot($approval->id)->whereIn('status', ['executed', 'executing'])
-            ->when($email, fn ($q) => $q->where('needs', 'mailchimp')->where('payload->target', $approval->payload['target'] ?? null), fn ($q) => $q->where(fn ($w) => $w->where('needs', '!=', 'mailchimp')->orWhereNull('needs')));
+            ->when($email, fn ($q) => $q->whereIn('needs', Channels::EMAIL)->where('payload->target', $approval->payload['target'] ?? null), fn ($q) => $q->where(fn ($w) => $w->whereNotIn('needs', Channels::EMAIL)->orWhereNull('needs')));
         if ($email) {
             $week = $sent()->where('updated_at', '>', $now->subDays(7)->utc())->orderByDesc('updated_at')->limit(max(1, $limits['emails_week']))->pluck('updated_at');
             if ($week->count() >= max(1, $limits['emails_week'])) {
@@ -87,6 +88,19 @@ class Rules
         }
 
         return $this->afterQuiet($at, $limits);
+    }
+
+    /** Whether nothing may go out at this hour. */
+    public function quiet(): bool
+    {
+        $now = CarbonImmutable::now($this->context->tenant()->timezone);
+
+        return $this->afterQuiet($now, $this->limits())->gt($now);
+    }
+
+    public function emailsAWeek(): int
+    {
+        return max(1, (int) $this->limits()['emails_week']);
     }
 
     private function afterQuiet(CarbonImmutable $at, array $limits): CarbonImmutable

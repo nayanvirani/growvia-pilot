@@ -89,6 +89,7 @@ class Settings
             ],
             'shopify' => $app('shopify') + [
                 'growvia.shopify.version' => ['type' => 'text', 'label' => 'API version', 'required' => true, 'pattern' => '/^\d{4}-\d{2}$/'],
+                'growvia.shopify.customers' => ['type' => 'bool', 'label' => 'Recognise returning customers'],
                 'growvia.shopify.scopes' => ['type' => 'text', 'label' => 'Scopes', 'required' => true],
             ],
             'woocommerce' => ['growvia.woocommerce.enabled' => ['type' => 'bool', 'label' => 'Available to workspaces']],
@@ -105,6 +106,7 @@ class Settings
             ],
             'pinterest' => $app('pinterest') + ['growvia.pinterest.base_url' => ['type' => 'url', 'label' => 'API address', 'required' => true]],
             'mailchimp' => $app('mailchimp'),
+            'klaviyo' => $app('klaviyo') + ['growvia.klaviyo.version' => ['type' => 'text', 'label' => 'API version', 'required' => true, 'pattern' => '/^\d{4}-\d{2}-\d{2}$/']],
             'directory' => [
                 'growvia.directory.enabled' => ['type' => 'bool', 'label' => 'Available to workspaces'],
                 'growvia.directory.endpoint' => ['type' => 'url', 'label' => 'Overpass address'],

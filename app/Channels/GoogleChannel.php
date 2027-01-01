@@ -13,7 +13,7 @@ class GoogleChannel implements Channel
 
     private const TOKEN = 'https://oauth2.googleapis.com/token';
 
-    public function authorizeUrl(string $state, string $redirect): string
+    public function authorizeUrl(string $state, string $redirect, string $verifier = ''): string
     {
         $scopes = ['openid', 'email', 'https://www.googleapis.com/auth/analytics.readonly'];
         if (config('growvia.google.ads')) {
@@ -23,7 +23,7 @@ class GoogleChannel implements Channel
         return 'https://accounts.google.com/o/oauth2/v2/auth?'.http_build_query(['client_id' => config('growvia.google.client_id'), 'redirect_uri' => $redirect, 'response_type' => 'code', 'scope' => implode(' ', $scopes), 'access_type' => 'offline', 'prompt' => 'consent', 'state' => $state]);
     }
 
-    public function connect(string $code, string $redirect): array
+    public function connect(string $code, string $redirect, string $verifier = ''): array
     {
         $tokens = $this->grant(['grant_type' => 'authorization_code', 'code' => $code, 'redirect_uri' => $redirect]);
         $me = $this->call('Google', fn ($http) => $http->withToken($tokens['credentials']['access_token'])->get('https://openidconnect.googleapis.com/v1/userinfo'));

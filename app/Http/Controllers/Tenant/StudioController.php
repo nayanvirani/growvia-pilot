@@ -9,6 +9,8 @@ use App\Approvals\Approvals;
 use App\Campaigns\Campaigns;
 use App\Catalog\Facts;
 use App\Channels\Channels;
+use App\Contacts\GroupMails;
+use App\Contacts\Returning;
 use App\Http\Controllers\Controller;
 use App\Models\Approval;
 use App\Models\BrandProfile;
@@ -122,15 +124,17 @@ class StudioController extends Controller
 
     public function show(ContentItem $item)
     {
-        $wanted = Channels::FOR_TYPE[$item->type] ?? null;
+        $wanted = isset($item->meta['auto']) ? null : Channels::usual($item->type);
+        $group = $item->meta['group'] ?? null;
 
         return $item->load('product:id,title,url,images', 'campaign:id,name')->toArray() + [
             'open_approval' => Approval::where('content_item_id', $item->id)->whereIn('status', ['pending', 'waiting', 'approved', 'failed'])->latest('id')->first(['id', 'status', 'needs', 'error', 'note']),
             'translations' => ContentItem::where('parent_id', $item->id)->latest('id')->get(['id', 'title', 'status', 'meta'])->filter(fn ($t) => isset($t->meta['language']))->map(fn ($t) => $t->only(['id', 'title', 'status']) + ['language' => $t->meta['language']])->values(),
             'rating' => $item->prompt_version ? Ratings::mine($item, request()->user())?->only(['good', 'reasons', 'note']) : null,
             'comments' => Comments::of($item), 'versions' => Versions::of($item),
+            'auto' => $item->meta['auto'] ?? null, 'group' => $group && isset(Returning::GROUPS[$group]) ? ['name' => Returning::GROUPS[$group][0], 'people' => $item->status === 'published' ? null : app(GroupMails::class)->count($group)] : null,
             'provider' => $wanted, 'pictures' => $this->pictures->of($item), 'can_make_pictures' => Pictures::ready(), 'picture_credits' => (int) config('growvia.ai.picture_credits'), 'ai_picture' => Pictures::isAi($item->meta['image_url'] ?? null),
-            'places' => $wanted ? ChannelAccount::where('status', 'connected')->whereIn('provider', $item->type === 'email' ? ['mailchimp'] : ['meta', 'pinterest'])->get()->flatMap(fn ($a) => array_map(fn ($t) => ['account_id' => $a->id, 'provider' => $a->provider, 'target' => $t['id'], 'name' => $t['name'], 'default' => ($a->selected['publish'] ?? null) === $t['id']], $a->options['publish'] ?? []))->values() : [],
+            'places' => $wanted ? ChannelAccount::where('status', 'connected')->whereIn('provider', Channels::allowed($item->type))->get()->flatMap(fn ($a) => array_map(fn ($t) => ['account_id' => $a->id, 'provider' => $a->provider, 'target' => $t['id'], 'name' => $t['name'], 'default' => ($a->selected['publish'] ?? null) === $t['id']], $a->options['publish'] ?? []))->values() : [],
         ];
     }
 

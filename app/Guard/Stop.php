@@ -2,6 +2,7 @@
 
 namespace App\Guard;
 
+use App\Channels\Channels;
 use App\Models\AgentRun;
 use App\Models\Approval;
 use App\Models\ContentItem;
@@ -61,7 +62,7 @@ class Stop
         return [
             'stopped_at' => $tenant->stopped_at, 'stopped_by' => $tenant->stopped_by, 'by_provider' => (bool) config('growvia.stopped'),
             'agents' => AgentRun::whereIn('status', ['queued', 'running'])->get(['id', 'title']), 'automations' => Workflow::where('status', 'active')->count(),
-            'planned' => $planned->map(fn ($a) => ['id' => $a->id, 'title' => $a->title, 'email' => $a->needs === 'mailchimp', 'at' => $a->payload['publish_at'] ?? null])->sortBy('at')->values(),
+            'planned' => $planned->map(fn ($a) => ['id' => $a->id, 'title' => $a->title, 'email' => in_array($a->needs, Channels::EMAIL, true), 'at' => $a->payload['publish_at'] ?? null])->sortBy('at')->values(),
         ];
     }
 

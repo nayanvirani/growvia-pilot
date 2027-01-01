@@ -2,12 +2,17 @@
 
 namespace App\Http\Controllers\Tenant;
 
+use App\Channels\Channels;
 use App\Contacts\Contacts;
+use App\Contacts\Returning;
 use App\Guard\Rules;
 use App\Http\Controllers\Controller;
 use App\Jobs\SendContacts;
+use App\Models\Basket;
 use App\Models\ChannelAccount;
 use App\Models\Contact;
+use App\Models\GroupMailPerson;
+use App\Models\Order;
 use App\Reports\Metrics;
 use App\Support\Audit;
 use App\Support\Csv;
@@ -26,7 +31,7 @@ class ContactController extends Controller
             'page' => Contact::filtered($this->filters($request))->latest('id')->paginate(30, ['id', 'email', 'name', 'country', 'status', 'orders', 'sent_at']),
             'counts' => Metrics::counts(Contact::class, ['total' => '1 = 1', 'subscribed' => "status = 'subscribed'", 'unsubscribed' => "status = 'unsubscribed'", 'repeat_buyers' => 'orders > 1']),
             'countries' => Contact::whereNotNull('country')->groupBy('country')->selectRaw('country, COUNT(*) as n')->orderByDesc('n')->orderBy('country')->limit(100)->toBase()->get(),
-            'audiences' => ChannelAccount::where('provider', 'mailchimp')->where('status', 'connected')->get()->flatMap(fn ($a) => array_map(fn ($l) => ['account_id' => $a->id, 'id' => $l['id'], 'name' => $l['name']], $a->options['publish'] ?? []))->values(),
+            'audiences' => ChannelAccount::whereIn('provider', Channels::EMAIL)->where('status', 'connected')->get()->flatMap(fn ($a) => array_map(fn ($l) => ['account_id' => $a->id, 'id' => $l['id'], 'name' => $l['name'], 'provider' => $a->provider], $a->options['publish'] ?? []))->values(),
         ];
     }
 
@@ -57,9 +62,9 @@ class ContactController extends Controller
         $status = $was === 'unsubscribed' ? $was : ($data['agreed'] ? 'subscribed' : ($was === 'subscribed' ? 'unsubscribed' : 'no_consent'));
         $values = ['email' => $data['email'], 'name' => $data['name'] ?? null, 'country' => $data['country'] ?? null, 'orders' => $data['orders'] ?? 0, 'status' => $status, 'consent_at' => $status === 'subscribed' ? ($contact?->consent_at ?? now()) : null];
         if (! $new && $contact->email !== $data['email']) {
-            $values += ['sent_to' => null, 'sent_at' => null]; // Mailchimp only knows the old address.
+            $values += ['sent_to' => null, 'sent_at' => null]; // The e-mail service only knows the old address.
         }
-        $contact = $new ? Contact::create($values) : tap($contact)->update($values);
+        $contact = $new ? Contact::create($values + ['source' => 'typed']) : tap($contact)->update($values);
         Audit::log($new ? 'contacts.added' : 'contacts.changed');
 
         return response()->json($contact, $new ? 201 : 200);
@@ -89,7 +94,12 @@ class ContactController extends Controller
 
     public function destroy(Contact $contact)
     {
+        // Without the fingerprint nobody can tell any more who placed the old orders.
+        foreach ([Order::class, GroupMailPerson::class, Basket::class] as $model) {
+            $contact->buyer && ($model === Order::class ? Order::where('buyer', $contact->buyer)->update(['buyer' => null]) : $model::where('buyer', $contact->buyer)->delete());
+        }
         $contact->delete();
+        Returning::forget($this->context->id());
         Audit::log('contacts.deleted');
 
         return response()->noContent();
@@ -100,7 +110,7 @@ class ContactController extends Controller
     {
         app(Rules::class)->assertRunning();
         $data = $request->validate(['account_id' => 'required|integer', 'audience' => 'required|string|max:100', 'confirmed' => 'accepted']);
-        $account = ChannelAccount::where('provider', 'mailchimp')->where('status', 'connected')->findOrFail($data['account_id']);
+        $account = ChannelAccount::whereIn('provider', Channels::EMAIL)->where('status', 'connected')->findOrFail($data['account_id']);
         $list = array_find($account->options['publish'] ?? [], fn ($l) => $l['id'] === $data['audience']) ?? throw new UserError('Choose an audience.');
         $group = array_intersect_key($this->filters($request), ['country' => 1, 'orders' => 1]);
         $count = Contact::toSend($list['id'], $group)->count();

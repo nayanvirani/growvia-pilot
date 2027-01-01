@@ -1,5 +1,6 @@
 <?php
 
+use App\Contacts\AutoMails;
 use App\Http\Controllers\Admin;
 use App\Http\Controllers\OAuthController;
 use App\Http\Controllers\PublicController;
@@ -22,11 +23,13 @@ use App\Http\Controllers\Tenant\PriceController;
 use App\Http\Controllers\Tenant\ProductController;
 use App\Http\Controllers\Tenant\ProgressController;
 use App\Http\Controllers\Tenant\ResearchController;
+use App\Http\Controllers\Tenant\ReturningController;
 use App\Http\Controllers\Tenant\StudioController;
 use App\Http\Controllers\Tenant\SupportController;
 use App\Http\Controllers\Tenant\WorkspaceController;
 use App\Http\Controllers\TwoFactorController;
 use App\Platform\Legal;
+use App\Platform\Providers;
 use Illuminate\Support\Facades\Route;
 
 $twoFactor = function () {
@@ -195,7 +198,7 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['competitor'
             Route::delete('/channels/{account}', 'disconnectChannel');
         });
     });
-    Route::post('/connect/{provider}/start', [OAuthController::class, 'start'])->whereIn('provider', ['shopify', 'etsy', 'alibaba', 'meta', 'google', 'pinterest', 'mailchimp'])->middleware('can.do:stores.manage');
+    Route::post('/connect/{provider}/start', [OAuthController::class, 'start'])->whereIn('provider', Providers::SIGN_IN)->middleware('can.do:stores.manage');
     Route::controller(KeywordController::class)->prefix('keywords')->group(function () {
         Route::get('/', 'index');
         Route::post('/', 'store')->middleware('can.do:content.write');
@@ -265,6 +268,18 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['competitor'
             Route::post('/send', 'send');
             Route::post('/{contact}/unsubscribe', 'unsubscribe');
             Route::delete('/{contact}', 'destroy');
+        });
+    });
+    Route::controller(ReturningController::class)->middleware('can.do:content.write')->group(function () {
+        Route::middleware('feature:returning')->prefix('returning')->group(function () {
+            Route::get('/', 'index');
+            Route::post('/prepare', 'prepare')->middleware('throttle:ai');
+            Route::post('/orders', 'orders')->middleware('can.do:stores.manage');
+        });
+        Route::middleware('feature:automails')->prefix('auto-mails')->group(function () {
+            Route::get('/', 'automatic');
+            Route::post('/{kind}/write', 'write')->middleware('throttle:ai')->whereIn('kind', array_keys(AutoMails::KINDS));
+            Route::put('/{kind}', 'save')->middleware('can.do:approvals.review')->whereIn('kind', array_keys(AutoMails::KINDS));
         });
     });
     Route::controller(StudioController::class)->group(function () {

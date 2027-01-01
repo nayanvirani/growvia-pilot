@@ -27,7 +27,7 @@ use Illuminate\Validation\Rule;
 
 class WorkspaceController extends Controller
 {
-    private const EXPORTED = ['Competitor', 'CompetitorChange', 'PageCheck', 'PageReview', 'ShopFact', 'WeekPlan', 'Question', 'Feedback', 'Experiment', 'Store', 'Product', 'Order', 'OrderItem', 'BrandProfile', 'ResearchProject', 'Icp', 'Lead', 'LeadSource', 'LeadEvent', 'Suppression', 'Campaign', 'CampaignMetric', 'Payment', 'ContentItem', 'Task', 'Workflow', 'WorkflowVersion', 'Approval', 'Report', 'AgentRun', 'AiUsage', 'Contact', 'CreditTopup', 'Picture', 'SupportRequest', 'ContentComment', 'ContentVersion', 'MonthFigure', 'TextRating', 'Keyword'];
+    private const EXPORTED = ['Competitor', 'CompetitorChange', 'PageCheck', 'PageReview', 'ShopFact', 'WeekPlan', 'Question', 'Feedback', 'Experiment', 'Store', 'Product', 'Order', 'OrderItem', 'BrandProfile', 'ResearchProject', 'Icp', 'Lead', 'LeadSource', 'LeadEvent', 'Suppression', 'Campaign', 'CampaignMetric', 'Payment', 'ContentItem', 'Task', 'Workflow', 'WorkflowVersion', 'Approval', 'Report', 'AgentRun', 'AiUsage', 'Contact', 'GroupMail', 'GroupMailPerson', 'AutoMail', 'Basket', 'CreditTopup', 'Picture', 'SupportRequest', 'ContentComment', 'ContentVersion', 'MonthFigure', 'TextRating', 'Keyword'];
 
     public function __construct(private TenantContext $context) {}
 

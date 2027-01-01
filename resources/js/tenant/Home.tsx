@@ -63,7 +63,7 @@ export function Home() {
                                 <Card title="Connections" action={<Link className="link" to="/connect">All</Link>}>
                                     <Rows>
                                         {d.connections.map((c, i) => <Line key={i} title={c.name} text={`${PROVIDERS[c.kind] ?? c.kind}${c.at ? `, ${when(c.at)}` : ''}`}>{c.status === 'connected' ? <Pill tone="ok">Working</Pill> : <Button to={`/connect/${c.kind}`}>Fix it</Button>}</Line>)}
-                                        {!d.connections.some((c) => ['meta', 'pinterest', 'mailchimp', 'google'].includes(c.kind)) && <Line title="Marketing channel" text="Not connected"><Button to="/connect">Connect</Button></Line>}
+                                        {!d.connections.some((c) => ['meta', 'pinterest', 'mailchimp', 'klaviyo', 'google'].includes(c.kind)) && <Line title="Marketing channel" text="Not connected"><Button to="/connect">Connect</Button></Line>}
                                     </Rows>
                                 </Card>
                                 <Card title="Your week">

@@ -59,6 +59,13 @@ const GUIDES: Record<string, Guide> = {
         where: 'The secret is shown only once, at the bottom of the page after you press **Create**.', once: true, id: 'Client ID', secret: 'Client secret', test: 'Customers can connect right away.', rules: ['Customers may only e-mail people who agreed to it. Mailchimp adds the unsubscribe link.'],
         fix: ['**Lost the secret:** press Edit on the app, then Rotate. The old one stops working.'], tenant: 'mailchimp',
     },
+    klaviyo: {
+        name: 'Klaviyo', about: 'E-mail campaigns', lead: 'For customers who send their e-mails with Klaviyo. About 15 minutes, plus Klaviyo’s review.', callback: true,
+        before: [['Create the app', ['Sign in to Klaviyo and open **Integrations > Developers > Manage apps**.', 'Press **Create app** and give it a name.', 'Copy the client ID and the secret.']]],
+        after: [['Add the permissions', ['accounts:read, campaigns:read, campaigns:write', 'lists:read, lists:write, metrics:read', 'profiles:read, profiles:write', 'templates:read, templates:write']]],
+        where: 'The secret is shown only once. Copy it before you leave the page.', once: true, id: 'Client ID', secret: 'Client secret', test: 'Connect your own Klaviyo account first and send an e-mail to a list with only you in it.',
+        rules: ['Until Klaviyo has reviewed your app, only a few accounts can connect.', 'Adding a customer never changes their consent in Klaviyo. People who unsubscribed there get nothing.'], fix: ['**Invalid scope:** the permissions of the app must match the list in step 3.', '**Return address refused:** compare it letter by letter.'], tenant: 'klaviyo',
+    },
     directory: {
         name: 'Business directory', about: 'OpenStreetMap search', lead: 'Lets workspaces search shops listed in OpenStreetMap.', before: [['Choose an Overpass server', ['The main public server does not allow commercial apps.', 'Run your own, or use a hosting service that allows it.']]], test: 'Search for gift shops in one city to check it.',
         rules: ['Keep the OpenStreetMap credit line visible. The app shows it for you.'], fix: ['**Too large:** ask people to add a city.'],
@@ -92,7 +99,7 @@ export function Providers() {
                             <Card title="E-mail, with automatic switching">{pool(mail.data?.providers)}<Button to="/providers/mail" kind="main">Manage e-mail providers</Button></Card>
                             <Card title="AI agent and leads"><Rows><Line title="AI agent" text="Sets up each workspace">{d.values.agent['growvia.agent.enabled'] ? d.search_ready ? <Pill tone="ok">On</Pill> : <Pill tone="wait">No web search</Pill> : <Pill>Off</Pill>}<Button to="/providers/agent">Manage</Button></Line>{line('directory')}</Rows></Card>
                             <Card title="Stores"><Rows>{['shopify', 'woocommerce', 'etsy', 'alibaba', 'webhooks'].map(line)}</Rows></Card>
-                            <Card title="Marketing channels"><Rows>{['meta', 'google', 'pinterest', 'mailchimp'].map(line)}</Rows></Card>
+                            <Card title="Marketing channels"><Rows>{['meta', 'google', 'pinterest', 'mailchimp', 'klaviyo'].map(line)}</Rows></Card>
                         </Grid>
                     );
                 }}
@@ -125,7 +132,8 @@ function SetupPage({ name, d }: { name: string; d: SettingsData }) {
                 {name === 'alibaba' && <><Note tone="wait">We could not confirm these two addresses in official documents. Compare them with your app console.</Note><Grid min={260}><Field label="API gateway" type="url" {...s.at('alibaba.gateway')} /><Field label="Authorization page" type="url" {...s.at('alibaba.authorize_url')} /></Grid></>}
                 {name === 'pinterest' && <Field label="API address" type="url" {...s.at('pinterest.base_url')} hint="Leave it as it is, unless Pinterest gives you another one" />}
                 {name === 'google' && <Check label="Also read Google Ads results" hint="Needs Google Ads access, see step 2. Analytics works without it" value={s.value('google.ads')} onValue={(v) => s.set('google.ads', v)} />}
-                {['shopify', 'meta', 'google'].includes(name) && (
+                {name === 'shopify' && <Check label="Recognise returning customers" hint="Needs Shopify’s approval for protected customer data (name and e-mail) and the scope read_customers in your app version. Shops must connect again afterwards. Without it, everything else works" value={s.value('shopify.customers')} onValue={(v) => s.set('shopify.customers', v)} />}
+                {['shopify', 'meta', 'google', 'klaviyo'].includes(name) && (
                     <details><summary className="link min-h-8 w-fit">Version settings</summary><div className="flex flex-col gap-3.5 pt-3">
                         <Field label="API version" {...s.at(name === 'google' ? 'google.ads_version' : `${name}.version`)} hint="Change it only when the provider ends the old version" />
                         {name === 'shopify' && <Field label="Scopes" {...s.at('shopify.scopes')} hint="Must match the version you released" />}
