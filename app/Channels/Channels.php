@@ -2,9 +2,12 @@
 
 namespace App\Channels;
 
+use App\Catalog\ProductPages;
+use App\Growth\Ads;
 use App\Models\CampaignMetric;
 use App\Models\ChannelAccount;
 use App\Models\ContentItem;
+use App\Models\Tenant;
 use App\Platform\Providers;
 use App\Platform\Trouble;
 use App\Stores\ConnectorException;
@@ -54,7 +57,11 @@ class Channels
     {
         return $this->guarded($account, function () use ($account) {
             $now = now();
-            $rows = array_map(fn ($r) => ['tenant_id' => $account->tenant_id, 'channel_account_id' => $account->id, 'source' => $r['source'], 'campaign_name' => mb_substr($r['campaign_name'], 0, 250), 'figures' => json_encode($r['figures']), 'created_at' => $now, 'updated_at' => $now], $this->channel($account->provider)->metrics($account));
+            $channel = $this->channel($account->provider);
+            $rows = array_map(fn ($r) => ['tenant_id' => $account->tenant_id, 'channel_account_id' => $account->id, 'source' => $r['source'], 'campaign_name' => mb_substr($r['campaign_name'], 0, 250), 'figures' => json_encode($r['figures']), 'created_at' => $now, 'updated_at' => $now], $channel->metrics($account));
+            if ($channel instanceof GoogleChannel && ! empty($account->selected['analytics'])) {
+                ProductPages::visits($channel->pages($account));
+            }
             DB::transaction(function () use ($account, $rows) {
                 CampaignMetric::where('channel_account_id', $account->id)->delete();
                 foreach (array_chunk($rows, 200) as $chunk) {
@@ -62,6 +69,7 @@ class Channels
                 }
                 $account->update(['synced_at' => now()]);
             });
+            app(Ads::class)->watch(Tenant::findOrFail($account->tenant_id));
         });
     }
 

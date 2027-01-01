@@ -1,0 +1,271 @@
+import { useState } from 'react';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { download, search, useGet, useSend } from '../lib/api';
+import { useForm } from '../lib/form';
+import { many, money, number, when } from '../lib/format';
+import { Bullets, Button, Card, Field, Grid, How, Line, Load, Mut, Note, Out, Page, Pager, Pill, Row, Rows, Select, Split, Table, Tile, type Paged, type Tone } from '../lib/ui';
+import { useMe } from './me';
+import { AreaTabs } from './shared';
+
+/* ---------- profit ---------- */
+type Check = { key: string; name: string; text: string; ok: boolean; link: string };
+type ProfitData = {
+    currency: string; days: number; from: string; pieces: number; sales: number; ready: boolean; checks: Check[]; lines: { key: string; name: string; amount: number }[]; profit: number | null;
+    missing: { id: number; title: string; units: number }[]; missing_count: number; gone: string[]; weak: { id: number; title: string; units: number; margin: number; left: number }[]; other_orders: number; margin_goal: number;
+};
+/** A minus in front of the currency reads better than one behind it. */
+const signed = (n: number, currency: string) => (n < 0 ? `− ${money(-n, currency)}` : money(n, currency));
+
+export function Profit() {
+    const { can } = useMe();
+    const q = useGet<ProfitData>('/profit');
+    return (
+        <Page title="What stays in your pocket" lead={`From sales to profit, for the last ${q.data?.days ?? 30} days.`} actions={can('data.export') && q.data?.ready && <Button href={download('/profit/export')}>Export CSV</Button>}>
+            <AreaTabs area="analytics" open="/analytics/profit" />
+            <Load q={q}>
+                {(d) => (
+                    <>
+                        {d.profit !== null && <Card><span>Profit after products, delivery, fees and ads</span><span className={`text-[36px] leading-tight font-bold ${d.profit < 0 ? 'text-bad' : ''}`}>{signed(d.profit, d.currency)}</span><Mut>{d.profit < 0 ? 'You spent more than you earned.' : `${number(Math.round((100 * d.profit) / d.sales))} of every 100 in sales stay with you.`}</Mut></Card>}
+                        {!d.sales && <Card title="No sales yet"><Mut>No order in {d.currency} came in during the last {d.days} days. Connect your shop to see your profit here.</Mut><Row><Button to="/connect">Open your connections</Button></Row></Card>}
+                        {d.sales > 0 && !d.ready && <Note tone="wait">You sold for <b>{money(d.sales, d.currency)}</b>. The profit is not shown yet, because something is missing. A figure without all costs would look too good.</Note>}
+                        <Split side={
+                            <>
+                                <Card title="How complete is this?"><Rows>{d.checks.map((c) => <Line key={c.key} title={c.name} text={c.text}>{c.ok ? <Pill tone="ok">Complete</Pill> : <Button to={c.link} label={`Add: ${c.name}`}>Add</Button>}</Line>)}</Rows></Card>
+                                {d.weak.length > 0 && <Card title="Least profit for each piece"><Rows>{d.weak.map((p) => <Line key={p.id} title={<Link className="link" to={`/products/${p.id}`}>{p.title}</Link>} text={`${number(p.margin)}% stays, ${many(p.units, 'piece')} sold`}><Button to={`/analytics/what-if?product=${p.id}`} label={`What if for ${p.title}`}>What if</Button></Line>)}</Rows><Mut small>Without ads. Your goal is {number(d.margin_goal)}%.</Mut></Card>}
+                            </>
+                        }>
+                            {d.ready && (
+                                <Card title="From sales to profit">
+                                    <Table head={['', 'Amount', 'Of sales']} rows={[...d.lines, { key: 'profit', name: 'Profit', amount: d.profit! }].map((l) => { const strong = ['sales', 'profit'].includes(l.key); return [l.name, strong ? <b>{signed(l.amount, d.currency)}</b> : signed(l.amount, d.currency), `${number(Math.round((100 * Math.abs(l.amount)) / d.sales))}%`]; })} />
+                                </Card>
+                            )}
+                            {d.missing_count > 0 && (
+                                <Card title={`Cost missing for ${many(d.missing_count, 'sold product')}`} action={<Button kind="main" to="/products/prices?show=unknown">Enter costs</Button>}>
+                                    <Rows>{d.missing.map((m) => <Line key={m.id} title={<Link className="link" to={`/products/${m.id}`}>{m.title}</Link>} text={`${many(m.units, 'piece')} sold`} />)}</Rows>
+                                    {d.missing_count > d.missing.length && <Mut small>And {number(d.missing_count - d.missing.length)} more.</Mut>}
+                                </Card>
+                            )}
+                            <Card title="How it is counted">
+                                <Bullets items={['Cancelled and refunded orders are already left out of the sales.', 'The cost of products is what you enter today, also for older orders.', 'Delivery and fees use the rates you entered under “Check your prices”.', 'Rent, salaries and your own time are not included.', ...(d.gone.length ? [`Sales of products that are no longer in your list are left out, because their cost is not known: ${d.gone.join(', ')}.`] : []), ...(d.other_orders ? [`${many(d.other_orders, 'order')} in another currency than ${d.currency} ${d.other_orders === 1 ? 'is' : 'are'} not included.`] : [])]} />
+                                <Mut small>These figures stay in your workspace. They are never sent to an AI.</Mut>
+                            </Card>
+                        </Split>
+                    </>
+                )}
+            </Load>
+        </Page>
+    );
+}
+
+/* ---------- what if ---------- */
+type Case = { price: number; cost: number | null; units: number };
+type Month = { sales: number; tax: number; goods: number; fees: number; profit: number };
+type Plan = { product: { id: number; title: string; currency: string }; ready: boolean; same_currency: boolean; can_change: boolean; now: Case; new: Case; result: { now: Month; new: Month; need: number | null; loses: boolean } | null };
+type Forecast = { why: string | null; currency?: string; weeks?: number; orders?: number; low: number | null; likely: number | null; high: number | null };
+
+export function WhatIf() {
+    const [params, setParams] = useSearchParams();
+    const f = Object.fromEntries(params) as Record<string, string>;
+    const [words, setWords] = useState('');
+    const [find, setFind] = useState('');
+    const list = useGet<{ page: Paged<{ id: number; title: string }> }>(`/products${search({ search: find })}`).data?.page.data ?? [];
+    const q = useGet<{ plan: Plan | null; forecast: Forecast }>(`/what-if${search(f)}`);
+    const plan = q.data?.plan;
+    const options: [string | number, string][] = [['', 'Choose a product'], ...(plan && !list.some((p) => p.id === plan.product.id) ? [[plan.product.id, plan.product.title] as [number, string]] : []), ...list.map((p): [number, string] => [p.id, p.title])];
+    return (
+        <Page title="What if?" lead="Change one thing and see what it could mean, before you do it.">
+            <AreaTabs area="analytics" open="/analytics/what-if" />
+            <Card title="Choose a product">
+                <Grid min={240}>
+                    <form onSubmit={(e) => { e.preventDefault(); setFind(words); }}><Field label="Search" value={words} onValue={setWords} placeholder="Name, then Enter" /></form>
+                    <Select label="Product" value={f.product ?? ''} onValue={(v) => setParams(v ? { product: v } : {})} options={options} />
+                </Grid>
+            </Card>
+            <Load q={q}>
+                {(d) => (
+                    <>
+                        {d.plan && <Try key={`${d.plan.product.id}`} p={d.plan} go={(v) => setParams({ product: String(d.plan!.product.id), ...v }, { replace: true })} />}
+                        <Next f={d.forecast} />
+                    </>
+                )}
+            </Load>
+        </Page>
+    );
+}
+
+function Try({ p, go }: { p: Plan; go: (v: Record<string, string>) => void }) {
+    const { can, has } = useMe();
+    const { send, busy, errors } = useSend();
+    const f = useForm({ price: String(p.new.price || ''), cost: p.new.cost === null ? '' : String(p.new.cost), units: String(p.new.units) });
+    const c = p.product.currency;
+    if (!p.ready) return <Card title={p.product.title}><Mut>Enter your fees once. Then you can calculate with every product.</Mut><Button kind="main" to="/products/prices">Enter your fees</Button></Card>;
+    if (!p.same_currency) return <Card title={p.product.title}><Mut>Your fees are in another currency than this product, so it cannot be calculated.</Mut></Card>;
+    const r = p.result;
+    const more = r && r.need !== null ? r.need - p.now.units : 0;
+    return (
+        <Split side={
+            <Card title={p.product.title}>
+                <form className="flex flex-col gap-3.5" onSubmit={f.submit((v) => go({ price: v.price, cost: v.cost, units: v.units }))}>
+                    <Field label={`Price, ${c}`} type="number" min={0.01} step="any" hint={`Now ${money(p.now.price, c)}`} {...f.at('price')} required />
+                    <Field label={`Your cost of one piece, ${c}`} type="number" min={0} step="any" {...f.at('cost')} required />
+                    <Field label="Pieces sold in a month" type="number" min={0} step="1" hint={`${many(p.now.units, 'piece')} in the last 30 days`} {...f.at('units')} required />
+                    <Button submit kind="main">Calculate</Button>
+                </form>
+            </Card>
+        }>
+            <Card title="What it means in a month">
+                {r ? (
+                    <>
+                        <Table head={['', 'Now', 'With your change']} rows={([['Sales', 'sales'], ['Tax', 'tax'], ['Cost of products', 'goods'], ['Delivery and fees', 'fees'], ['Profit', 'profit']] as [string, keyof Month][]).filter(([, k]) => k !== 'tax' || r.now.tax || r.new.tax).map(([name, k]) => [name, signed(r.now[k], c), k === 'profit' ? <b>{signed(r.new[k], c)}</b> : signed(r.new[k], c)])} />
+                        {r.loses ? <Note tone="bad">You would lose money with every piece.</Note> : r.need !== null && p.new.price !== p.now.price && (more < 0 ? <Note tone="ok">You could sell up to <b>{many(-more, 'piece')} fewer</b> and still earn as much as today.</Note> : more > 0 ? <Note tone="wait">You must sell <b>{many(more, 'piece')} more</b> to earn as much as today.</Note> : <Note>About the same number of pieces brings what you earn today.</Note>)}
+                        {!p.now.units && <Mut>Nothing was sold in the last 30 days. Enter how many pieces you expect.</Mut>}
+                        {can('content.write') && has('prices') && p.can_change && p.new.price !== p.now.price && !r.loses && <Row><Button kind="main" busy={busy} onClick={() => send({ path: `/prices/${p.product.id}`, body: { price: p.new.price }, say: 'Sent. It waits under Approvals.' })}>Ask for approval of {money(p.new.price, c)}</Button>{errors.price && <span className="text-bad text-sm">{errors.price}</span>}</Row>}
+                        <Mut small>This is arithmetic. Nobody knows how buyers react to a new price. Ads are not included.</Mut>
+                    </>
+                ) : <Mut>Enter what one piece costs you and press Calculate.</Mut>}
+            </Card>
+        </Split>
+    );
+}
+
+function Next({ f }: { f: Forecast }) {
+    if (f.why) return <Card title="Sales in the next 30 days"><Mut>{f.why}</Mut></Card>;
+    const m = (v: number | null) => money(v, f.currency);
+    return (
+        <Card title="Sales in the next 30 days, if nothing changes">
+            <Grid min={200}>
+                <Tile name="If it goes badly" value={m(f.low)} text="About 1 of 10 months is worse" />
+                <Tile name="Most likely" value={m(f.likely)} text="The last 4 weeks count most" />
+                <Tile name="If it goes well" value={m(f.high)} text="About 1 of 10 months is better" />
+            </Grid>
+            <Mut small>An estimate from {many(f.orders ?? 0, 'order')} in {many(f.weeks ?? 0, 'week')}. It does not know about festivals, seasons, new products or ads that start or end.</Mut>
+        </Card>
+    );
+}
+
+/* ---------- ads ---------- */
+type Total = { currency: string | null; spend: number; week_spend: number; sales: number | null; results: number | null; return: number | null; week_return: number | null; planned: number | null };
+type Campaign = { id: number; name: string; source: string; currency: string; spend: number; sales?: number; clicks?: number; return: number | null; state: 'good' | 'fair' | 'bad' | 'unknown' };
+type AdsData = { connected: boolean; read_at: string | null; totals: Total[]; plan: { amount: number; currency: string } | null; warnings: { key: string; level: 'bad' | 'wait' | 'ok'; title: string; text: string; steps: string[] }[]; campaigns: Campaign[] };
+const LEVEL: Record<string, [string, Tone]> = { bad: ['Losing money', 'bad'], wait: ['Look at this', 'wait'], ok: ['Chance', 'ok'] };
+const STATE: Record<Campaign['state'], [string, Tone]> = { good: ['Good', 'ok'], fair: ['Thin', 'wait'], bad: ['Bad', 'bad'], unknown: ['Not counted', 'off'] };
+
+export function Ads() {
+    const { can } = useMe();
+    const q = useGet<AdsData>('/ads');
+    return (
+        <Page title="Ads" lead="Meta and Google in one place. You get a notice when something is wrong.">
+            <AreaTabs area="campaigns" open="/campaigns/ads" />
+            <Load q={q}>
+                {(d) => !d.connected && !d.campaigns.length ? (
+                    <Card title="Connect an ad account"><p>Then you see here what your ads cost and bring.</p><Row><Button kind="main" to="/connect/meta">Connect Meta</Button><Button to="/connect/google">Connect Google</Button></Row><Mut small>The app only reads your ads. It changes nothing there.</Mut></Card>
+                ) : (
+                    <>
+                        {d.totals.map((t) => (
+                            <Grid key={t.currency} min={220}>
+                                <Tile name="Spent in 30 days" value={money(t.spend, t.currency)} text={t.planned ? `of ${money(t.planned, t.currency)} planned` : `${money(t.week_spend, t.currency)} in the last 7 days`} />
+                                <Tile name="Sales from ads" value={t.sales === null ? 'Not counted' : money(t.sales, t.currency)} text="As counted by Meta and Google" />
+                                <Tile name="For each 1 spent" value={t.return === null ? 'Not known' : money(t.return, t.currency)} text={t.week_return === null ? 'No sales are reported' : `${money(t.week_return, t.currency)} in the last 7 days`} />
+                                <Tile name="Cost for one sale" value={t.results ? money(Math.round(t.spend / t.results), t.currency) : 'Not known'} text={t.results === null ? 'No sales are reported' : many(Math.round(t.results), 'sale')} />
+                            </Grid>
+                        ))}
+                        {!d.totals.length && <Card><Mut>No ad ran in the last 30 days.</Mut></Card>}
+                        {d.warnings.length > 0 && (
+                            <Card title="Needs attention">
+                                <Rows>{d.warnings.map((w) => <li key={w.key} className="flex flex-col gap-2 py-3.5 first:pt-0 last:pb-0"><Row between><b className="min-w-0 flex-[1_1_240px] break-words">{w.title}</b><Pill tone={LEVEL[w.level][1]}>{LEVEL[w.level][0]}</Pill></Row><Mut>{w.text}</Mut><details><summary className="link min-h-7 w-fit">Show me what to do</summary><ol className="flex list-decimal flex-col gap-1 pt-2 pl-5">{w.steps.map((s) => <li key={s}>{s}</li>)}</ol></details></li>)}</Rows>
+                            </Card>
+                        )}
+                        {d.totals.length > 0 && !d.warnings.length && <Note tone="ok">Nothing needs your attention.</Note>}
+                        {d.campaigns.length > 0 && <Card title="All campaigns"><Table head={['Campaign', 'From', 'Spent', 'Sales', 'For each 1', 'State']} keys={d.campaigns.map((c) => c.id)} rows={d.campaigns.map((c) => [c.name, c.source === 'meta_ads' ? 'Meta' : 'Google', money(c.spend, c.currency), c.state === 'unknown' ? '' : money(c.sales ?? 0, c.currency), c.return === null ? '' : money(c.return, c.currency), <Pill tone={STATE[c.state][1]}>{STATE[c.state][0]}</Pill>])} /></Card>}
+                        {can('content.write') && <Budget key={d.plan?.amount ?? ''} d={d} />}
+                        <Mut small>{d.read_at && <>Read {when(d.read_at)}. </>}Both accounts can count the same order, so the real total may be lower. “Good” means at least 2 in sales for each 1 spent. Whether you earn with it depends on your costs: see <Link className="link" to="/analytics/profit">Profit</Link>.</Mut>
+                    </>
+                )}
+            </Load>
+        </Page>
+    );
+}
+
+function Budget({ d }: { d: AdsData }) {
+    const { send, busy, errors } = useSend();
+    const f = useForm({ amount: d.plan ? String(d.plan.amount) : '', currency: d.plan?.currency ?? d.totals[0]?.currency ?? 'INR' }, errors);
+    return (
+        <Card title="What do you want to spend in 30 days?">
+            <form className="flex flex-col gap-3.5" onSubmit={f.submit((v) => send({ method: 'PUT', path: '/ads/plan', body: { amount: v.amount === '' ? null : v.amount, currency: v.currency.trim().toUpperCase() }, say: 'Saved' }))}>
+                <Grid min={200}><Field label="Amount" type="number" min={1} step="any" {...f.at('amount')} hint="Leave empty for no plan" /><Field label="Currency" {...f.at('currency')} required /></Grid>
+                <Row><Button submit busy={busy}>Save</Button><Mut small>You get a notice when the ads spend faster. It does not change or stop them.</Mut></Row>
+            </form>
+        </Card>
+    );
+}
+
+/* ---------- product pages ---------- */
+type Listed = { id: number; title: string; visits: number | null; sold: number; checked: boolean; count: number; reason: string | null; level: string | null };
+type Finding = { key: string; level: 'high' | 'medium'; name: string; why: string; todo: string; text: boolean };
+type Reviewed = { id: number; title: string; url: string | null; visits: number | null; sold: number; checked_at: string | null; findings: Finding[]; good: string[] };
+
+export function ProductPages() {
+    const { can } = useMe();
+    const [params, setParams] = useSearchParams();
+    const [words, setWords] = useState(params.get('search') ?? '');
+    const [waiting, setWaiting] = useState<number | null>(null);
+    // While pages are being read, look again until fewer are left or a minute is over.
+    const q = useGet<{ page: Paged<Listed>; due: number; visits: boolean }>(`/product-pages${search({ search: params.get('search'), page: params.get('page') })}`, () => (waiting && Date.now() < waiting ? 4000 : false));
+    const { send, busy } = useSend();
+    return (
+        <Page title="Why do visitors not buy?" lead="Your product pages, read the way a customer does." back={['Products', '/products']}
+            actions={can('content.write') && !!q.data?.due && <Button kind="main" busy={busy} onClick={() => send({ path: '/product-pages', say: 'Reading the pages. The results appear here.', then: () => setWaiting(Date.now() + 60_000) })}>Check {many(q.data.due, 'page')}</Button>}>
+            <How steps={['Press the button. The app reads the pages with the most visits first, up to 10 at a time.', 'Open a page to see what is missing and what to do.', 'Let the agent write a better text, or make a task for the rest.']} />
+            <Load q={q}>
+                {(d) => (
+                    <>
+                        {!d.visits && <Note>Connect Google Analytics to see how many people open each page. <Link className="font-bold underline" to="/connect/google">Connect</Link></Note>}
+                        <Card>
+                            <form className="max-w-sm" onSubmit={(e) => { e.preventDefault(); setParams(words ? { search: words } : {}); }}><Field label="Search" value={words} onValue={setWords} placeholder="Name, then Enter" /></form>
+                            <Table head={['Product', 'Views, 30 days', 'Pieces sold', 'Main reason', '']} empty="No product with a public page. Connect your shop first." keys={d.page.data.map((p) => p.id)}
+                                rows={d.page.data.map((p) => [p.title, p.visits === null ? 'Not known' : number(p.visits), number(p.sold), !p.checked ? <span className="text-mut">Not checked yet</span> : p.reason ? <><Pill tone={p.level === 'high' ? 'bad' : 'wait'}>{many(p.count, 'point')}</Pill> {p.reason}</> : <Pill tone="ok">Nothing important</Pill>, <Button to={`/products/pages/${p.id}`} label={`Open the check of ${p.title}`}>Open</Button>])} />
+                            <Pager page={d.page} go={(n) => setParams({ ...Object.fromEntries(params), page: String(n) })} />
+                        </Card>
+                    </>
+                )}
+            </Load>
+        </Page>
+    );
+}
+
+export function ProductPage() {
+    const { id } = useParams();
+    const { can } = useMe();
+    const edit = can('content.write');
+    const q = useGet<Reviewed>(`/product-pages/${id}`);
+    const { send, now, busy } = useSend();
+    const [made, setMade] = useState<string[]>([]);
+    const check = `/product-pages/${id}`;
+    return (
+        <Load q={q}>
+            {(p) => (
+                <Page title={p.title} back={['Product pages', '/products/pages']} lead={p.url ? <Out to={p.url}>See the page</Out> : 'This product has no public page'} actions={edit && p.url && <Button kind="main" busy={now === check} onClick={() => send({ path: check, say: 'Page read' })}>{p.checked_at ? 'Check again' : 'Check this page'}</Button>}>
+                    <Grid min={220}>
+                        <Tile name="Views" value={p.visits === null ? 'Not known' : number(p.visits)} text={p.visits === null ? 'Needs Google Analytics' : 'In the last 30 days'} />
+                        <Tile name="Pieces sold" value={number(p.sold)} text="In the last 30 days" />
+                        <Tile name="Points to improve" value={p.checked_at ? number(p.findings.length) : 'Not checked'} text={p.checked_at ? `Checked ${when(p.checked_at)}` : 'Press the button above'} />
+                    </Grid>
+                    {p.checked_at && (
+                        <Split side={p.good.length > 0 && <Card title="This is good"><Bullets items={p.good} /></Card>}>
+                            <Card title={p.findings.length ? 'What may stop people' : 'Nothing important was found'}>
+                                <Rows>{p.findings.map((f) => (
+                                    <Line key={f.key} title={<>{f.name} <Pill tone={f.level === 'high' ? 'bad' : 'wait'}>{f.level === 'high' ? 'High effect' : 'Medium effect'}</Pill></>} text={<>{f.why} <span className="text-ink block">{f.todo}</span></>}>
+                                        {edit && !f.text && (made.includes(f.key) ? <Pill tone="ok">Task made</Pill> : <Button disabled={busy} label={`Make a task: ${f.name}`} onClick={() => send({ path: '/tasks', body: { title: `${p.title}: ${f.name}`.slice(0, 250), details: f.todo }, say: 'Task made', then: () => setMade((m) => [...m, f.key]) })}>Make a task</Button>)}
+                                    </Line>
+                                ))}</Rows>
+                                {edit && p.findings.some((f) => f.text) && <Row><Button kind="main" busy={now === `/products/${p.id}/improve`} onClick={() => send({ path: `/products/${p.id}/improve`, say: 'Written. Check it under Approvals.' })}>Let the agent write a better text</Button><Mut small>1 AI credit. It asks you for facts it does not know.</Mut></Row>}
+                                {edit && p.findings.length > 0 && <Row><Button to="/campaigns/tests">Test a change first</Button></Row>}
+                                <Mut small>These are likely reasons, not proven ones. The app reads the words of the page. It does not see how it looks, and it can miss parts that load later.</Mut>
+                            </Card>
+                        </Split>
+                    )}
+                </Page>
+            )}
+        </Load>
+    );
+}

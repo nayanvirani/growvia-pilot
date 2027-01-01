@@ -2,9 +2,9 @@ import { useState } from 'react';
 import { useGet, useSend } from '../lib/api';
 import { useForm } from '../lib/form';
 import { money, number } from '../lib/format';
-import { Button, Card, Field, Grid, How, Load, Mut, Note, Page, Pill, Row, Select, Table, Tabs } from '../lib/ui';
+import { Button, Card, Field, Grid, How, Load, Mut, Note, Page, Pill, Row, Select, Table } from '../lib/ui';
 import { useMe } from './me';
-import { ANALYTICS } from './shared';
+import { AreaTabs } from './shared';
 
 type Key = 'visits' | 'inquiries' | 'leads' | 'orders' | 'sales' | 'hours';
 type Values = Partial<Record<Key, number>>;
@@ -71,7 +71,7 @@ export function Progress() {
     const write = can('content.write');
     return (
         <Page title="Before and now" lead="Compare the month before you started with your newest month.">
-            <Tabs items={ANALYTICS(1)} />
+            <AreaTabs area="analytics" open="/analytics/progress" />
             <Load q={q}>
                 {(d) => {
                     if (!d.start || !d.months || !d.compare) {

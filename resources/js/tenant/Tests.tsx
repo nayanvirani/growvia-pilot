@@ -4,15 +4,15 @@ import { search, useGet, useSend } from '../lib/api';
 import { ask, toast } from '../lib/feedback';
 import { useForm } from '../lib/form';
 import { day } from '../lib/format';
-import { Area, Button, Card, Field, Grid, How, Load, Mut, Page, Pill, Row, Rows, Select, Tabs } from '../lib/ui';
+import { Area, Button, Card, Field, Grid, How, Load, Mut, Page, Pill, Row, Rows, Select } from '../lib/ui';
 import { useMe } from './me';
+import { AreaTabs } from './shared';
 
 type Result = 'better' | 'same' | 'worse';
 type Test = { id: number; idea: string; how: string | null; watch: string | null; status: 'idea' | 'running' | 'done'; ends_on: string | null; result: Result | null; learned: string | null; campaign: { id: number; name: string } | null };
 type Data = { running: Test[]; ideas: Test[]; done: Test[] };
 
 const RESULT: Record<Result, [string, 'ok' | 'off' | 'bad']> = { better: ['Better', 'ok'], same: ['No difference', 'off'], worse: ['Worse', 'bad'] };
-export const CAMPAIGN_TABS = (open: number): [string, string, boolean][] => [['Campaigns', '/campaigns', open === 0], ['Try and learn', '/campaigns/tests', open === 1]];
 
 function Suggest({ campaign }: { campaign?: number }) {
     const { send, busy } = useSend<{ added: number }>();
@@ -74,7 +74,7 @@ export function Tests() {
     const edit = can('content.write');
     return (
         <Page title="Try and learn" lead={`Small tests that show what works for your shop.${edit ? ' Suggesting ideas uses 1 AI credit.' : ''}`} actions={edit && <><Suggest /><Button kind="main" onClick={() => setAdding(!adding)}>Add my own idea</Button></>}>
-            <Tabs items={CAMPAIGN_TABS(1)} />
+            <AreaTabs area="campaigns" open="/campaigns/tests" />
             <How steps={['Pick one idea and press **Try it**. Change only this one thing.', 'A task reminds you at the end. Compare the figure and add the result.', 'The AI reads your results before it writes texts and plans campaigns.']} />
             {adding && (
                 <Card title="My idea">

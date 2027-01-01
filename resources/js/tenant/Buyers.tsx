@@ -1,9 +1,9 @@
 import { Link } from 'react-router-dom';
 import { useGet } from '../lib/api';
 import { day, many, money, number } from '../lib/format';
-import { Bar, Button, Card, Grid, Load, Mut, Page, Split, Table, Tabs } from '../lib/ui';
+import { Bar, Button, Card, Grid, Load, Mut, Page, Split, Table } from '../lib/ui';
 import { useMe } from './me';
-import { ANALYTICS } from './shared';
+import { AreaTabs } from './shared';
 
 type Item = { id: number; title: string };
 type Full = {
@@ -30,7 +30,7 @@ export function Buyers() {
     const q = useGet<Data>('/analytics/buyers');
     return (
         <Page title="Your buyers" lead="When, where and how people buy from you. All orders together, never a single buyer.">
-            <Tabs items={ANALYTICS(2)} />
+            <AreaTabs area="analytics" open="/analytics/buyers" />
             <Load q={q}>
                 {(d) => {
                     if (d.since === undefined) return <Card title="Not enough orders yet"><Mut>{d.orders ? `${many(d.orders, 'order')} in the last ${d.days} days.` : 'No orders yet.'} From {d.needed} orders on, this page can show habits. Fewer would mislead you.</Mut><Button to="/connect">Look at your connections</Button></Card>;

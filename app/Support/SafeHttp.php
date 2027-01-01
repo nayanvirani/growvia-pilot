@@ -138,10 +138,16 @@ class SafeHttp
             'url' => $url,
             'title' => mb_substr($clean($xpath->evaluate('string(//title)')), 0, 250),
             'description' => mb_substr($clean($xpath->evaluate('string(//meta[@name="description"]/@content)')), 0, 500),
-            'text' => mb_substr($clean($xpath->evaluate('string(//body)')), 0, 8000),
+            'text' => mb_substr($clean(self::words($xpath)), 0, 8000),
             'links' => array_slice(array_keys($links), 0, 300),
             'html' => $html,
         ];
+    }
+
+    /** The text of a page, with a space between its parts, so that words of neighbours do not grow together. */
+    public static function words(\DOMXPath $page, string $path = '//body'): string
+    {
+        return implode(' ', array_map(fn ($n) => $n->nodeValue, iterator_to_array($page->query("{$path}//text()"))));
     }
 
     public static function absolute(string $base, string $location): string

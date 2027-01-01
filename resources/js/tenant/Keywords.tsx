@@ -6,7 +6,7 @@ import { lines } from '../lib/form';
 import { many, number } from '../lib/format';
 import { Area, Button, Card, Field, Grid, How, Load, More, Mut, Page, Pager, Pill, Row, Select, Table, type Paged } from '../lib/ui';
 import { useMe } from './me';
-import { ResearchTabs } from './shared';
+import { AreaTabs } from './shared';
 
 type Data = { page: Paged<{ id: number; word: string; theme: string | null; hidden: boolean; products: number }>; products: number; hidden: number };
 
@@ -24,7 +24,7 @@ export function Keywords() {
     return (
         <Page title="Keywords" lead="The words buyers use, and how many of your products use them too.">
             <How steps={['The words come from your research. You can add your own.', 'A word that no product uses is a gap. Write about it, or improve a product that fits.', 'Hide words that do not fit your shop. The AI then leaves them out.']} />
-            <ResearchTabs open="/research/keywords" />
+            <AreaTabs area="research" open="/research/keywords" />
             {write && (
                 <More title="Add your own words">
                     <form className="flex flex-col gap-3.5" onSubmit={(e) => { e.preventDefault(); send({ path: '/keywords', body: { words: lines(mine) }, then: (r) => { setMine(''); toast(r.added ? `${many(r.added, 'word')} added` : 'You already have these words'); } }); }}>

@@ -4,7 +4,7 @@ import { ask } from '../lib/feedback';
 import { day, many, number, when } from '../lib/format';
 import { Bar, Button, Card, Field, Grid, How, Line, Load, More, Mut, Note, Out, Page, Pill, Row, Rows, Table, Tile, type Tone } from '../lib/ui';
 import { useMe } from './me';
-import { ResearchTabs } from './shared';
+import { AreaTabs } from './shared';
 
 type Shop = { id: number; name: string; host: string; url: string; status: 'new' | 'ok' | 'failed'; error: string | null; delivery: string | null; products: number | null; checked_at: string | null; next_at: string | null };
 type Change = { id: number; kind: string; title: string; compare: string | null; url: string | null; created_at: string; competitor: { name: string } };
@@ -25,7 +25,7 @@ export function Competitors() {
     return (
         <Page title="Competitors" lead="See what similar shops change, without visiting them yourself.">
             <How steps={['Add up to 10 shops that sell things like yours.', 'Every Monday the app looks at their public pages and compares them with the week before.', 'You see changed prices, new products, delivery offers and articles. You decide what to do.']} />
-            <ResearchTabs open="/research/shops" />
+            <AreaTabs area="research" open="/research/shops" />
             <Load q={q}>
                 {(d) => (
                     <>
@@ -81,7 +81,7 @@ export function GoogleCheck() {
     return (
         <Page title="Google check" lead="Can Google find and understand the pages of your shop?" actions={edit && start}>
             <How steps={['Press the button. The app reads up to 80 pages of your shop, like a search engine does.', 'Repair the red ones first. Google may not show these pages.', 'Let the agent write missing titles and descriptions. You approve them.', 'Check again to see what got better.']} />
-            <ResearchTabs open="/research/google" />
+            <AreaTabs area="research" open="/research/google" />
             <Load q={q}>
                 {(d) => (
                     <>

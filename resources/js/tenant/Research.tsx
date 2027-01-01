@@ -6,7 +6,7 @@ import { lines, useForm } from '../lib/form';
 import { day, many, when } from '../lib/format';
 import { Area, Bullets, Button, Card, Check, CopyButton, Field, Grid, How, Line, Load, More, Mut, Note, Out, Page, Pill, Row, Rows, Split, Table } from '../lib/ui';
 import { useMe } from './me';
-import { ResearchTabs, useGoal } from './shared';
+import { AreaTabs, useGoal } from './shared';
 
 type Project = { id: number; title: string; category: string; country: string; status: string; researched_at: string | null; repeat_at: string | null };
 type Findings = {
@@ -24,7 +24,7 @@ export function Research() {
         <Page title="Research Lab" lead="Learn about a market from public pages. Every finding shows its source." actions={can('content.write') && <Button kind="main" to="/research/new">Ask a question</Button>}
             agent={goal.can && q.data?.category ? { text: `The agent can compare shops that sell ${q.data.category} and turn what it finds into posts.`, action: 'Research my market', busy: goal.busy, onClick: () => goal.ask('Research my market, then write posts from the best ideas') } : null}>
             <How steps={['Pick a question, or type your own.', 'The app finds and reads up to 5 public pages.', 'Turn an idea into a task or a post.']} />
-            <ResearchTabs open="/research" />
+            <AreaTabs area="research" open="/research" />
             <Load q={q}>
                 {(d) => (
                     <Card title="Your questions">

@@ -14,6 +14,9 @@ class Features
         'plan' => ['Weekly plan', 'A plan for each week with the tasks that help most'],
         'watch' => ['Watching other shops', 'A weekly look at the public pages of chosen shops'],
         'pages' => ['Google check', 'Checking the own shop pages for search engines'],
+        'profit' => ['Profit and planning', 'What stays of all sales, what a new price would mean, and a forecast'],
+        'ads' => ['Ads page', 'The ads of Meta and Google side by side, with warnings'],
+        'review' => ['Product page check', 'Why visitors may not buy on a product page'],
         'ask' => ['Questions about the shop', 'Answers to questions from the figures of the shop'],
     ];
 

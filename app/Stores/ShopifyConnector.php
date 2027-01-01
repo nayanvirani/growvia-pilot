@@ -68,6 +68,7 @@ class ShopifyConnector implements Connector, PriceWriter
                 nodes {
                   id title descriptionHtml status totalInventory tracksInventory onlineStoreUrl vendor productType
                   seo { title description }
+                  collections(first: 10) { nodes { title } }
                   media(first: 10) { nodes { preview { image { url } } } }
                   variants(first: 50) { nodes { id title sku price inventoryQuantity } }
                 }
@@ -211,6 +212,7 @@ class ShopifyConnector implements Connector, PriceWriter
             'stock' => ($p['tracksInventory'] ?? false) ? $p['totalInventory'] : null,
             'status' => strtolower($p['status']) === 'active' ? 'active' : 'draft',
             'url' => $p['onlineStoreUrl'] ?? null,
+            'collections' => array_column($p['collections']['nodes'] ?? [], 'title'),
             'images' => array_values(array_filter(array_map(fn ($m) => $m['preview']['image']['url'] ?? null, $p['media']['nodes']))),
             'variants' => count($variants),
             // A product without choices has one variant called "Default Title".

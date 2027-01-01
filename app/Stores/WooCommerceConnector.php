@@ -164,6 +164,7 @@ class WooCommerceConnector implements Connector, PriceWriter
             'status' => ($p['status'] ?? '') === 'publish' ? 'active' : 'draft',
             'url' => $p['permalink'] ?? null,
             'images' => array_values(array_filter(array_column($p['images'] ?? [], 'src'))),
+            'collections' => array_values(array_filter(array_map(fn ($c) => html_entity_decode($c['name'] ?? ''), $p['categories'] ?? []), fn ($n) => $n !== '' && $n !== 'Uncategorized')),
             'variants' => count($p['variations'] ?? []),
             'specs' => array_map(fn ($a) => ['name' => $a['name'] ?? '', 'value' => implode(', ', $a['options'] ?? [])], $p['attributes'] ?? []),
         ];

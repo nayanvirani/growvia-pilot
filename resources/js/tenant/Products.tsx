@@ -48,7 +48,7 @@ export function New() {
 }
 
 export function Products() {
-    const { can } = useMe();
+    const { can, has } = useMe();
     const goal = useGoal();
     const [params, setParams] = useSearchParams();
     const f = Object.fromEntries(params) as Record<string, string>;
@@ -57,7 +57,7 @@ export function Products() {
     const go = useNavigate();
     const { send, busy } = useSend<{ id: number }>();
     const edit = can('content.write');
-    const q = useGet<{ stores: { id: number; name: string }[]; page: Paged<Product>; low_stock: number }>(`/products${search(f)}`);
+    const q = useGet<{ stores: { id: number; name: string }[]; collections: string[]; page: Paged<Product>; low_stock: number }>(`/products${search(f)}`);
     const soon = useGet<Soon>('/products/restock').data;
     const set = (key: string, value: string) => setParams(Object.fromEntries(Object.entries({ ...f, page: '', [key]: value }).filter(([, v]) => v)), { replace: true });
     return (
@@ -66,13 +66,14 @@ export function Products() {
             agent={goal.can && q.data?.page.total ? { text: 'The agent can rewrite the weakest listings for you. You check each one before it goes live.', action: 'Improve my weakest listings', busy: goal.busy, onClick: () => goal.ask('Improve my 5 weakest product listings') } : null}>
             <How steps={['Open a product with a low score. The page shows what is missing.', 'Press **Write a better listing** and check the text.', 'Approve it. Then your store is updated.', 'To improve several at once, tick them and let the agent write them.']} />
             {!!soon?.products.length && <Note tone="wait">{many(soon.products.length, 'product')} may run out within {soon.soon} days. <Link className="font-bold underline" to="/products/restock">See what to order again</Link></Note>}
-            <Row><Link className="link" to="/products/still">See products that are not selling</Link><Link className="link" to="/products/prices">Check your prices</Link></Row>
+            <Row><Link className="link" to="/products/still">See products that are not selling</Link><Link className="link" to="/products/prices">Check your prices</Link>{has('review') && <Link className="link" to="/products/pages">Why do visitors not buy?</Link>}</Row>
             <Card>
                 <form onSubmit={(e) => { e.preventDefault(); set('search', words); }}>
                     <Grid min={170}>
                         <Field label="Search" value={words} onValue={setWords} placeholder="Name or code, then Enter" />
                         <Select label="Store" value={f.store} onValue={(v) => set('store', v)} options={[['', 'All stores'], ...(q.data?.stores ?? []).map((s): [number, string] => [s.id, s.name])]} />
                         <Select label="Score" value={f.score} onValue={(v) => set('score', v)} options={[['', 'Any score'], ['weak', 'Below 50'], ['fair', '50 to 79'], ['good', '80 or more']]} />
+                        {!!q.data?.collections.length && <Select label="Collection" value={f.collection} onValue={(v) => set('collection', v)} options={[['', 'All collections'], ...q.data.collections.map((c): [string, string] => [c, c])]} />}
                         <Select label="Stock" value={f.low_stock} onValue={(v) => set('low_stock', v)} options={[['', 'Any stock'], ['1', 'Low stock']]} />
                     </Grid>
                 </form>

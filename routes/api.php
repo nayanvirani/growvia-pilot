@@ -17,6 +17,7 @@ use App\Http\Controllers\Tenant\HomeController;
 use App\Http\Controllers\Tenant\KeywordController;
 use App\Http\Controllers\Tenant\LeadController;
 use App\Http\Controllers\Tenant\MarketController;
+use App\Http\Controllers\Tenant\MoneyController;
 use App\Http\Controllers\Tenant\PriceController;
 use App\Http\Controllers\Tenant\ProductController;
 use App\Http\Controllers\Tenant\ProgressController;
@@ -144,6 +145,23 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['competitor'
             Route::post('/{approval}/retry', 'retry');
             Route::post('/{approval}/undo', 'undo');
             Route::post('/{approval}/later', 'later');
+        });
+    });
+    Route::controller(MoneyController::class)->group(function () {
+        Route::middleware('feature:profit')->group(function () {
+            Route::get('/profit', 'profit');
+            Route::get('/profit/export', 'export')->middleware('can.do:data.export');
+            Route::get('/what-if', 'whatIf');
+        });
+        Route::middleware('feature:ads')->group(function () {
+            Route::get('/ads', 'ads');
+            Route::put('/ads/plan', 'plan')->middleware('can.do:content.write');
+        });
+        Route::middleware('feature:review')->prefix('product-pages')->group(function () {
+            Route::get('/', 'pages');
+            Route::get('/{product}', 'page');
+            Route::post('/', 'reviewMany')->middleware(['can.do:content.write', 'throttle:5,1']);
+            Route::post('/{product}', 'review')->middleware(['can.do:content.write', 'throttle:20,1']);
         });
     });
     Route::controller(ProductController::class)->prefix('products')->group(function () {

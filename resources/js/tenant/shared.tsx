@@ -15,12 +15,15 @@ export function useGoal() {
     return { can: can('content.write'), busy, ask: (goal: string) => send({ path: '/agent/plan', body: { goal }, then: (run) => go(`/agent/plan/${run.id}`) }) };
 }
 
-/** The pages of the Research Lab. A super admin can switch two of them off. */
-export function ResearchTabs({ open }: { open: string }) {
-    const { has } = useMe();
-    const items: [string, string, string?][] = [['Questions', '/research'], ['Keywords', '/research/keywords'], ['Competitors', '/research/shops', 'watch'], ['Google check', '/research/google', 'pages']];
-    return <Tabs items={items.filter(([, , part]) => !part || has(part)).map(([name, to]) => [name, to, to === open])} />;
-}
+/** Name, address, and the switch of a super admin that hides it. */
+const AREAS = {
+    research: [['Questions', '/research'], ['Keywords', '/research/keywords'], ['Competitors', '/research/shops', 'watch'], ['Google check', '/research/google', 'pages']],
+    analytics: [['Sales and reports', '/analytics'], ['Profit', '/analytics/profit', 'profit'], ['What if', '/analytics/what-if', 'profit'], ['Before and now', '/analytics/progress'], ['Your buyers', '/analytics/buyers']],
+    campaigns: [['Campaigns', '/campaigns'], ['Ads', '/campaigns/ads', 'ads'], ['Try and learn', '/campaigns/tests']],
+} satisfies Record<string, [string, string, string?][]>;
 
-/** The pages under Analytics, with the open one marked. */
-export const ANALYTICS = (open: number): [string, string, boolean][] => [['Sales and reports', '/analytics', open === 0], ['Before and now', '/analytics/progress', open === 1], ['Your buyers', '/analytics/buyers', open === 2]];
+/** The pages of one area, with the open one marked. */
+export function AreaTabs({ area, open }: { area: keyof typeof AREAS; open: string }) {
+    const { has } = useMe();
+    return <Tabs items={(AREAS[area] as [string, string, string?][]).filter(([, , part]) => !part || has(part)).map(([name, to]) => [name, to, to === open])} />;
+}

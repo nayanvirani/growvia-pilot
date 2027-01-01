@@ -54,7 +54,7 @@ class Prices
     }
 
     /** What stays of one piece. */
-    private static function left(float $price, float $cost, array $r): float
+    public static function left(float $price, float $cost, array $r): float
     {
         return $price / (1 + $r['tax'] / 100) - $price * $r['fee_percent'] / 100 - $r['fee_fixed'] - $r['shipping'] - $cost;
     }

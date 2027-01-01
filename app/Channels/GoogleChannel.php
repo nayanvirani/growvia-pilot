@@ -73,18 +73,35 @@ class GoogleChannel implements Channel
             }
         }
         if (($customer = $account->selected['ads'] ?? null) && config('growvia.google.ads')) {
-            $batches = $this->call('Google Ads', fn ($http) => $http->withToken($token)->post($this->adsUrl("{$customer}/googleAds:searchStream"), [
-                'query' => 'SELECT campaign.name, customer.currency_code, metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions FROM campaign WHERE segments.date DURING LAST_30_DAYS',
-            ]));
-            foreach ($batches as $batch) {
-                foreach ($batch['results'] ?? [] as $r) {
-                    $m = $r['metrics'] ?? [];
-                    $rows[] = ['source' => 'google_ads', 'campaign_name' => $r['campaign']['name'], 'figures' => ['impressions' => (int) ($m['impressions'] ?? 0), 'clicks' => (int) ($m['clicks'] ?? 0), 'spend' => (int) ($m['costMicros'] ?? 0) / 1_000_000, 'conversions' => (float) ($m['conversions'] ?? 0), 'currency' => $r['customer']['currencyCode'] ?? null]];
-                }
+            $read = fn (string $fields, string $period) => array_merge(...array_map(fn ($b) => $b['results'] ?? [], array_values($this->call('Google Ads', fn ($http) => $http->withToken($token)->post($this->adsUrl("{$customer}/googleAds:searchStream"), [
+                'query' => "SELECT campaign.id, campaign.name, {$fields} FROM campaign WHERE segments.date DURING {$period}",
+            ])))));
+            $week = array_column(array_map(fn ($r) => ['id' => $r['campaign']['id'] ?? $r['campaign']['name'], 'm' => $r['metrics'] ?? []], $read('metrics.cost_micros, metrics.conversions_value', 'LAST_7_DAYS')), 'm', 'id');
+            foreach ($read('customer.currency_code, metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions, metrics.conversions_value, metrics.search_budget_lost_impression_share', 'LAST_30_DAYS') as $r) {
+                $m = $r['metrics'] ?? [];
+                $last = $week[$r['campaign']['id'] ?? $r['campaign']['name']] ?? [];
+                $rows[] = ['source' => 'google_ads', 'campaign_name' => $r['campaign']['name'], 'figures' => ['impressions' => (int) ($m['impressions'] ?? 0), 'clicks' => (int) ($m['clicks'] ?? 0), 'spend' => (int) ($m['costMicros'] ?? 0) / 1_000_000, 'conversions' => (float) ($m['conversions'] ?? 0), 'results' => (float) ($m['conversions'] ?? 0), 'sales' => (float) ($m['conversionsValue'] ?? 0),
+                    'week_spend' => (int) ($last['costMicros'] ?? 0) / 1_000_000, 'week_sales' => (float) ($last['conversionsValue'] ?? 0), 'budget_lost' => (float) ($m['searchBudgetLostImpressionShare'] ?? 0), 'currency' => $r['customer']['currencyCode'] ?? null]];
             }
         }
 
         return $rows;
+    }
+
+    /** How often each page of the shop was opened in 30 days. @return array<string, int> path => views */
+    public function pages(ChannelAccount $account): array
+    {
+        $property = $account->selected['analytics'] ?? null;
+        $json = $property ? $this->call('Google Analytics', fn ($http) => $http->withToken($this->accessToken($account))->post("https://analyticsdata.googleapis.com/v1beta/{$property}:runReport", [
+            'dateRanges' => [['startDate' => '30daysAgo', 'endDate' => 'today']], 'dimensions' => [['name' => 'pagePath']], 'metrics' => [['name' => 'screenPageViews']],
+            'orderBys' => [['metric' => ['metricName' => 'screenPageViews'], 'desc' => true]], 'limit' => 5000,
+        ])) : [];
+        $views = [];
+        foreach ($json['rows'] ?? [] as $r) {
+            $views[$r['dimensionValues'][0]['value']] = (int) $r['metricValues'][0]['value'];
+        }
+
+        return $views;
     }
 
     private function accessToken(ChannelAccount $account): string

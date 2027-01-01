@@ -53,8 +53,8 @@ class Figures
 
         return $rows->isEmpty() ? null : $rows->groupBy(fn ($m) => $m->figures['currency'] ?? '')->map(fn ($g, $currency) => [
             'currency' => $currency ?: null, 'spend' => round($g->sum(fn ($m) => $m->figures['spend'] ?? 0), 2), 'clicks' => (int) $g->sum(fn ($m) => $m->figures['clicks'] ?? 0),
-            // Meta does not tell us this figure, so it is only known for Google.
-            'conversions' => $g->contains('source', 'google_ads') ? round($g->sum(fn ($m) => $m->figures['conversions'] ?? 0), 1) : null,
+            // Meta only counts orders when the shop sends them, so a zero from Meta alone means "not known".
+            'conversions' => $g->contains(fn ($m) => $m->source === 'google_ads' || ($m->figures['results'] ?? 0) > 0) ? round($g->sum(fn ($m) => $m->figures['results'] ?? $m->figures['conversions'] ?? 0), 1) : null,
         ])->sortByDesc('spend')->values()->all();
     }
 

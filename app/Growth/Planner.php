@@ -92,7 +92,7 @@ class Planner
         if ($hasShop && ContentItem::whereIn('type', ['social_caption', 'pin'])->whereBetween('scheduled_at', [now(), now()->addDays(7)])->whereNotIn('status', ['rejected'])->doesntExist()) {
             $add('posts', 'Write 3 posts', 'No post is planned for the next 7 days.', 'your shop stays visible. Visits are counted after they go out', 'low', 5, $agent('content', ['count' => 3], ['Calendar', '/studio/calendar']));
         }
-        foreach (CampaignMetric::where('source', 'google_ads')->latest('id')->limit(100)->get()->filter(fn ($m) => ($m->figures['spend'] ?? 0) > 0 && ! ($m->figures['conversions'] ?? 0) && ($m->figures['clicks'] ?? 0) >= 20)->sortByDesc(fn ($m) => $m->figures['spend'])->take(1) as $m) {
+        foreach (CampaignMetric::where('source', 'google_ads')->latest('id')->limit(100)->get()->filter(fn ($m) => ($m->figures['spend'] ?? 0) > 0 && ! ($m->figures['results'] ?? $m->figures['conversions'] ?? 0) && ($m->figures['clicks'] ?? 0) >= 20)->sortByDesc(fn ($m) => $m->figures['spend'])->take(1) as $m) {
             $spend = (int) round($m->figures['spend']);
             $money = trim(($m->figures['currency'] ?? '').' ');
             $add('ad', 'Look at the ad “'.mb_strimwidth($m->campaign_name, 0, 60, '…').'”', "{$money} {$spend} spent in 30 days, and Google counted no result.", "saves about {$money} ".(int) round($spend * 7 / 30).' a week if you stop it', 'medium', 5, ['link' => ['See the figures', '/analytics'], 'base' => ['campaign' => $m->campaign_name, 'spend' => $spend]]);

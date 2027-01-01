@@ -7,8 +7,10 @@ use App\Models\AgentRun;
 use App\Models\AiUsage;
 use App\Models\Approval;
 use App\Models\AuditLog;
+use App\Models\CampaignMetric;
 use App\Models\Competitor;
 use App\Models\Lead;
+use App\Models\PageReview;
 use App\Models\Product;
 use App\Models\ResearchProject;
 use App\Models\Tenant;
@@ -27,6 +29,8 @@ class Team
         'google' => ['Google specialist', 'Checks titles, descriptions and whether pages can be found', [], [], [], '/research/google'],
         'buyers' => ['Buyer finder', 'Finds companies that could order and writes to them', ['buyers', 'outreach'], ['outreach'], ['send_outreach'], '/leads'],
         'products' => ['Product specialist', 'Better listings and prices', ['listings', 'prices'], ['listing'], ['publish_product', 'change_price', 'restore_product'], '/products'],
+        'pages' => ['Shop page specialist', 'Finds out why visitors do not buy', [], [], [], '/products/pages'],
+        'ads' => ['Ads analyst', 'Watches what your ads cost and bring', [], [], [], '/campaigns/ads'],
         'writer' => ['Writer', 'Posts, e-mails, pictures and translations', ['content'], ['content', 'content_plan', 'translate', 'picture', 'pictures', 'image'], ['publish_channel', 'approve_content'], '/studio'],
         'adviser' => ['Adviser', 'Answers questions about your figures', [], ['question'], [], '/ask'],
     ];
@@ -40,7 +44,7 @@ class Team
         $waiting = Approval::open()->groupBy('action_type')->selectRaw('action_type, COUNT(*) as n')->toBase()->pluck('n', 'action_type');
         $stopped = $this->guard->stopped();
         $off = fn (string $key) => match ($key) {
-            'strategist' => ! Features::on('plan', $tenant) && ! config('growvia.agent.enabled'), 'adviser' => ! Features::on('ask', $tenant), 'watcher' => ! Features::on('watch', $tenant) || $this->guard->may('research') === 'never', 'google' => ! Features::on('pages', $tenant) || $this->guard->may('research') === 'never',
+            'strategist' => ! Features::on('plan', $tenant) && ! config('growvia.agent.enabled'), 'adviser' => ! Features::on('ask', $tenant), 'watcher' => ! Features::on('watch', $tenant) || $this->guard->may('research') === 'never', 'pages' => ! Features::on('review', $tenant), 'ads' => ! Features::on('ads', $tenant), 'google' => ! Features::on('pages', $tenant) || $this->guard->may('research') === 'never',
             'products', 'writer' => ! config('growvia.agent.enabled') || $this->guard->may('drafts') === 'never', default => ! config('growvia.agent.enabled') || $this->guard->may('research') === 'never',
         };
         $members = [];
@@ -74,6 +78,8 @@ class Team
             'researcher' => ($n = ResearchProject::where('status', 'complete')->count()) ? "{$n} ".($n === 1 ? 'question' : 'questions').' answered' : 'Ready for a question',
             'watcher' => ($n = Competitor::count()) ? "{$n} ".($n === 1 ? 'shop' : 'shops').', next look on Monday' : 'No shop to watch yet',
             'google' => isset($tenant->page_check['result']) ? "{$tenant->page_check['result']['ok']} of {$tenant->page_check['result']['pages']} pages without problems" : 'Not checked yet',
+            'pages' => ($n = PageReview::count()) ? "{$n} ".($n === 1 ? 'page' : 'pages').' checked' : 'Not checked yet',
+            'ads' => ($n = CampaignMetric::whereIn('source', ['meta_ads', 'google_ads'])->count()) ? "{$n} ".($n === 1 ? 'campaign' : 'campaigns').' watched' : 'No ad account connected',
             'buyers' => Lead::where('status', '!=', 'suppressed')->count().' companies, '.Lead::where('status', '!=', 'suppressed')->where('fit_score', '>=', 60)->count().' fit well',
             'products' => Product::where('score', '<', 80)->count().' listings can be better',
             default => 'Ready',

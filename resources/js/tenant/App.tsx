@@ -26,6 +26,7 @@ const products = () => import('./Products');
 const research = () => import('./Research');
 const leads = () => import('./Leads');
 const stages = () => import('./Stages');
+const money = () => import('./Money');
 const market = () => import('./Market');
 const help = () => import('./Help');
 const studio = () => import('./Studio');
@@ -41,7 +42,7 @@ const FULL = [
     ['/start', page(start, 'Shop')], ['/start/building/:id', page(start, 'Building')], ['/start/result/:id', page(start, 'Result')], ['/start/accounts', page(start, 'Accounts')], ['/start/team', page(start, 'Team')],
 ] as const;
 const FRAMED = [
-    ['/', page(home, 'Home')], ['/week', page(growth, 'Week')], ['/ask', page(growth, 'AskShop')], ['/tasks', page(home, 'Tasks')], ['/analytics', page(home, 'Analytics')], ['/analytics/progress', page(() => import('./Progress'), 'Progress')], ['/analytics/buyers', page(() => import('./Buyers'), 'Buyers')], ['/approvals', page(home, 'Approvals')],
+    ['/', page(home, 'Home')], ['/week', page(growth, 'Week')], ['/ask', page(growth, 'AskShop')], ['/tasks', page(home, 'Tasks')], ['/analytics', page(home, 'Analytics')], ['/analytics/profit', page(money, 'Profit')], ['/analytics/what-if', page(money, 'WhatIf')], ['/campaigns/ads', page(money, 'Ads')], ['/products/pages', page(money, 'ProductPages')], ['/products/pages/:id', page(money, 'ProductPage')], ['/analytics/progress', page(() => import('./Progress'), 'Progress')], ['/analytics/buyers', page(() => import('./Buyers'), 'Buyers')], ['/approvals', page(home, 'Approvals')],
     ['/agent', page(agent, 'Agent')], ['/agent/rules', page(agent, 'Rules')], ['/agent/stopped', Stopped], ['/agent/team', page(team, 'Team')], ['/agent/knowledge', page(team, 'Knowledge')], ['/agent/plan/:id', page(agent, 'Plan')],
     ['/products', page(products, 'Products')], ['/products/restock', page(products, 'Restock')], ['/products/prices', page(() => import('./Prices'), 'Prices')], ['/products/new', only('stores.manage', page(products, 'New'))], ['/products/still', page(products, 'Still')], ['/products/:id', page(products, 'Product')],
     ['/research', page(research, 'Research')], ['/research/keywords', page(() => import('./Keywords'), 'Keywords')], ['/research/shops', page(market, 'Competitors')], ['/research/google', page(market, 'GoogleCheck')], ['/research/new', only('content.write', page(research, 'Ask'))], ['/research/:id', page(research, 'Findings')],

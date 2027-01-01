@@ -10,7 +10,7 @@ import { RISK } from './Agent';
 import { GrowthCards } from './Growth';
 import { useMe } from './me';
 import { SalesCards, type Change, type SalesData } from './Sales';
-import { Score, Status, useGoal, ANALYTICS } from './shared';
+import { Score, Status, useGoal, AreaTabs } from './shared';
 import { FIGURES, PROVIDERS, type Question, type Run, type Usage } from './types';
 
 /* ---------- Command Center ---------- */
@@ -327,7 +327,8 @@ type Metric = { id: number; source: string; campaign_name: string; figures: Reco
 type Report = { id: number; period_start: string; period_end: string; metrics: { compare: Record<string, [number, number]>; revenue: Money[]; pending: number }; summary: { headline: string; next_actions: string[] } | null };
 type Money = { currency: string; total: number; orders: number };
 
-export const figures = (f: Metric['figures']) => Object.entries(f).filter(([k, v]) => k !== 'currency' && v !== null).map(([k, v]) => `${sentence(k)} ${k === 'spend' || k === 'revenue' ? money(v, f.currency as string) : number(v)}`).join(', ');
+const INSIDE = ['currency', 'results', 'week_spend', 'week_sales', 'budget_lost'];
+export const figures = (f: Metric['figures']) => Object.entries(f).filter(([k, v]) => !INSIDE.includes(k) && v !== null).map(([k, v]) => `${sentence(k)} ${k === 'spend' || k === 'revenue' || k === 'sales' ? money(v, f.currency as string) : number(v)}`).join(', ');
 
 export function Analytics() {
     const { can } = useMe();
@@ -340,7 +341,7 @@ export function Analytics() {
         <Page title="Analytics" lead="Only figures your connected accounts report. Nothing is estimated."
             agent={goal.can ? { text: 'The agent can read these figures and plan what to do next.', action: 'Plan my next steps', busy: goal.busy, onClick: () => goal.ask('Look at my weakest listings and plan what to improve in the next two weeks') } : null}
             actions={<>{can('data.export') && <Button href={download('/analytics/export')}>Export CSV</Button>}{can('content.write') && <Button kind="main" busy={busy} onClick={() => send({ path: '/analytics/report', say: 'Report created' })}>Create report now</Button>}</>}>
-            <Tabs items={ANALYTICS(0)} />
+            <AreaTabs area="analytics" open="/analytics" />
             <Load q={q}>
                 {(d) => {
                     const total = d.scores.good + d.scores.fair + d.scores.weak;

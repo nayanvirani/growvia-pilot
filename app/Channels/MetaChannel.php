@@ -70,9 +70,26 @@ class MetaChannel implements Channel
             return [];
         }
         $currency = collect($account->options['ads'] ?? [])->firstWhere('id', $id)['currency'] ?? null;
-        $rows = $this->get($this->accessToken($account), "/{$id}/insights", ['level' => 'campaign', 'fields' => 'campaign_name,impressions,clicks,spend', 'date_preset' => 'last_30d', 'limit' => 200])['data'] ?? [];
+        $token = $this->accessToken($account);
+        $read = fn (string $period) => $this->get($token, "/{$id}/insights", ['level' => 'campaign', 'fields' => 'campaign_id,campaign_name,impressions,clicks,spend,actions,action_values', 'date_preset' => $period, 'limit' => 200])['data'] ?? [];
+        $week = array_column($read('last_7d'), null, 'campaign_id');
 
-        return array_map(fn ($r) => ['source' => 'meta_ads', 'campaign_name' => $r['campaign_name'], 'figures' => ['impressions' => (int) $r['impressions'], 'clicks' => (int) ($r['clicks'] ?? 0), 'spend' => (float) ($r['spend'] ?? 0), 'currency' => $currency]], $rows);
+        return array_map(function ($r) use ($week, $currency) {
+            $last = $week[$r['campaign_id'] ?? ''] ?? [];
+
+            return ['source' => 'meta_ads', 'campaign_name' => $r['campaign_name'], 'figures' => [
+                'impressions' => (int) $r['impressions'], 'clicks' => (int) ($r['clicks'] ?? 0), 'spend' => (float) ($r['spend'] ?? 0), 'results' => self::purchases($r['actions'] ?? []), 'sales' => self::purchases($r['action_values'] ?? []),
+                'week_spend' => (float) ($last['spend'] ?? 0), 'week_sales' => self::purchases($last['action_values'] ?? []), 'currency' => $currency,
+            ]];
+        }, $read('last_30d'));
+    }
+
+    /** Meta lists the same purchase under several names. The first known one covers all places. */
+    private static function purchases(array $actions): float
+    {
+        $by = array_column($actions, 'value', 'action_type');
+
+        return (float) ($by['omni_purchase'] ?? $by['purchase'] ?? $by['offsite_conversion.fb_pixel_purchase'] ?? 0);
     }
 
     /** Meta tokens last about 60 days and cannot be renewed in the background. */
