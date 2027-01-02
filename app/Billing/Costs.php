@@ -15,6 +15,7 @@ class Costs
     private const WORK = [
         'Research and buyer search' => ['research', 'understand', 'search', 'outreach'],
         'Pictures' => ['picture', 'pictures', 'image'],
+        'Films' => ['film'],
         'Questions and plans' => ['goal', 'question', 'campaigns', 'experiments', 'automation', 'weekly_report', 'briefing', 'week_plan'],
     ];
 

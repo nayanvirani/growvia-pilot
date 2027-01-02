@@ -65,6 +65,7 @@ class Settings
             'features' => array_combine(array_map(fn ($k) => "growvia.features.{$k}", array_keys(Features::LIST)), array_map(fn ($f) => ['type' => 'feature', 'label' => $f[0], 'required' => true, 'pattern' => Features::PATTERN], array_values(Features::LIST))),
             'emergency' => ['growvia.stopped' => ['type' => 'bool', 'label' => 'All AI work stopped']],
             'pictures' => ['growvia.ai.picture_credits' => ['type' => 'int', 'label' => 'AI credits for one picture', 'min' => 1, 'max' => 100]],
+            'films' => ['growvia.ai.film_credits' => ['type' => 'int', 'label' => 'AI credits for 5 seconds of film', 'min' => 1, 'max' => 1000]],
             'privacy' => [
                 'growvia.retention.leads' => $months('Months to keep companies nobody works with'),
                 'growvia.retention.contacts' => $months('Months to keep customers'),

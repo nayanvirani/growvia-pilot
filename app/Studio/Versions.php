@@ -44,7 +44,7 @@ class Versions
         $in = fn (string $text, ?array $list) => Facts::without([$text], $list) === [];
         // "No" meant the statement was corrected afterwards, so it is open again in the older wording.
         $questions = array_map(fn ($q) => ['answer' => match (true) {
-            ($q['kind'] ?? null) === 'picture' => $q['answer'], $in($q['text'], $product?->facts) => 'yes',
+            in_array($q['kind'] ?? null, ['picture', 'film'], true) => $q['answer'], $in($q['text'], $product?->facts) => 'yes',
             $q['answer'] === 'no' || $in($q['text'], $product?->not_true) => null, default => $q['answer'],
         }] + $q, $version->questions ?? []);
         $item->update([

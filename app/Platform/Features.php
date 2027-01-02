@@ -36,6 +36,7 @@ class Features
         'automails' => ['Automatic e-mails', 'Welcome, forgotten basket, thank you, time for more and win-back'],
         'crm' => ['Companies to HubSpot', 'Sending a company from the Lead Finder to HubSpot, after approval'],
         'video' => ['Videos to YouTube', 'Adding the finished film to a video script and uploading it after approval'],
+        'film' => ['Films made by AI', 'A short film for a video script, from a description and a photo of the product'],
         'ask' => ['Questions about the shop', 'Answers to questions from the figures of the shop'],
     ];
 

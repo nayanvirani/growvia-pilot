@@ -40,6 +40,7 @@ return [
         // Which provider goes first for each kind of work: order, cheap, paid or strong.
         'route' => ['simple' => 'order', 'texts' => 'order', 'plans' => 'order'],
         'picture_credits' => 5,
+        'film_credits' => 25, // For each 5 seconds
     ],
 
     // Months old data is kept before the nightly clean-up deletes it. 0 keeps it for good.

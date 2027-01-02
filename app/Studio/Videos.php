@@ -28,14 +28,15 @@ class Videos
             throw new UserError('The file did not arrive. Choose it again.');
         }
         $this->assertFree($item);
+        if (($item->meta['film']['status'] ?? '') === 'making') {
+            throw new UserError('An AI film is being made for this script. Wait until it is ready.');
+        }
         $part = "videos/{$item->tenant_id}/{$item->id}.part";
         if ($start === 0) {
             if (! self::mime($bytes)) {
                 throw new UserError('This is not a video we can use. Choose an MP4, MOV or WebM file.');
             }
-            if (ContentItem::where('type', 'video_script')->where('status', '!=', 'published')->whereKeyNot($item->id)->whereNotNull('meta->video->file')->count() >= self::WAITING) {
-                throw new UserError('Five videos are already waiting here. Publish or remove one first.');
-            }
+            $this->assertRoom($item);
             Storage::put($part, $bytes);
         } else {
             // Two uploads of the same film at once would mix their parts.
@@ -60,9 +61,27 @@ class Videos
         $this->forget($item);
         Storage::move($part, "videos/{$item->tenant_id}/{$token}");
         $old = $item->meta['video'] ?? [];
-        $item->update(['meta' => ['video' => ['file' => $token, 'name' => mb_substr(basename($name), 0, 120), 'size' => $total, 'mime' => $mime, 'privacy' => $old['privacy'] ?? 'public', 'kids' => $old['kids'] ?? null, 'synthetic' => $old['synthetic'] ?? false]] + ($item->meta ?? [])]);
+        $item->update(['meta' => ['video' => ['file' => $token, 'name' => mb_substr(basename($name), 0, 120), 'size' => $total, 'mime' => $mime, 'privacy' => $old['privacy'] ?? 'public', 'kids' => $old['kids'] ?? null, 'synthetic' => empty($old['ai']) && ($old['synthetic'] ?? false)]] + ($item->meta ?? []), 'questions' => self::withoutFilm($item)]);
 
         return true;
+    }
+
+    public function assertRoom(ContentItem $item): void
+    {
+        if (ContentItem::where('type', 'video_script')->where('status', '!=', 'published')->whereKeyNot($item->id)->whereNotNull('meta->video->file')->count() >= self::WAITING) {
+            throw new UserError('Five videos are already waiting here. Publish or remove one first.');
+        }
+    }
+
+    /** A film made by AI. It always says so, also on YouTube. */
+    public function keep(ContentItem $item, string $bytes, string $name): void
+    {
+        $this->assertFree($item);
+        $token = Str::random(40);
+        Storage::put("videos/{$item->tenant_id}/{$token}", $bytes) ?: throw new UserError('The film could not be saved. Try again later.');
+        $this->forget($item);
+        $old = $item->meta['video'] ?? [];
+        $item->update(['meta' => ['video' => ['file' => $token, 'name' => $name, 'size' => strlen($bytes), 'mime' => self::mime(substr($bytes, 0, 4096)), 'privacy' => $old['privacy'] ?? 'public', 'kids' => $old['kids'] ?? null, 'synthetic' => true, 'ai' => true]] + ($item->meta ?? [])]);
     }
 
     public function assertFree(ContentItem $item): void
@@ -106,7 +125,13 @@ class Videos
         return $n;
     }
 
-    private static function mime(string $start): ?string
+    /** The question about an AI film goes when the film goes. */
+    public static function withoutFilm(ContentItem $item): ?array
+    {
+        return array_values(array_filter($item->questions ?? [], fn ($q) => ($q['kind'] ?? null) !== 'film')) ?: null;
+    }
+
+    public static function mime(string $start): ?string
     {
         $mime = (new \finfo(FILEINFO_MIME_TYPE))->buffer($start) ?: '';
 

@@ -15,9 +15,9 @@ class Watch
     /** A rest for one of these reasons only ends when a person does something. */
     private const NEEDS_PERSON = ['credit used up' => 'has no credit left. Add credit at the provider.', 'key or login rejected' => 'no longer accepts the saved key or login. Enter a new one.'];
 
-    private const NAMES = ['ai' => 'AI', 'image' => 'picture', 'mail' => 'e-mail'];
+    private const NAMES = ['ai' => 'AI', 'image' => 'picture', 'video' => 'film', 'mail' => 'e-mail'];
 
-    private const WAITS = ['ai' => 'New texts and the AI agent wait until then.', 'image' => 'Customers cannot make AI pictures until then.', 'mail' => 'E-mails wait in line until then.'];
+    private const WAITS = ['ai' => 'New texts and the AI agent wait until then.', 'image' => 'Customers cannot make AI pictures until then.', 'video' => 'Customers cannot make AI films until then.', 'mail' => 'E-mails wait in line until then.'];
 
     /** Share of a monthly limit that is worth a warning. */
     private const NEARLY = 0.8;

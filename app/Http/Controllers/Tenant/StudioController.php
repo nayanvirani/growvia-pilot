@@ -29,6 +29,7 @@ use App\Pictures\Pictures;
 use App\Platform\Features;
 use App\Platform\Providers;
 use App\Studio\Comments;
+use App\Studio\Films;
 use App\Studio\Ratings;
 use App\Studio\Versions;
 use App\Studio\Videos;
@@ -140,6 +141,7 @@ class StudioController extends Controller
             'market' => $item->type === 'market_listing' && ($p = Product::find($item->product_id)) ? MarketTexts::check($item->channel, $p, $text = MarketTexts::ofItem($item)) + ['rules' => MarketTexts::rules($item->channel), 'words' => MarketTexts::buyerWords($p, $text)] : null,
             'auto' => $item->meta['auto'] ?? null, 'group' => $group && isset(Returning::GROUPS[$group]) ? ['name' => Returning::GROUPS[$group][0], 'people' => $item->status === 'published' ? null : app(GroupMails::class)->count($group)] : null,
             'video' => $item->type === 'video_script' && Features::on('video', app(TenantContext::class)->tenant()) ? ['ready' => Providers::ready('youtube'), 'max_mb' => (int) config('growvia.youtube.max_mb'), 'part' => Videos::PART] : null,
+            'film' => $item->type === 'video_script' && Films::ready(app(TenantContext::class)->tenant()) ? app(Films::class)->of($item) : null,
             'provider' => $wanted, 'pictures' => $this->pictures->of($item), 'can_make_pictures' => Pictures::ready(), 'picture_credits' => (int) config('growvia.ai.picture_credits'), 'ai_picture' => Pictures::isAi($item->meta['image_url'] ?? null),
             'places' => $wanted ? ChannelAccount::where('status', 'connected')->whereIn('provider', Channels::allowed($item->type))->get()->flatMap(fn ($a) => array_map(fn ($t) => ['account_id' => $a->id, 'provider' => $a->provider, 'target' => $t['id'], 'name' => $t['name'], 'default' => ($a->selected['publish'] ?? null) === $t['id']], $a->options['publish'] ?? []))->values() : [],
         ];
@@ -169,7 +171,7 @@ class StudioController extends Controller
         $lists = array_intersect_key($data, ['faqs' => 1, 'faqs_off' => 1, 'scenes' => 1, 'bullets' => 1, 'search_words' => 1]);
         $meta = array_filter($lists) + array_diff_key($meta, $lists);
         if (isset($meta['video'], $data['video'])) {
-            $meta['video'] = ['privacy' => $data['video']['privacy'], 'kids' => $data['video']['kids'] ?? null, 'synthetic' => $data['video']['synthetic'] ?? false] + $meta['video'];
+            $meta['video'] = ['privacy' => $data['video']['privacy'], 'kids' => $data['video']['kids'] ?? null, 'synthetic' => ! empty($meta['video']['ai']) || ($data['video']['synthetic'] ?? false)] + $meta['video'];
         }
         $place = $data['destination'] ?? null;
         $item->fill(['title' => $data['title'], 'body' => $data['body'] ?? '', 'scheduled_at' => $data['scheduled_at'] ?? null, 'campaign_id' => $data['campaign_id'] ?? null, 'meta' => $meta, 'status' => 'draft', 'due_notified_at' => null]);
@@ -306,12 +308,32 @@ class StudioController extends Controller
         return ['done' => true];
     }
 
+    /** A worker makes the film. The page looks again until it is there. */
+    public function film(Request $request, ContentItem $item, Films $films)
+    {
+        $wish = $request->validate(['idea' => 'required|string|max:1000', 'shape' => 'required|in:tall,wide', 'seconds' => ['required', 'integer', Rule::in(Films::SECONDS)], 'photo' => 'required|boolean']);
+        if (! Films::ready(app(TenantContext::class)->tenant())) {
+            throw new UserError('AI films are not set up yet. Film the scenes yourself and add the file.');
+        }
+        $films->request($item, $wish);
+
+        return response()->json($this->show($item), 202);
+    }
+
+    /** To look at it before it goes out. */
+    public function watch(ContentItem $item)
+    {
+        $path = Videos::path($item->tenant_id, $item->meta['video'] ?? []) ?? abort(404);
+
+        return response()->file($path, ['Content-Type' => $item->meta['video']['mime'] ?? 'video/mp4', 'X-Content-Type-Options' => 'nosniff', 'Cache-Control' => 'private, no-store']);
+    }
+
     public function removeVideo(ContentItem $item, Videos $videos)
     {
         $videos->assertFree($item);
         $this->approvals->withdraw($item);
         $videos->forget($item);
-        $item->update(['status' => 'draft', 'destination' => null, 'meta' => array_diff_key($item->meta ?? [], ['video' => 1])]);
+        $item->update(['status' => 'draft', 'destination' => null, 'questions' => Videos::withoutFilm($item), 'meta' => array_diff_key($item->meta ?? [], ['video' => 1])]);
 
         return $this->show($item);
     }

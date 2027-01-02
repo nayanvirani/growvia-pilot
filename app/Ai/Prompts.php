@@ -209,6 +209,14 @@ class Prompts
         return $this->scene($idea, $item->product?->title);
     }
 
+    public function film(ContentItem $item, string $idea, bool $photo): string
+    {
+        $style = $this->brand()?->visual_style;
+
+        return trim("A short, realistic product film for a small shop. {$idea}\n".($item->product ? "The product is: {$item->product->title}.\n" : '').($photo ? "The photo shows the real product. Keep its shape, colours, pattern and size exactly as they are. Do not add parts or details.\n" : '')
+            .($style ? "Style: {$style}.\n" : '').'Calm camera, natural light. No people who look at the camera, no children, no words, no logos and no speech. Only quiet natural sound.');
+    }
+
     /** One side stays calm, because the owner writes on it later. An AI cannot write reliably. */
     public function banner(string $idea, ?string $product): string
     {

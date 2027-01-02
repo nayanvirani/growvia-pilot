@@ -20,6 +20,8 @@ use App\Pictures\Catalogue as PictureCatalogue;
 use App\Pictures\PictureClient;
 use App\Platform\ProviderPool;
 use App\Platform\Watch;
+use App\Studio\FilmCatalogue;
+use App\Studio\FilmClient;
 use App\Support\UserError;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -28,10 +30,10 @@ use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 use Symfony\Component\Mime\Address;
 use Symfony\Component\Mime\Email;
 
-/** The ordered AI, picture and e-mail providers. $kind is "ai", "image" or "mail". */
+/** The ordered AI, picture and e-mail providers. $kind is "ai", "image", "video" or "mail". */
 class ProviderController extends Controller
 {
-    private const SERVICES = ['ai' => AiCatalogue::SERVICES, 'mail' => MailCatalogue::SERVICES, 'image' => PictureCatalogue::SERVICES];
+    private const SERVICES = ['ai' => AiCatalogue::SERVICES, 'mail' => MailCatalogue::SERVICES, 'image' => PictureCatalogue::SERVICES, 'video' => FilmCatalogue::SERVICES];
 
     public function index(string $kind)
     {
@@ -58,7 +60,7 @@ class ProviderController extends Controller
         $p = $this->fill($request, $kind);
 
         return match ($kind) {
-            'ai' => $this->testAi($p, $router), 'image' => $this->testPicture($p), 'mail' => $this->testMail($p, $request->user('admin')->email),
+            'ai' => $this->testAi($p, $router), 'image' => $this->testPicture($p), 'video' => $this->testFilm($p), 'mail' => $this->testMail($p, $request->user('admin')->email),
         };
     }
 
@@ -159,7 +161,7 @@ class ProviderController extends Controller
             ...($kind === 'ai' ? [
                 'config.key' => [empty($known['key']) ? 'required' : 'nullable', 'string', 'max:500'], 'config.url' => [Rule::requiredIf($request->input('driver') !== 'anthropic'), 'nullable', 'url:https', 'max:255'], 'config.model' => 'nullable|string|max:150',
                 'config.price_in' => 'nullable|numeric|min:0|max:10000', 'config.price_out' => 'nullable|numeric|min:0|max:10000', 'config.trains' => 'boolean',
-            ] : ($kind === 'image' ? [
+            ] : (in_array($kind, ['image', 'video'], true) ? [
                 'config.key' => [empty($known['key']) ? 'required' : 'nullable', 'string', 'max:500'], 'config.url' => 'required|url:https|max:255', 'config.model' => 'nullable|string|max:150', 'config.price' => 'nullable|numeric|min:0|max:1000',
             ] : [
                 'config.host' => 'required|string|max:190|regex:/^[a-z0-9.-]+$/i', 'config.port' => 'required|integer|in:25,465,587,2525', 'config.username' => 'nullable|string|max:190', 'config.password' => 'nullable|string|max:500',
@@ -210,6 +212,21 @@ class ProviderController extends Controller
         }
 
         return ['ok' => true, 'message' => 'Working. It made a test picture.'];
+    }
+
+    /** Makes the shortest film. The page warns that it costs a little. */
+    private function testFilm(ServiceProvider $p): array
+    {
+        if (empty($p->config['model'])) {
+            throw new UserError('Enter the name of the model.');
+        }
+        try {
+            app(FilmClient::class)->make($p, 'A plain white ceramic cup on a wooden table in daylight. The camera moves slowly closer. No speech.', 'wide', 3, null, time() + 100);
+        } catch (ProviderFailure $e) {
+            throw $this->explain($e);
+        }
+
+        return ['ok' => true, 'message' => 'Working. It made a test film.'];
     }
 
     private function explain(ProviderFailure $e): UserError

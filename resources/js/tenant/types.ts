@@ -28,6 +28,7 @@ export type Item = {
     market: { name: string; score: number; checks: { label: string; text: string | null; passed: boolean }[]; rules: { title: number; bullets: number; bullet: number; words: number }; words: { word: string; used: boolean }[] } | null;
     auto: string | null; group: { name: string; people: number | null } | null;
     video: { ready: boolean; max_mb: number; part: number } | null;
+    film: { credits: number; idea: string; photo: boolean; state: { status: 'making' | 'failed'; at: string; idea: string; shape: string; seconds: number; photo: boolean; error?: string } | null } | null;
     provider: string | null; places: { account_id: number; provider: string; target: string; name: string; default: boolean }[]; open_approval: { id: number; status: string; needs: string | null; error: string | null } | null;
 };
 

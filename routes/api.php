@@ -391,6 +391,7 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['message', '
         Route::get('/content/calendar', 'calendar');
         Route::get('/content/ideas', 'ideas');
         Route::get('/content/{item}', 'show');
+        Route::get('/content/{item}/video', 'watch');
         Route::post('/content/{item}/comments', 'comment')->middleware('throttle:30,1');
         Route::delete('/content/{item}/comments/{comment}', 'deleteComment')->whereNumber('comment');
         Route::get('/brand', 'brand');
@@ -404,6 +405,7 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['message', '
             Route::post('/content/{item}/translate', 'translate')->middleware('throttle:ai');
             Route::post('/content/{item}/picture', 'picture')->middleware('throttle:ai');
             Route::post('/content/{item}/video', 'video')->middleware(['feature:video', 'throttle:200,1']);
+            Route::post('/content/{item}/film', 'film')->middleware(['feature:film', 'throttle:ai']);
             Route::delete('/content/{item}/video', 'removeVideo');
             Route::post('/content/{item}/send', 'send');
             Route::post('/content/{item}/move', 'move');
@@ -535,7 +537,7 @@ Route::prefix('admin')->group(function () use ($twoFactor) {
             Route::put('/plans/{plan}', 'savePlan');
             Route::get('/activity', 'activity');
         });
-        Route::controller(Admin\ProviderController::class)->prefix('providers/{kind}')->whereIn('kind', ['ai', 'mail', 'image'])->group(function () {
+        Route::controller(Admin\ProviderController::class)->prefix('providers/{kind}')->whereIn('kind', ['ai', 'mail', 'image', 'video'])->group(function () {
             Route::get('/', 'index');
             Route::post('/', 'save');
             Route::post('/test', 'test');

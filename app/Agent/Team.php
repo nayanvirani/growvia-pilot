@@ -31,7 +31,7 @@ class Team
         'products' => ['Product specialist', 'Better listings and prices', ['listings', 'prices'], ['listing'], ['publish_product', 'change_price', 'restore_product'], '/products'],
         'pages' => ['Shop page specialist', 'Finds out why visitors do not buy', [], [], [], '/products/pages'],
         'ads' => ['Ads analyst', 'Watches what your ads cost and bring, and stops waste after you agree', [], ['ad_texts'], ['change_ad', 'start_ad'], '/campaigns/ads'],
-        'writer' => ['Writer', 'Posts, e-mails, pictures and translations', ['content'], ['content', 'content_plan', 'translate', 'picture', 'pictures', 'image'], ['publish_channel', 'approve_content'], '/studio'],
+        'writer' => ['Writer', 'Posts, e-mails, pictures and translations', ['content'], ['content', 'content_plan', 'translate', 'picture', 'pictures', 'image', 'film'], ['publish_channel', 'approve_content'], '/studio'],
         'adviser' => ['Adviser', 'Answers questions about your figures', [], ['question'], [], '/ask'],
     ];
 

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { api, download, useGet, useSend } from '../lib/api';
@@ -262,7 +262,7 @@ function WordList({ start }: { start: Word[] }) {
 
 export function Editor() {
     const { id } = useParams();
-    const q = useGet<Item>(`/content/${id}`, (i) => (i?.open_approval?.status === 'approved' ? 4000 : false));
+    const q = useGet<Item>(`/content/${id}`, (i) => (i?.open_approval?.status === 'approved' ? 4000 : i?.film?.state?.status === 'making' ? 8000 : false));
     return <Load q={q}>{(i) => <EditorForm key={`${i.id}-${i.versions[0]?.id}-${i.title}-${i.status}-${i.meta?.image_url ?? ''}`} i={i} />}</Load>;
 }
 
@@ -295,6 +295,8 @@ function EditorForm({ i }: { i: Item }) {
     const v = f.values;
     const film = !!m.video?.file;
     const filmed = film && (v.privacy !== m.video.privacy || v.synthetic !== !!m.video.synthetic || v.kids !== (m.video.kids === true ? 'yes' : m.video.kids === false ? 'no' : ''));
+    // An AI film can arrive, or be replaced, while this page is open.
+    useEffect(() => f.set('synthetic', !!m.video?.synthetic), [m.video?.file]);
     const moved = v.scheduled_at !== forInput(i.scheduled_at);
     const edited = filmed || points !== startPoints.join('\n') || hidden !== (m.search_words ?? '') || v.title !== i.title || v.body !== (i.body ?? '') || v.place !== start || v.link !== (m.link ?? '') || v.image_url !== (m.image_url ?? '') || v.meta_title !== (m.meta_title ?? '') || v.meta_description !== (m.meta_description ?? '') || v.hashtags !== (m.hashtags ?? []).join(' ') || Object.keys(answers).length > 0 || JSON.stringify(faqs) !== JSON.stringify(startFaqs) || JSON.stringify(scenes) !== JSON.stringify(startScenes) || faqsOn === !!m.faqs_off;
     const changed = edited || moved;
@@ -330,7 +332,7 @@ function EditorForm({ i }: { i: Item }) {
                                 {film && <>
                                     <Select label="Who can see the video?" {...f.at('privacy')} options={[['public', 'Everyone'], ['unlisted', 'Only people with the link'], ['private', 'Only me']]} />
                                     <Select label="Is it made for children?" {...f.at('kids')} options={[['', 'Please choose'], ['no', 'No'], ['yes', 'Yes']]} hint="YouTube asks for this" />
-                                    <Check label="It shows realistic scenes made or changed by AI" value={v.synthetic} onValue={(x) => f.set('synthetic', x)} />
+                                    {m.video.ai ? <Mut small>This film was made by AI, and YouTube shows that to viewers.</Mut> : <Check label="It shows realistic scenes made or changed by AI" value={v.synthetic} onValue={(x) => f.set('synthetic', x)} />}
                                 </>}
                                 {i.provider && <><Field label="Link" type="url" {...f.at('link')} placeholder="https://" />{!film && <Field label="Address of the photo" type="url" {...f.at('image_url')} placeholder="https://" hint={i.type === 'pin' ? 'Every Pin needs a photo.' : undefined} />}</>}
                                 <Field label="Date and time" type="datetime-local" {...f.at('scheduled_at')} hint={i.provider ? 'Leave empty to publish on approval' : 'Shows it in your calendar'} />
@@ -341,7 +343,7 @@ function EditorForm({ i }: { i: Item }) {
                             {m.image_idea && <Mut small>Photo idea: {m.image_idea}</Mut>}
                         </Card>
                     )}
-                    {i.video && (i.video.ready || film) && i.status !== 'published' && <Film i={i} locked={locked} changed={changed} />}
+                    {video && (film || i.video?.ready || i.film) && i.status !== 'published' && <Film i={i} locked={locked} changed={changed} />}
                     {!outreach && !product && !market && !film && <Pictures i={i} locked={locked || i.status === 'scheduled'} changed={changed} />}
                     {translated && <Card title="How to use it"><Bullets items={['Copy the text into this language in your shop.', 'Your shop is not changed by the app.']} />{i.product && <Mut small>For {i.product.title}</Mut>}</Card>}
                     {i.type === 'blog_post' && (
@@ -425,6 +427,7 @@ function Film({ i, locked, changed }: { i: Item; locked: boolean; changed: boole
     const [done, setDone] = useState<number | null>(null);
     const [problem, setProblem] = useState('');
     const film = i.meta?.video?.file ? i.meta.video : null;
+    const making = i.film?.state?.status === 'making';
     const upload = async (file: File | null) => {
         if (!file) return;
         setProblem('');
@@ -445,12 +448,46 @@ function Film({ i, locked, changed }: { i: Item; locked: boolean; changed: boole
     const remove = async () => { if ((await ask({ title: 'Remove this video?', text: 'The file is deleted here. Your script stays.', action: 'Remove', danger: true })) !== null) send({ method: 'DELETE', path: `/content/${i.id}/video`, say: 'Removed' }); };
     return (
         <Card title="Your finished video">
-            {film ? <p className="break-words"><b>{film.name}</b><br />{number(Math.max(1, Math.round(film.size / 1048576)))} MB. It is deleted here once it is online.</p> : <Mut>Film the scenes, then add the file. After approval it goes to your YouTube channel.</Mut>}
+            {film ? <p className="break-words"><b>{film.name}</b><br />{number(Math.max(1, Math.round(film.size / 1048576)))} MB. It is deleted here once it is online.</p> : !making && <Mut>{i.film ? 'Film the scenes yourself, or let AI make a short film.' : 'Film the scenes, then add the file.'} {i.video?.ready ? 'After approval it goes to your YouTube channel.' : i.video ? 'Connect YouTube to publish it from here.' : 'You can download it and post it yourself.'}</Mut>}
+            {film && <video key={film.file} controls playsInline preload="metadata" src={download(`/content/${i.id}/video`)} className="bg-ground max-h-[420px] w-full rounded-lg" />}
+            {film?.ai && <Row><Pill tone="info">Made by AI</Pill><a className="link" href={download(`/content/${i.id}/video`)} download={film.name}>Download</a></Row>}
+            {making && <Note><b>Your film is being made.</b> This takes some minutes. You can leave this page, and we tell you when it is ready.</Note>}
             {problem && <Note tone="bad">{problem}</Note>}
             {done !== null ? <><Bar label="Uploading" value={done} max={1} text={`${Math.round(done * 100)}%`} /><Mut small>Keep this page open.</Mut></>
-                : !locked && (changed ? <Mut small>Save your changes first. Then you can add a file.</Mut> : <Files key={film?.file ?? ''} label={film ? 'Use another file' : 'Video file'} accept="video/*" hint={`MP4, MOV or WebM, at most ${i.video!.max_mb} MB`} onFile={(x) => void upload(x)} />)}
-            {film && !locked && done === null && <Button kind="danger" busy={busy} onClick={() => void remove()}>Remove the video</Button>}
+                : !locked && !making && i.video && (i.video.ready || film) && (changed ? <Mut small>Save your changes first. Then you can add a file.</Mut> : <Files key={film?.file ?? ''} label={film ? 'Use another file' : 'Video file'} accept="video/*" hint={`MP4, MOV or WebM, at most ${i.video!.max_mb} MB`} onFile={(x) => void upload(x)} />)}
+            {film && !locked && !making && done === null && <Button kind="danger" busy={busy} onClick={() => void remove()}>Remove the video</Button>}
+            {i.film && !locked && !making && done === null && <AiFilm i={i} film={i.film} again={!!film} changed={changed} />}
         </Card>
+    );
+}
+
+/** A short film from a description and the photo of the product. */
+function AiFilm({ i, film, again, changed }: { i: Item; film: NonNullable<Item['film']>; again: boolean; changed: boolean }) {
+    const { send, busy, errors } = useSend();
+    const last = film.state;
+    const [open, setOpen] = useState(last?.status === 'failed');
+    const f = useForm({ idea: last?.idea ?? film.idea, shape: last?.shape ?? 'tall', seconds: String(last?.seconds ?? 5), photo: film.photo && (last?.photo ?? true) }, errors);
+    const v = f.values;
+    const price = (s: number) => many((s / 5) * film.credits, 'credit', 'credits');
+    const make = async () => {
+        if (again && (await ask({ title: 'Make a new film?', text: 'It takes the place of the video that is here now.', action: 'Make it' })) === null) return;
+        send({ path: `/content/${i.id}/film`, body: { ...v, seconds: Number(v.seconds) }, say: 'Your film is being made' });
+    };
+    return (
+        <div className="border-line flex flex-col gap-3.5 border-t pt-4">
+            {last?.status === 'failed' && <Note tone="bad">{last.error} Your credits are back.</Note>}
+            {!open ? <><Button onClick={() => setOpen(true)}>{again ? 'Make another film with AI' : 'Make a film with AI'}</Button><Mut small>From {price(5)}</Mut></>
+                : changed ? <Mut small>Save your changes first. Then you can make a film.</Mut> : (
+                    <form className="flex flex-col gap-3.5" onSubmit={(e) => { e.preventDefault(); void make(); }}>
+                        <Area label="What should be seen?" rows={4} maxLength={1000} {...f.at('idea')} hint="One or two simple scenes work best. Films have no speech and no words on them." required />
+                        <Select label="Shape" {...f.at('shape')} options={[['tall', 'Tall, for phones and Shorts'], ['wide', 'Wide, for YouTube and websites']]} />
+                        <Select label="Length" {...f.at('seconds')} options={[5, 10, 15].map((s): [string, string] => [String(s), `${s} seconds, ${price(s)}`])} />
+                        {film.photo && <Check label="Use the photo of my product" hint="So the film shows the real product" value={v.photo} onValue={(x) => f.set('photo', x)} />}
+                        <Mut small>AI can get details wrong. Watch the film and confirm that it is honest before it goes out.</Mut>
+                        <Row><Button submit kind="main" busy={busy}>Make the film</Button><Button onClick={() => setOpen(false)}>Cancel</Button></Row>
+                    </form>
+                )}
+        </div>
     );
 }
 

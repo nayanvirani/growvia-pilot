@@ -13,9 +13,10 @@ type Provider = {
 };
 type Service = { name: string; cost: string; offer: string; keys?: string | null; site?: string | null; url?: string | null; host?: string; username?: string; model?: string; daily?: number; monthly?: number; trains?: boolean; price?: number; price_in?: number; price_out?: number; steps?: string[] };
 type Data = { providers: Provider[]; catalogue: Record<string, Service>; personal_blocked: boolean; log: { message: string; created_at: string }[] };
-type Kind = 'ai' | 'mail' | 'image';
+type Kind = 'ai' | 'mail' | 'image' | 'video';
 type Quality = { status: 'running' | 'done' | 'failed'; model: string | null; passed: number; total: number; results: { name: string; ok: boolean; detail: string }[] | null; created_at: string; outdated?: boolean };
-const KINDS: Record<Kind, string> = { ai: 'AI providers', mail: 'E-mail providers', image: 'Picture providers' };
+const KINDS: Record<Kind, string> = { ai: 'AI providers', mail: 'E-mail providers', image: 'Picture providers', video: 'Film providers' };
+const EMPTY: Record<Kind, string> = { ai: 'No AI provider yet. Drafts are made from simple templates until you add one.', mail: 'No e-mail provider yet. E-mails are only written to storage/logs/mail.log until you add one.', image: 'No picture provider yet. Customers can use their own photos until you add one.', video: 'No film provider yet. Customers film the scenes themselves until you add one.' };
 
 const STATE: Record<Provider['state'], [string, Tone]> = { in_use: ['In use', 'ok'], ready: ['Ready', 'info'], resting: ['Resting', 'wait'], off: ['Off', 'off'] };
 const costTone = (c: string): Tone => (/^free/i.test(c) ? 'ok' : /trial|first|check/i.test(c) ? 'wait' : 'off');
@@ -27,7 +28,7 @@ function Order({ kind, d }: { kind: Kind; d: Data }) {
     const list = d.providers;
     const move = (i: number, by: number) => { const ids = list.map((p) => p.id); [ids[i], ids[i + by]] = [ids[i + by], ids[i]]; send({ method: 'PUT', path: `/providers/${kind}/order`, body: { ids } }); };
     const remove = async (p: Provider) => { if ((await ask({ title: `Remove ${p.name}?`, text: 'Its key is deleted here. You can add it again later.', action: 'Remove', danger: true })) !== null) send({ method: 'DELETE', path: `/providers/${kind}/${p.id}`, say: 'Removed' }); };
-    if (!list.length) return <Card title="Order of use"><Mut>{kind === 'ai' ? 'No AI provider yet. Drafts are made from simple templates until you add one.' : 'No e-mail provider yet. E-mails are only written to storage/logs/mail.log until you add one.'}</Mut><Button kind="main" to={`/providers/${kind}/add`}>Add the first one</Button></Card>;
+    if (!list.length) return <Card title="Order of use"><Mut>{EMPTY[kind]}</Mut><Button kind="main" to={`/providers/${kind}/add`}>Add the first one</Button></Card>;
     return (
         <Card title="Order of use">
             <ol className="divide-line flex flex-col divide-y">
@@ -135,8 +136,38 @@ function PictureRules({ values }: { values: Values }) {
     return <Card title="Price for customers"><form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); g.save(); }}><Field label="AI credits for one picture" type="number" min={1} max={100} {...g.at('ai.picture_credits')} hint="A text costs 1 credit" required /><Button submit kind="main" busy={g.busy}>Save</Button></form></Card>;
 }
 
+export function VideoPool() {
+    const q = usePool('video');
+    const s = useSettings();
+    return (
+        <Page title="Film providers" lead="They make short AI films for video scripts. When one cannot do it, the next one takes over by itself." back={['Providers', '/providers']} actions={<Button to="/providers/video/add" kind="main">Add a film provider</Button>}>
+            <How steps={['Add a provider that can make films. All of them cost money for each second.', 'Set a spending limit for the month.', 'Decide how many AI credits a customer pays for 5 seconds.']} />
+            <Load q={q}>
+                {(d) => (
+                    <>
+                        <Order kind="video" d={d} />
+                        <Split side={<Log d={d} />}>
+                            <Load q={s}>{(x) => <FilmRules values={x.values.films} />}</Load>
+                            <Card title="What customers see"><Bullets items={['They choose 5, 10 or 15 seconds and see the price in credits first.', 'Every AI film is marked, also on YouTube, and the owner confirms that it is honest before it goes out.', 'If no film can be made, the credits come back.', 'You can switch AI films off for some or all workspaces under AI team and features.']} /></Card>
+                        </Split>
+                    </>
+                )}
+            </Load>
+        </Page>
+    );
+}
+function FilmRules({ values }: { values: Values }) {
+    const g = useGroup('films', values);
+    return <Card title="Price for customers"><form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); g.save(); }}><Field label="AI credits for 5 seconds" type="number" min={1} max={1000} {...g.at('ai.film_credits')} hint="5 seconds cost you about $0.35 to $0.40. A text costs 1 credit" required /><Button submit kind="main" busy={g.busy}>Save</Button></form></Card>;
+}
+
+type FormProps = { driver: string; s: Service; old?: Provider };
 export const ImageProvider = () => <Entry kind="image" title="Add a picture provider" lead="Choose from the list, paste its key and test it." Form={ImageForm} />;
-function ImageForm({ driver, s, old }: { driver: string; s: Service; old?: Provider }) {
+export const VideoProvider = () => <Entry kind="video" title="Add a film provider" lead="Choose from the list, paste its key and test it." Form={VideoForm} />;
+const ImageForm = (p: FormProps) => <MakerForm {...p} kind="image" unit="one picture" many="Pictures" test="Make a test picture" warn="The test makes one real picture, so the provider may charge you for it." />;
+const VideoForm = (p: FormProps) => <MakerForm {...p} kind="video" unit="one second" many="Films" test="Make a test film" warn="The test makes a real film of 3 seconds. It can take two minutes, and the provider charges you about $0.25 for it." />;
+/** Pictures and films: both are paid for by the piece. */
+function MakerForm({ driver, s, old, kind, unit, many, test, warn }: FormProps & { kind: 'image' | 'video'; unit: string; many: string; test: string; warn: string }) {
     const go = useNavigate();
     const { send, now, errors } = useSend<{ message: string }>();
     const c = old?.config ?? {};
@@ -145,14 +176,15 @@ function ImageForm({ driver, s, old }: { driver: string; s: Service; old?: Provi
     const v = f.values;
     const at = (k: 'key' | 'url' | 'model' | 'price') => ({ value: v[k], onValue: (x: string) => f.set(k, x), error: errors[`config.${k}`] });
     const body = { id: old?.id, driver, name: v.name, daily_limit: n(v.daily), monthly_limit: n(v.monthly), monthly_budget: n(v.budget), config: { key: v.key || null, url: v.url || null, model: v.model || null, price: n(v.price) } };
-    const path = old ? `/providers/image/${old.id}` : '/providers/image';
+    const list = `/providers/${kind}`;
+    const path = old ? `${list}/${old.id}` : list;
     return (
-        <form onSubmit={(e) => { e.preventDefault(); send({ method: old ? 'PUT' : 'POST', path, body, say: old ? 'Saved' : 'Added to the list', then: () => go('/providers/image') }); }}>
+        <form onSubmit={(e) => { e.preventDefault(); send({ method: old ? 'PUT' : 'POST', path, body, say: old ? 'Saved' : 'Added to the list', then: () => go(list) }); }}>
             <Steps steps={[
                 !old && { title: 'Get a key', state: 'now', body: <><Bullets items={s.steps ?? []} />{s.keys && <p><Out to={s.keys}>Open {s.keys.replace('https://', '')}</Out></p>}</> },
                 { title: old ? 'Connection' : 'Paste it here', state: 'now', body: <><Field label="API key" type="password" {...at('key')} placeholder={old ? 'Saved. Type to replace it' : ''} hint="It is encrypted and never shown again." autoComplete="off" required={!old} /><Grid min={260}><Field label="Address" type="url" {...at('url')} hint={driver === 'custom' ? 'Starts with https:// and usually ends with /v1' : 'Filled in for you'} required /><Field label="Model name" {...at('model')} hint={driver === 'custom' ? undefined : 'Filled in for you. Change it when the provider has a newer one'} required /><Field label="Name in your list" {...f.at('name')} required /></Grid></> },
-                { title: 'Set your own limits', body: <><Grid min={200}><Field label="Price for one picture, USD" type="number" min={0} step="0.001" {...at('price')} hint="From the provider’s price page" /><Field label="Spend a month, USD" type="number" min={0} step="0.01" value={v.budget} onValue={(x) => f.set('budget', x)} error={errors.monthly_budget} hint="Needs the price for one picture" /><Field label="Pictures a day" type="number" min={1} value={v.daily} onValue={(x) => f.set('daily', x)} error={errors.daily_limit} /><Field label="Pictures a month" type="number" min={1} value={v.monthly} onValue={(x) => f.set('monthly', x)} error={errors.monthly_limit} /></Grid><Mut>Empty means no limit.</Mut></> },
-                { title: old ? 'Test and save' : 'Test and add', body: <><Mut>The test makes one real picture, so the provider may charge you for it.</Mut><Row><Button busy={now === '/providers/image/test'} onClick={() => { setResult(''); send({ path: '/providers/image/test', body, then: (r) => setResult(r.message) }); }}>Make a test picture</Button><Button submit kind="main" busy={now === path}>{old ? 'Save' : 'Add to the list'}</Button><Button to="/providers/image">Cancel</Button></Row>{result && <Note tone="ok">{result}</Note>}</> },
+                { title: 'Set your own limits', body: <><Grid min={200}><Field label={`Price for ${unit}, USD`} type="number" min={0} step="0.001" {...at('price')} hint="From the provider’s price page" /><Field label="Spend a month, USD" type="number" min={0} step="0.01" value={v.budget} onValue={(x) => f.set('budget', x)} error={errors.monthly_budget} hint={`Needs the price for ${unit}`} /><Field label={`${many} a day`} type="number" min={1} value={v.daily} onValue={(x) => f.set('daily', x)} error={errors.daily_limit} /><Field label={`${many} a month`} type="number" min={1} value={v.monthly} onValue={(x) => f.set('monthly', x)} error={errors.monthly_limit} /></Grid><Mut>Empty means no limit.</Mut></> },
+                { title: old ? 'Test and save' : 'Test and add', body: <><Mut>{warn}</Mut><Row><Button busy={now === `${list}/test`} onClick={() => { setResult(''); send({ path: `${list}/test`, body, then: (r) => setResult(r.message) }); }}>{test}</Button><Button submit kind="main" busy={now === path}>{old ? 'Save' : 'Add to the list'}</Button><Button to={list}>Cancel</Button></Row>{result && <Note tone="ok">{result}</Note>}</> },
             ]} />
         </form>
     );

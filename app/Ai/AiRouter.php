@@ -100,6 +100,20 @@ class AiRouter
             ?? throw new AiException('Every picture service is taking a short break because its limit is reached. Try again later.', $pool->nextFree());
     }
 
+    /**
+     * One film from the first video provider that can make it.
+     *
+     * @param  Closure(ServiceProvider): string  $make
+     * @return array{0: string, 1: ServiceProvider}
+     */
+    public function film(Closure $make, int $seconds): array
+    {
+        $pool = new ProviderPool('video');
+
+        return $this->first($pool->available()->all(), fn ($p) => [$make($p), $p], fn ($r) => (float) ($r[1]->config['price'] ?? 0) * $seconds, $pool)
+            ?? throw new AiException('No film service is free right now. Try again later.', $pool->nextFree());
+    }
+
     public function client(ServiceProvider $provider): Client
     {
         return $provider->driver === 'anthropic' ? app(Anthropic::class) : app(OpenAiCompatible::class);

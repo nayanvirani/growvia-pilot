@@ -13,7 +13,7 @@ class Facts
     /** Remembers the answers given to one text. The newest answer wins. */
     public static function learn(ContentItem $item): void
     {
-        $answers = array_filter($item->questions ?? [], fn ($q) => $q['answer'] !== null && ($q['kind'] ?? null) !== 'picture');
+        $answers = array_filter($item->questions ?? [], fn ($q) => $q['answer'] !== null && ! in_array($q['kind'] ?? null, ['picture', 'film'], true));
         if (! $answers || ! $product = $item->product) {
             return;
         }

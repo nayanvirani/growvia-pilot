@@ -20,7 +20,7 @@ class Business
     /** Every AI and picture request since a day, web search included and removed providers too. */
     public static function aiUsage(CarbonInterface $from): Builder
     {
-        return DB::table('provider_usage')->join('service_providers', 'service_providers.id', '=', 'provider_usage.service_provider_id')->whereIn('kind', ['ai', 'image'])->where('day', '>=', $from->toDateString());
+        return DB::table('provider_usage')->join('service_providers', 'service_providers.id', '=', 'provider_usage.service_provider_id')->whereIn('kind', ['ai', 'image', 'video'])->where('day', '>=', $from->toDateString());
     }
 
     public function figures(int $months = 12): array
