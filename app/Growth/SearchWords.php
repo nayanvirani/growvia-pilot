@@ -60,7 +60,7 @@ class SearchWords
         $page->through(fn ($r) => $r->toArray() + ['known' => $known->has(mb_strtolower($r->name))]);
 
         return [
-            'connected' => $account !== null, 'possible' => (bool) config('growvia.google.search'), 'site' => $account?->selected['search'], 'read_at' => SearchFigure::max('read_at'),
+            'connected' => $account !== null, 'possible' => (bool) config('growvia.google.search'), 'site' => $account?->selected['search'], 'read_at' => SearchFigure::latest('read_at')->value('read_at'),
             'clicks' => (int) $sum->clicks, 'views' => (int) $sum->views, 'clicks_before' => $sum->clicks_before === null ? null : (int) $sum->clicks_before, 'chances' => self::chances()->count(), 'page' => $page,
         ];
     }

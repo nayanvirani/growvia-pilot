@@ -109,7 +109,8 @@ class Settings
             'indiamart' => ['growvia.indiamart.enabled' => ['type' => 'bool', 'label' => 'Available to workspaces']],
             'access' => array_combine(array_map(fn ($k) => "growvia.access.{$k}", array_keys(config('growvia.access'))), array_map(fn ($k) => ['type' => 'choice', 'label' => Providers::name($k), 'options' => ['not_started', 'waiting', 'accepted', 'refused']], array_keys(config('growvia.access')))),
             'webhooks' => ['growvia.webhook_base_url' => ['type' => 'url', 'label' => 'Public HTTPS address']],
-            'meta' => $app('meta') + ['growvia.meta.version' => ['type' => 'text', 'label' => 'Graph API version', 'required' => true, 'pattern' => '/^v\d+\.\d+$/'], 'growvia.meta.ads_write' => ['type' => 'bool', 'label' => 'Change ads after approval']],
+            'meta' => $app('meta') + ['growvia.meta.version' => ['type' => 'text', 'label' => 'Graph API version', 'required' => true, 'pattern' => '/^v\d+\.\d+$/'], 'growvia.meta.ads_write' => ['type' => 'bool', 'label' => 'Change ads after approval'],
+                'growvia.meta.instagram' => ['type' => 'bool', 'label' => 'Instagram posts'], 'growvia.meta.inbox' => ['type' => 'bool', 'label' => 'Comments and messages']],
             'google' => $app('google') + [
                 'growvia.google.ads' => ['type' => 'bool', 'label' => 'Google Ads results'],
                 'growvia.google.ads_write' => ['type' => 'bool', 'label' => 'Change ads after approval'],

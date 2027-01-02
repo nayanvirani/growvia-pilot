@@ -142,6 +142,9 @@ class Channels
                 $channel instanceof AmazonAdsChannel && $this->instead($rows);
                 $account->update(['synced_at' => now(), 'reports' => null]);
             });
+            if ($channel instanceof Talks) {
+                app(Social::class)->read($account, $channel);
+            }
             app(Ads::class)->watch(Tenant::findOrFail($account->tenant_id));
         });
     }
@@ -195,7 +198,24 @@ class Channels
             throw new UserError('A Pin needs a photo. Add the address of an image.');
         }
 
-        return ['account_id' => $account->id, 'provider' => $account->provider, 'account' => $account->name, 'target' => $target['id'], 'target_name' => $target['name'], 'link' => $input['link'] ?? $item->meta['link'] ?? $item->product?->url, 'image_url' => $image];
+        if ($instagram = str_starts_with($target['id'], 'ig:')) {
+            self::assertInstagram($item, $image);
+        }
+
+        return ['account_id' => $account->id, 'provider' => $account->provider, 'account' => $account->name, 'target' => $target['id'], 'target_name' => $target['name'], 'link' => $instagram ? null : $input['link'] ?? $item->meta['link'] ?? $item->product?->url, 'image_url' => $image];
+    }
+
+    private static function assertInstagram(ContentItem $item, ?string $image): void
+    {
+        $tags = $item->meta['hashtags'] ?? [];
+        $problem = match (true) {
+            ! $image => 'A post on Instagram needs a photo. Add one in the text first.',
+            (bool) preg_match('/\.(png|webp|gif|avif|svg)$/i', (string) parse_url($image, PHP_URL_PATH)) => 'Instagram accepts only JPEG photos. Press “Make a picture” or upload a JPEG.',
+            mb_strlen(trim($item->body."\n\n".implode(' ', $tags))) > 2200 => 'A text on Instagram can have at most 2,200 characters.',
+            preg_match_all('/#[\p{L}\p{N}_]+/u', $item->body.' '.implode(' ', $tags)) > 30 => 'Instagram allows at most 30 hashtags.',
+            default => null,
+        };
+        $problem && throw new UserError($problem);
     }
 
     public function publish(array $payload): ?string

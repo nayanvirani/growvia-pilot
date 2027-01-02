@@ -29,6 +29,7 @@ use App\Http\Controllers\Tenant\ResearchController;
 use App\Http\Controllers\Tenant\ReturningController;
 use App\Http\Controllers\Tenant\SalesReportController;
 use App\Http\Controllers\Tenant\SellController;
+use App\Http\Controllers\Tenant\SocialController;
 use App\Http\Controllers\Tenant\SplitTestController;
 use App\Http\Controllers\Tenant\StudioController;
 use App\Http\Controllers\Tenant\SupportController;
@@ -82,7 +83,7 @@ Route::post('/browser-errors', [Admin\ErrorController::class, 'browser'])->middl
 Route::post('/workspaces', [WorkspaceController::class, 'store'])->middleware(['auth:web', 'verified']);
 
 /* ---------- workspace ---------- */
-Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['picture', 'enquiry', 'review', 'offer', 'competitor', 'test', 'week', 'question', 'fact', 'run', 'approval', 'product', 'store', 'account', 'project', 'lead', 'icp', 'item', 'campaign', 'workflow', 'task', 'user', 'invitation', 'step', 'contact', 'client', 'experiment'])->group(function () {
+Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['message', 'picture', 'enquiry', 'review', 'offer', 'competitor', 'test', 'week', 'question', 'fact', 'run', 'approval', 'product', 'store', 'account', 'project', 'lead', 'icp', 'item', 'campaign', 'workflow', 'task', 'user', 'invitation', 'step', 'contact', 'client', 'experiment'])->group(function () {
     Route::controller(HomeController::class)->group(function () {
         Route::get('/home', 'index');
         Route::get('/notices', 'notices');
@@ -289,6 +290,15 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['picture', '
         Route::middleware('feature:pages')->prefix('page-check')->group(function () {
             Route::get('/', 'pages');
             Route::post('/', 'check')->middleware(['can.do:content.write', 'throttle:5,1']);
+        });
+    });
+    Route::controller(SocialController::class)->middleware('feature:social')->prefix('social')->group(function () {
+        Route::get('/', 'index');
+        Route::get('/posts', 'posts');
+        Route::middleware('can.do:content.write')->group(function () {
+            Route::post('/{message}/answer', 'answer')->middleware('throttle:ai');
+            Route::post('/{message}/send', 'send');
+            Route::patch('/{message}', 'update');
         });
     });
     Route::controller(EnquiryController::class)->middleware('feature:enquiries')->prefix('enquiries')->group(function () {

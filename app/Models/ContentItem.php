@@ -13,7 +13,7 @@ class ContentItem extends Model
 
     protected function casts(): array
     {
-        return ['meta' => 'array', 'warnings' => 'array', 'questions' => 'array', 'destination' => 'array', 'scheduled_at' => 'datetime', 'due_notified_at' => 'datetime', 'published_at' => 'datetime'];
+        return ['results' => 'array', 'meta' => 'array', 'warnings' => 'array', 'questions' => 'array', 'destination' => 'array', 'scheduled_at' => 'datetime', 'due_notified_at' => 'datetime', 'published_at' => 'datetime'];
     }
 
     public function product(): BelongsTo

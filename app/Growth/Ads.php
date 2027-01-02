@@ -45,7 +45,7 @@ class Ads
 
         return [
             'new_customers' => count($totals) === 1 ? NewCustomers::cost($totals[0]['spend']) + ['currency' => $totals[0]['currency']] : null,
-            'connected' => ChannelAccount::whereIn('provider', self::ACCOUNTS)->get(['selected'])->contains(fn ($a) => ! empty($a->selected['ads'])), 'read_at' => ChannelAccount::whereIn('provider', self::ACCOUNTS)->max('synced_at'),
+            'connected' => ChannelAccount::whereIn('provider', self::ACCOUNTS)->get(['selected'])->contains(fn ($a) => ! empty($a->selected['ads'])), 'read_at' => ChannelAccount::whereIn('provider', self::ACCOUNTS)->whereNotNull('synced_at')->latest('synced_at')->value('synced_at'),
             'wasted' => $this->wasted($rows), 'can_change' => $this->changes->sources(), 'ads_up' => Agent::rules($tenant)['limits']['ads_up'], 'totals' => $totals, 'plan' => $plan, 'warnings' => $this->warnings($tenant, $rows), 'campaigns' => $rows->sortByDesc('spend')->take(100)->values()->all(),
         ];
     }

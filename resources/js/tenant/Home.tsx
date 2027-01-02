@@ -19,7 +19,7 @@ type Overview = {
     products: { total: number; weak: number }; leads: { total: number; qualified: number }; content: { open: number; scheduled: number }; runs: { total: number; failed: number }; tasks: { open: number; due: number }; pending: number;
     approvals: { id: number; title: string; action_type: string }[]; weakest: { id: number; title: string; score: number }[]; connections: { name: string; status: string; kind: string; at: string | null }[]; usage: Usage; agent: Run | null;
 };
-export const ACTION: Record<string, string> = { publish_product: 'Changes your store listing', publish_channel: 'Goes out through your account', approve_content: 'You use this text yourself', send_outreach: 'Creates a task. You send it yourself', restore_product: 'Puts back the old text', change_price: 'Changes the price in your shop', change_ad: 'Changes your ad account', update_crm: 'Adds or completes a company in HubSpot', pause_posts: 'Planned posts go back to your drafts' };
+export const ACTION: Record<string, string> = { publish_product: 'Changes your store listing', publish_channel: 'Goes out through your account', approve_content: 'You use this text yourself', send_outreach: 'Creates a task. You send it yourself', restore_product: 'Puts back the old text', change_price: 'Changes the price in your shop', change_ad: 'Changes your ad account', update_crm: 'Adds or completes a company in HubSpot', answer_social: 'Sends your answer on Facebook or Instagram', pause_posts: 'Planned posts go back to your drafts' };
 
 const Figure = ({ n, label, text, to }: { n: number; label: string; text: string; to: string }) => (
     <Link to={to} className="border-line hover:border-blue flex flex-col gap-0.5 rounded-xl border bg-white px-4.5 py-4">
@@ -97,6 +97,7 @@ export function Home() {
 
 /* ---------- Approvals ---------- */
 type Approval = {
+    asked_text?: string | null;
     proof: { name: string; text: string; source: string; link: string | null }[] | null; asked: string | null; asked_at: string | null;
     until?: string | null; risk: number; reason: string | null; later_until: string | null; limit?: { inside: boolean; text: string } | null;
     id: number; title: string; action_type: string; status: string; can_undo: boolean; undone_at: string | null; needs: string | null; error: string | null; note: string | null; created_at: string; reviewed_at: string | null; payload: Record<string, any>;
@@ -171,6 +172,9 @@ function What({ a, after = 'After approval' }: { a: Approval; after?: string }) 
     }
     if (a.action_type === 'update_crm') {
         return <><Mut small>{p.id ? `This company is already in ${p.account}. Only what is missing is added.` : `New company in ${p.account}`}</Mut><Rows>{Object.keys(CRM).filter((k) => p.after[k]).map((k) => <Line key={k} title={CRM[k]} text={k === 'lifecyclestage' ? `${p.before[k] ? `${STAGE[p.before[k]] ?? p.before[k]}, then ` : ''}${STAGE[p.after[k]] ?? p.after[k]}` : p.after[k]} />)}</Rows></>;
+    }
+    if (a.action_type === 'answer_social') {
+        return <><Mut small>{p.kind === 'message' ? 'Private message to' : 'Public answer on'} {p.target_name}</Mut>{a.asked_text && <div><Mut small>They wrote</Mut><Text label="They wrote">{a.asked_text}</Text></div>}<div><Mut small>Your answer</Mut><Text label="Your answer" tone="bg-ok-soft">{p.body}</Text></div></>;
     }
     return (
         <>

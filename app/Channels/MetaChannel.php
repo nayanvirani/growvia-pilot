@@ -3,17 +3,35 @@
 namespace App\Channels;
 
 use App\Models\ChannelAccount;
+use App\Pictures\Pictures;
 use App\Stores\ApiCalls;
 use App\Stores\ConnectorException;
+use Illuminate\Support\Sleep;
 
-class MetaChannel implements ChangesAds, Channel
+class MetaChannel implements ChangesAds, Channel, Talks
 {
     use ApiCalls;
+
+    private const INSTAGRAM = ['instagram_basic', 'instagram_content_publish', 'instagram_manage_insights'];
+
+    private const INBOX = ['pages_read_user_content', 'pages_manage_engagement', 'pages_manage_metadata', 'pages_messaging'];
+
+    /** @var array<string, string> Keys of the Pages, for this run only */
+    private array $pages = [];
+
+    /** @return list<string> */
+    public static function scopes(): array
+    {
+        [$instagram, $inbox] = [config('growvia.meta.instagram'), config('growvia.meta.inbox')];
+
+        return ['pages_show_list', 'pages_manage_posts', 'pages_read_engagement', 'ads_read', ...(config('growvia.meta.ads_write') ? ['ads_management'] : []), ...($instagram ? self::INSTAGRAM : []),
+            ...($inbox ? self::INBOX : []), ...($instagram && $inbox ? ['instagram_manage_comments', 'instagram_manage_messages'] : []), ...($instagram || $inbox ? ['read_insights'] : [])];
+    }
 
     public function authorizeUrl(string $state, string $redirect, string $verifier = ''): string
     {
         return 'https://www.facebook.com/'.config('growvia.meta.version').'/dialog/oauth?'.http_build_query([
-            'client_id' => config('growvia.meta.client_id'), 'redirect_uri' => $redirect, 'state' => $state, 'response_type' => 'code', 'scope' => 'pages_show_list,pages_manage_posts,pages_read_engagement,ads_read'.(config('growvia.meta.ads_write') ? ',ads_management' : ''),
+            'client_id' => config('growvia.meta.client_id'), 'redirect_uri' => $redirect, 'state' => $state, 'response_type' => 'code', 'scope' => implode(',', self::scopes()),
             'auth_type' => 'rerequest', // Without this, Facebook does not ask again for a permission that was declined.
         ]);
     }
@@ -44,23 +62,130 @@ class MetaChannel implements ChangesAds, Channel
     public function options(ChannelAccount $account): array
     {
         $token = $this->accessToken($account);
+        $instagram = config('growvia.meta.instagram') && in_array('instagram_basic', $account->scopes ?? [], true);
+        $pages = $this->get($token, '/me/accounts', ['fields' => 'id,name'.($instagram ? ',instagram_business_account{id,username}' : ''), 'limit' => 100])['data'] ?? [];
+        $linked = array_filter($pages, fn ($p) => isset($p['instagram_business_account']['id']));
 
         return [
-            'publish' => array_map(fn ($p) => ['id' => $p['id'], 'name' => $p['name']], $this->get($token, '/me/accounts', ['fields' => 'id,name', 'limit' => 100])['data'] ?? []),
+            'publish' => [...array_map(fn ($p) => ['id' => $p['id'], 'name' => $p['name']], $pages), ...array_values(array_map(fn ($p) => ['id' => "ig:{$p['instagram_business_account']['id']}:{$p['id']}", 'name' => 'Instagram @'.($p['instagram_business_account']['username'] ?? $p['name'])], $linked))],
             'ads' => array_map(fn ($a) => ['id' => $a['id'], 'name' => ($a['name'] ?? $a['id']).' ('.($a['currency'] ?? '').')', 'currency' => $a['currency'] ?? null], $this->get($token, '/me/adaccounts', ['fields' => 'id,name,currency', 'limit' => 100])['data'] ?? []),
         ];
     }
 
     public function publish(ChannelAccount $account, array $post): ?string
     {
-        $pages = $this->get($this->accessToken($account), '/me/accounts', ['fields' => 'id,access_token', 'limit' => 100])['data'] ?? [];
-        $token = collect($pages)->firstWhere('id', $post['target'])['access_token'] ?? throw new ConnectorException('This Facebook Page is no longer available to the connected account.', 'permission');
+        [$id, $token] = $this->place($account, $post['target']);
+        if (str_starts_with($post['target'], 'ig:')) {
+            return $this->instagram($id, $token, $post);
+        }
         $text = $post['body'] !== '' ? $post['body'] : $post['title'];
         $json = $this->call('Meta', fn ($http) => $post['image_url']
             ? $http->asForm()->post($this->url("/{$post['target']}/photos"), $this->auth($token) + ['url' => $post['image_url'], 'caption' => trim($text."\n\n".$post['link'])])
             : $http->asForm()->post($this->url("/{$post['target']}/feed"), $this->auth($token) + array_filter(['message' => $text, 'link' => $post['link']])));
 
         return 'https://www.facebook.com/'.($json['post_id'] ?? $json['id']);
+    }
+
+    /** Instagram first copies the picture and only then lets it be published. */
+    private function instagram(string $id, string $token, array $post): string
+    {
+        $made = $this->post($token, "/{$id}/media", ['image_url' => $post['image_url'], 'caption' => $post['body'] !== '' ? $post['body'] : $post['title']] + (Pictures::isAi($post['image_url']) ? ['is_ai_generated' => 'true'] : []))['id'];
+        for ($try = 1; $try <= 10; $try++) {
+            $state = $this->get($token, "/{$made}", ['fields' => 'status_code'])['status_code'] ?? '';
+            if ($state === 'FINISHED') {
+                $ref = $this->post($token, "/{$id}/media_publish", ['creation_id' => $made])['id'];
+                try {
+                    return $this->get($token, "/{$ref}", ['fields' => 'permalink'])['permalink'] ?? 'https://www.instagram.com/';
+                } catch (ConnectorException) {
+                    return 'https://www.instagram.com/'; // It is online. Only its address is missing.
+                }
+            }
+            if ($state !== 'IN_PROGRESS') {
+                break;
+            }
+            Sleep::for(3)->seconds();
+        }
+        throw new ConnectorException('Instagram did not accept the picture. It must be a JPEG photo that is not extremely wide or tall.', 'validation');
+    }
+
+    /** @return array{string, string} Number of the Page or Instagram account, and the key of its Page */
+    private function place(ChannelAccount $account, string $target): array
+    {
+        [$id, $page] = preg_match('/^ig:(\d+):(\d+)$/D', $target, $m) ? [$m[1], $m[2]] : [$target, $target];
+        $this->pages = $this->pages ?: array_column($this->get($this->accessToken($account), '/me/accounts', ['fields' => 'id,access_token', 'limit' => 100])['data'] ?? [], 'access_token', 'id');
+
+        return [$id, $this->pages[$page] ?? throw new ConnectorException('This Facebook Page is no longer available to the connected account.', 'permission')];
+    }
+
+    public function posts(ChannelAccount $account, string $target): array
+    {
+        [$id, $token] = $this->place($account, $target);
+        if (str_starts_with($target, 'ig:')) {
+            return array_map(fn ($p) => ['ref' => (string) $p['id'], 'url' => $p['permalink'] ?? null, 'target' => $target, 'text' => $p['caption'] ?? '', 'likes' => (int) ($p['like_count'] ?? 0), 'comments' => (int) ($p['comments_count'] ?? 0), 'shares' => 0, 'at' => $p['timestamp']],
+                $this->get($token, "/{$id}/media", ['fields' => 'id,permalink,caption,timestamp,like_count,comments_count', 'limit' => 50])['data'] ?? []);
+        }
+
+        return array_map(fn ($p) => ['ref' => (string) $p['id'], 'url' => "https://www.facebook.com/{$p['id']}", 'target' => $target, 'text' => $p['message'] ?? '', 'likes' => (int) ($p['reactions']['summary']['total_count'] ?? 0), 'comments' => (int) ($p['comments']['summary']['total_count'] ?? 0), 'shares' => (int) ($p['shares']['count'] ?? 0), 'at' => $p['created_time']],
+            $this->get($token, "/{$id}/published_posts", ['fields' => 'id,message,created_time,shares,reactions.limit(0).summary(total_count),comments.limit(0).summary(total_count)', 'limit' => 50])['data'] ?? []);
+    }
+
+    public function reach(ChannelAccount $account, string $target, string $ref): ?int
+    {
+        [, $token] = $this->place($account, $target);
+        $row = $this->get($token, "/{$ref}/insights", ['metric' => str_starts_with($target, 'ig:') ? 'viewers' : 'post_total_media_view_unique'])['data'][0] ?? [];
+        $value = $row['values'][0]['value'] ?? $row['total_value']['value'] ?? null;
+
+        return is_numeric($value) ? (int) $value : null;
+    }
+
+    public function comments(ChannelAccount $account, string $target, string $ref): array
+    {
+        [$id, $token] = $this->place($account, $target);
+        if (str_starts_with($target, 'ig:')) {
+            $own = mb_strtolower(ltrim(strstr((string) (collect($account->options['publish'] ?? [])->firstWhere('id', $target)['name'] ?? ''), '@') ?: '', '@'));
+            $ours = fn (array $c) => $own !== '' && mb_strtolower($c['username'] ?? '') === $own;
+
+            return array_values(array_map(fn ($c) => ['external_id' => (string) $c['id'], 'person' => null, 'text' => $c['text'] ?? '', 'at' => $c['timestamp'], 'url' => null, 'answered' => array_any($c['replies']['data'] ?? [], $ours)],
+                array_filter($this->get($token, "/{$ref}/comments", ['fields' => 'id,text,timestamp,username,replies{username}', 'limit' => 50])['data'] ?? [], fn ($c) => ! $ours($c))));
+        }
+        $ours = fn (array $c) => ($c['from']['id'] ?? null) === $id;
+
+        return array_values(array_map(fn ($c) => ['external_id' => (string) $c['id'], 'person' => null, 'text' => $c['message'] ?? '', 'at' => $c['created_time'], 'url' => $c['permalink_url'] ?? null, 'answered' => array_any($c['comments']['data'] ?? [], $ours)],
+            array_filter($this->get($token, "/{$ref}/comments", ['fields' => 'id,message,created_time,permalink_url,from{id},comments{from{id}}', 'order' => 'reverse_chronological', 'limit' => 50])['data'] ?? [], fn ($c) => ! $ours($c))));
+    }
+
+    public function conversations(ChannelAccount $account, string $target): array
+    {
+        [$id, $token] = $this->place($account, $target);
+        $instagram = str_starts_with($target, 'ig:');
+        $page = $instagram ? explode(':', $target)[2] : $id;
+        $list = [];
+        foreach ($this->get($token, "/{$page}/conversations", ['platform' => $instagram ? 'instagram' : 'messenger', 'fields' => 'id,updated_time,messages.limit(10){id,created_time,from,message}', 'limit' => 25])['data'] ?? [] as $c) {
+            $asked = [];
+            foreach ($c['messages']['data'] ?? [] as $m) { // Newest first
+                if (in_array($m['from']['id'] ?? null, [$id, $page], true)) {
+                    break;
+                }
+                $asked[] = $m;
+            }
+            $newest = $asked[0] ?? $c['messages']['data'][0] ?? null;
+            if ($newest) {
+                $list[] = ['external_id' => (string) $c['id'], 'person' => $asked ? (string) $newest['from']['id'] : null, 'text' => implode("\n", array_reverse(array_filter(array_column($asked, 'message')))), 'at' => $newest['created_time'], 'url' => $instagram ? 'https://www.instagram.com/direct/inbox/' : 'https://business.facebook.com/latest/inbox', 'answered' => ! $asked];
+            }
+        }
+
+        return $list;
+    }
+
+    public function reply(ChannelAccount $account, string $target, string $kind, string $to, string $text): void
+    {
+        [$id, $token] = $this->place($account, $target);
+        $instagram = str_starts_with($target, 'ig:');
+        if ($kind === 'message') {
+            $this->post($token, '/'.($instagram ? explode(':', $target)[2] : $id).'/messages', ['recipient' => json_encode(['id' => $to]), 'messaging_type' => 'RESPONSE', 'message' => json_encode(['text' => $text])]);
+        } else {
+            $this->post($token, "/{$to}/".($instagram ? 'replies' : 'comments'), ['message' => $text]);
+        }
     }
 
     public function metrics(ChannelAccount $account): array
@@ -146,6 +271,11 @@ class MetaChannel implements ChangesAds, Channel
     private function get(string $token, string $path, array $query): array
     {
         return $this->call('Meta', fn ($http) => $http->get($this->url($path), $this->auth($token) + $query));
+    }
+
+    private function post(string $token, string $path, array $data): array
+    {
+        return $this->call('Meta', fn ($http) => $http->asForm()->post($this->url($path), $this->auth($token) + $data));
     }
 
     private function auth(string $token): array

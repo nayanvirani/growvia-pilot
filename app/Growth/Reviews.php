@@ -139,7 +139,8 @@ class Reviews
         return $r;
     }
 
-    private static function clean(string $text): string
+    /** Without addresses, links and phone numbers, before a text goes to an AI. */
+    public static function clean(string $text): string
     {
         return mb_substr(preg_replace(['/[\w.+-]+@[\w-]+\.[\w.-]+/u', '#(https?://|www\.)\S+#iu', '/\+?\d[\d\s().-]{7,}\d/'], '[hidden]', $text), 0, 1500);
     }

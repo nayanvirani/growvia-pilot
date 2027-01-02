@@ -1,6 +1,6 @@
 import { Check as Tick, Copy as CopyIcon, Sparkles } from 'lucide-react';
-import { useId, useState, type ReactNode } from 'react';
-import { Link, NavLink } from 'react-router-dom';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { Link, NavLink, useLocation } from 'react-router-dom';
 import { toast } from './feedback';
 import type { Loaded } from './api';
 
@@ -137,13 +137,22 @@ export const Steps = ({ steps }: { steps: (Step | false | null | undefined)[] })
         ))}
     </ol>
 );
-export const Tabs = ({ items, label = 'Sections' }: { items: [string, string, boolean?][]; label?: string }) => (
-    <nav aria-label={label} className="border-line flex gap-x-6 overflow-x-auto border-b">
-        {items.map(([name, to, on]) => (
-            <NavLink key={to} to={to} end className={({ isActive }) => `border-b-[3px] py-2.5 font-semibold whitespace-nowrap ${(on ?? isActive) ? 'border-blue text-ink' : 'text-mut border-transparent'}`}>{name}</NavLink>
-        ))}
-    </nav>
-);
+export function Tabs({ items, label = 'Sections' }: { items: [string, string, boolean?][]; label?: string }) {
+    const nav = useRef<HTMLElement>(null);
+    const { pathname, search } = useLocation();
+    // On a phone the chosen one may be outside the screen.
+    useEffect(() => {
+        const on = nav.current?.querySelector<HTMLElement>('[data-on]');
+        if (on) nav.current!.scrollLeft = on.offsetLeft - nav.current!.offsetLeft - 48;
+    }, [pathname, search]);
+    return (
+        <nav ref={nav} aria-label={label} className="border-line flex gap-x-6 overflow-x-auto border-b">
+            {items.map(([name, to, on]) => (
+                <NavLink key={to} to={to} end>{({ isActive }) => <span data-on={(on ?? isActive) || undefined} className={`block border-b-[3px] py-2.5 font-semibold whitespace-nowrap ${(on ?? isActive) ? 'border-blue text-ink' : 'text-mut border-transparent'}`}>{name}</span>}</NavLink>
+            ))}
+        </nav>
+    );
+}
 
 type PageProps = { title: string; lead?: ReactNode; actions?: ReactNode; back?: [string, string]; agent?: { text: ReactNode; action: string; to?: string; onClick?: () => void; busy?: boolean } | null; children?: ReactNode };
 export function Page({ title, lead, actions, back, agent, children }: PageProps) {

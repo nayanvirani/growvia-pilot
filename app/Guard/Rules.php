@@ -43,7 +43,7 @@ class Rules
     public static function kind(Approval $approval): string
     {
         return match ($approval->action_type) {
-            'publish_product', 'restore_product' => 'listings', 'change_price' => 'prices', 'change_ad' => 'ads', 'update_crm' => 'crm', 'send_outreach' => 'messages',
+            'publish_product', 'restore_product' => 'listings', 'change_price' => 'prices', 'change_ad' => 'ads', 'update_crm' => 'crm', 'send_outreach', 'answer_social' => 'messages',
             'publish_channel' => in_array($approval->needs, Channels::EMAIL, true) ? 'emails' : 'posts', default => 'drafts',
         };
     }

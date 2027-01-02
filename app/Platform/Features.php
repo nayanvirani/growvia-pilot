@@ -17,6 +17,7 @@ class Features
         'visibility' => ['Are products seen?', 'How often products are shown, opened and bought on each marketplace'],
         'reviews' => ['What buyers say', 'Reviews sorted by topic, with answer drafts'],
         'stockreturns' => ['Stock and returns', 'What runs out, what stands still and why products come back'],
+        'social' => ['Comments, messages and likes', 'How posts did on Facebook and Instagram, and answers to people who write there'],
         'promotions' => ['Offers', 'Planning an offer and seeing what it costs before it starts'],
         'files' => ['Files', 'All pictures with who made them and where they may be used'],
         'plan' => ['Weekly plan', 'A plan for each week with the tasks that help most'],

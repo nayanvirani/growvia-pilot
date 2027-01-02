@@ -37,6 +37,7 @@ const connect = () => import('./Connect');
 const settings = () => import('./Settings');
 const clients = () => import('./Clients');
 const receipt = () => import('./Receipt');
+const social = () => import('./Social');
 const enquiries = () => import('./Enquiries');
 const customers = () => import('./Customers');
 const sell = () => import('./Sell');
@@ -56,7 +57,7 @@ const FRAMED = [
     ['/studio/files', page(() => import('./Files'), 'FileList')],
     ['/studio', page(studio, 'Studio')], ['/studio/calendar', page(studio, 'Calendar')], ['/studio/brand', page(studio, 'Brand')], ['/studio/words', page(studio, 'Words')], ['/studio/new', only('content.write', page(studio, 'Create'))], ['/studio/:id', page(studio, 'Editor')],
     ['/customers', only('content.write', page(customers, 'Customers'))], ['/customers/returning', only('content.write', page(() => import('./Returning'), 'Returning'))], ['/customers/automatic', only('content.write', page(() => import('./Returning'), 'AutoMails'))], ['/settings/clients', only('workspace.manage', page(clients, 'Clients'))],
-    ['/research/visible', page(sell, 'Visible')], ['/analytics/stock', page(sell, 'StockReturns')], ['/campaigns/reviews', page(sell, 'Reviews')],
+    ['/research/visible', page(sell, 'Visible')], ['/analytics/stock', page(sell, 'StockReturns')], ['/campaigns/reviews', page(sell, 'Reviews')], ['/campaigns/inbox', page(social, 'SocialInbox')], ['/campaigns/posts', page(social, 'SocialPosts')],
     ['/campaigns/offers', page(sell, 'Offers')], ['/campaigns/offers/new', only('content.write', page(sell, 'NewOffer'))], ['/campaigns/offers/:id', page(sell, 'Offer')],
     ['/campaigns', page(studio, 'Campaigns')], ['/campaigns/tests', page(() => import('./Tests'), 'Tests')], ['/campaigns/:id', page(studio, 'Campaign')],
     ['/automations', page(automations, 'Automations')], ['/automations/runs', page(automations, 'Runs')], ['/automations/:id', page(automations, 'Builder')],

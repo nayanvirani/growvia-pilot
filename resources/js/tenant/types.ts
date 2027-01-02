@@ -19,7 +19,7 @@ export type Picture = { id: number; source: 'ai' | 'photo'; prompt: string | nul
 export type Version = { id: number; reason: string; title: string; body: string | null; meta: Record<string, any> | null; by: string | null; created_at: string };
 export type Item = {
     translations: { id: number; title: string; status: string; language: string }[]; parent_id: number | null;
-    id: number; type: string; channel: string | null; title: string; body: string | null; status: string; scheduled_at: string | null; published_at: string | null; external_url: string | null; campaign_id: number | null; product_id: number | null;
+    id: number; type: string; channel: string | null; title: string; body: string | null; status: string; scheduled_at: string | null; published_at: string | null; external_url: string | null; results: { likes: number; comments: number; shares: number; reach: number | null } | null; campaign_id: number | null; product_id: number | null;
     meta: Record<string, any> | null; warnings: string[] | null; questions: Question[] | null; destination: { manual?: boolean; account_id?: number; target?: string; target_name?: string } | null;
     product?: { id: number; title: string; url: string | null; images: string[] | null } | null; campaign?: { id: number; name: string } | null;
     prompt_version: string | null; rating: { good: boolean; reasons: string[] | null; note: string | null } | null;

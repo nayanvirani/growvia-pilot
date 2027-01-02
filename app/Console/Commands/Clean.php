@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Channels\Social;
 use App\Models\AgentRun;
 use App\Models\AiUsage;
 use App\Models\Alert;
@@ -40,6 +41,8 @@ class Clean extends Command
         // The result is saved with the test, so its visitors are no longer needed.
         $over = DB::table('split_tests')->where('ended_at', '<', now()->subDays(30))->select('id');
         DB::table('split_visitors')->whereIn('split_test_id', $over)->delete();
+
+        DB::table('social_messages')->where('received_at', '<', now()->subDays(Social::KEEP))->delete();
 
         Videos::clean();
 

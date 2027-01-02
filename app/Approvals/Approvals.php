@@ -6,6 +6,7 @@ use App\Ai\Prompts;
 use App\Catalog\MarketTexts;
 use App\Catalog\Prices;
 use App\Channels\Channels;
+use App\Channels\Social;
 use App\Contacts\Returning;
 use App\Growth\AdChanges;
 use App\Guard\Rules;
@@ -200,6 +201,7 @@ class Approvals
             ExecuteApproval::dispatch($approval->id, $approval->tenant_id)->afterCommit();
         } else {
             $approval->contentItem?->update(['status' => 'rejected']);
+            Social::reopen($approval);
         }
 
         return $approval;
@@ -237,6 +239,7 @@ class Approvals
             foreach ($items as $a) {
                 if (Approval::whereKey($a->id)->where('status', 'pending')->update(['status' => 'overdue', 'note' => "Nobody decided within {$days} days", 'reviewed_at' => now()])) {
                     $a->contentItem?->update(['status' => 'draft']);
+                    Social::reopen($a);
                     $count++;
                 }
             }
@@ -259,6 +262,7 @@ class Approvals
             Approval::whereKey($approval->payload['undoes'])->update(['undone_at' => null]);
         }
         $approval->update(['status' => 'failed', 'error' => $approval->status === 'approved' ? 'This was interrupted before it started. Try again.' : 'This was interrupted, so it may already have gone out. Look there first, and try again only if it did not.']);
+        Social::reopen($approval);
         Audit::alert("This was interrupted: {$approval->title}", 'error', '/approvals?show=history');
     }
 
@@ -447,6 +451,7 @@ class Approvals
                 'change_price' => $this->changePrice($approval),
                 'change_ad' => app(AdChanges::class)->apply($approval),
                 'update_crm' => app(Crm::class)->apply($approval),
+                'answer_social' => app(Social::class)->apply($approval),
                 'pause_posts' => self::planned($approval->payload['product_id'])->get()->each(function ($item) {
                     $this->withdraw($item);
                     $item->update(['status' => 'draft']);
@@ -470,6 +475,7 @@ class Approvals
                 Approval::whereKey($approval->payload['undoes'])->update(['undone_at' => null]);
             }
             Approval::whereKey($approval->id)->update(['status' => 'failed', 'error' => $known ? $e->getMessage() : 'Something went wrong on our side. Try again later.']);
+            Social::reopen($approval);
             Audit::alert("This did not work: {$approval->title}", 'error', '/approvals?show=history');
             if (! $known) {
                 report($e);

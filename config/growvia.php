@@ -75,7 +75,7 @@ return [
     'indiamart' => ['enabled' => false],
     // How far the application at each marketplace is: not_started, waiting, accepted or refused
     'access' => ['amazon' => 'not_started', 'flipkart' => 'not_started', 'ebay' => 'not_started', 'meesho' => 'not_started', 'myntra' => 'not_started'],
-    'meta' => ['enabled' => false, 'client_id' => null, 'client_secret' => null, 'version' => 'v27.0', 'ads_write' => false],
+    'meta' => ['enabled' => false, 'client_id' => null, 'client_secret' => null, 'version' => 'v27.0', 'ads_write' => false, 'instagram' => false, 'inbox' => false],
     'google' => ['enabled' => false, 'client_id' => null, 'client_secret' => null, 'ads' => false, 'ads_write' => false, 'search' => false, 'ads_version' => 'v26'],
     'pinterest' => ['enabled' => false, 'client_id' => null, 'client_secret' => null, 'base_url' => 'https://api.pinterest.com/v5'],
     'mailchimp' => ['enabled' => false, 'client_id' => null, 'client_secret' => null],

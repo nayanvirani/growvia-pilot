@@ -303,6 +303,17 @@ class Prompts
             personal: true);
     }
 
+    /** An answer to somebody who wrote below a post or sent a message. */
+    public function socialAnswer(string $text, string $kind, ?string $post, ?string $product, array $facts): AiRequest
+    {
+        $name = $this->context->tenant()->name;
+
+        return $this->make('social_answer', 'Write the answer of the shop to this '.($kind === 'message' ? 'private message' : 'public comment').', under 50 words, in the language of the person. Be friendly and plain. Answer only from shop_facts and product_facts. If they do not hold the answer, say that we will look and write back. Never invent a price, a discount, a stock or a delivery time, and never promise money back. '.($kind === 'message' ? '' : 'Everybody can read it, so never ask for an address, a phone number or an order number there. Ask for a private message instead.'),
+            ['our_business' => $name, 'text' => $text, 'our_post' => $post, 'product' => $product, 'product_facts' => $facts], ['body' => 'string'],
+            fn () => ['body' => "Thank you for writing to us. We will look at it and answer you soon.\n\n{$name}"],
+            personal: true);
+    }
+
     public function campaigns(array $products, array $markets, int $count): AiRequest
     {
         return $this->make('campaigns', "Plan {$count} small marketing campaign(s) for this shop. channel is one of Facebook, Pinterest, E-mail. objective is one measurable goal in one sentence. steps are 3 to 5 short actions. ".self::TESTS,

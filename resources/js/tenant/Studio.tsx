@@ -315,7 +315,7 @@ function EditorForm({ i }: { i: Item }) {
             actions={<><CopyButton value={`${v.title}\n\n${v.body}${v.hashtags ? `\n\n${v.hashtags}` : ''}${scenes.map((s, k) => `\n\n${k + 1}. ${s.seconds} seconds: ${s.picture}\n${s.words}`).join('')}`}>Copy text</CopyButton>{webPage && <CopyButton value={html(v.body, faqs)}>Copy for your website</CopyButton>}{!locked && !['review', 'approved', 'scheduled'].includes(i.status) && <Button kind="main" busy={now === `${path}/send`} onClick={submit}>Send for approval</Button>}{i.status === 'review' && <Button kind="main" to="/approvals">Decide now</Button>}</>}>
             {open?.status === 'waiting' && <Note tone="wait">Approved. It goes out after you connect {open.needs === 'store' ? 'your store' : PROVIDERS[open.needs ?? '']}. <Link className="font-bold underline" to={open.needs === 'store' ? '/connect' : `/connect/${open.needs}`}>Connect now</Link></Note>}
             {open?.status === 'failed' && <Note tone="bad">{open.error}</Note>}
-            {i.status === 'published' && <Note tone="ok">Published {when(i.published_at)}. {i.external_url && <Out to={i.external_url}>See it online</Out>}</Note>}
+            {i.status === 'published' && <Note tone="ok">Published {when(i.published_at)}. {i.external_url && <Out to={i.external_url}>See it online</Out>}{i.results && ` ${number(i.results.likes)} likes, ${number(i.results.comments)} comments${i.results.reach === null ? '' : `, seen by ${number(i.results.reach)}`}.`}</Note>}
             {!locked && ['review', 'approved', 'scheduled'].includes(i.status) && <Note>If you save a change, this needs approval again.{!product && !outreach && !market && ' A new date alone does not: press Move.'}</Note>}
             <Split side={
                 <>
@@ -324,7 +324,7 @@ function EditorForm({ i }: { i: Item }) {
                         <Card title="Where and when">
                             <fieldset disabled={locked} className="flex flex-col gap-3.5">
                                 {i.provider ? (
-                                    <Select label="Publish to" {...f.at('place')} options={[['', i.places.length ? 'My usual place' : `${PROVIDERS[i.provider]}, after I connect it`], ...i.places.map((p): [string, string] => [`${p.account_id}|${p.target}`, `${PROVIDERS[p.provider]}: ${p.name}`]), ['manual', 'I will post it myself']]} hint={!i.places.length ? <Link className="link" to={`/connect/${i.provider}`}>Connect {PROVIDERS[i.provider]}</Link> : undefined} />
+                                    <Select label="Publish to" {...f.at('place')} options={[['', i.places.length ? 'My usual place' : `${PROVIDERS[i.provider]}, after I connect it`], ...i.places.map((p): [string, string] => [`${p.account_id}|${p.target}`, p.target.startsWith('ig:') ? p.name : `${PROVIDERS[p.provider]}: ${p.name}`]), ['manual', 'I will post it myself']]} hint={!i.places.length ? <Link className="link" to={`/connect/${i.provider}`}>Connect {PROVIDERS[i.provider]}</Link> : undefined} />
                                 ) : i.auto ? <Note>This is an automatic e-mail. After approval, switch it on under <Link className="font-bold underline" to="/customers/automatic">Automatic e-mails</Link>.</Note> : <Mut>This text is for you to use. It is not published by the app.</Mut>}
                                 {i.group && <Note>For the group <b>{i.group.name}</b>{i.group.people !== null && `: ${many(i.group.people, 'person', 'people')} would get it now`}. Only people who agreed get it.</Note>}
                                 {film && <>
