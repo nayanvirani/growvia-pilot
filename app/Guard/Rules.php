@@ -162,6 +162,12 @@ class Rules
         }
     }
 
+    /** By how much percent a daily budget may go up at once. */
+    public function adLimit(): float
+    {
+        return (float) $this->limits()['ads_up'];
+    }
+
     private function ad(float $old, float $new): ?string
     {
         $up = $old > 0 ? round(100 * ($new - $old) / $old, 1) : 100.0;

@@ -8,6 +8,7 @@ import { Area, Bullets, Button, Card, Check, Field, Grid, How, Line, Load, Mut, 
 import { Places } from './Catalogue';
 import { Undo } from './Home';
 import { useMe } from './me';
+import { EverywhereCard } from './Try';
 import { PriceCard, type PriceCheck, type Rules } from './Prices';
 import { AreaTabs, Score, Status, TagCard, TagList, useGoal } from './shared';
 import { LIST_EXAMPLE, LIST_HINT, PROVIDERS, TYPES } from './types';
@@ -211,6 +212,7 @@ export function Product() {
                                 </Card>
                                 {p.missing_words.length > 0 && <Card title="Words buyers use"><Mut>These fit the product but are not in its listing yet. “Write a better listing” uses them where they are true.</Mut><Bullets items={p.missing_words} /><Link className="link" to="/research/keywords">All keywords</Link></Card>}
                                 <PriceCard p={p} />
+                                <EverywhereCard id={p.id} />
                                 {(can('content.write') || p.tags) && <TagCard tags={p.tags} path={`/products/${p.id}/tags`} edit={can('content.write')} />}
                                 <Card title="Texts for this product">
                                     {p.drafts.length ? <Rows>{p.drafts.map((d) => <Line key={d.id} title={<Link className="link" to={`/studio/${d.id}`}>{d.title}</Link>} text={`${TYPES[d.type]}, ${when(d.created_at)}`}><Status of={d.status} /></Line>)}</Rows> : <Mut>None yet.</Mut>}

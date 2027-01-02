@@ -107,6 +107,7 @@ export function Home() {
 
 /* ---------- Approvals ---------- */
 type Approval = {
+    bundle?: string | null;
     asked_text?: string | null;
     proof: { name: string; text: string; source: string; link: string | null }[] | null; asked: string | null; asked_at: string | null;
     until?: string | null; risk: number; reason: string | null; later_until: string | null; limit?: { inside: boolean; text: string } | null;
@@ -142,6 +143,7 @@ export function Approvals() {
                         )}
                         <Tabs items={[tab('All', 'all', counts.all), tab('Listings', 'listings', counts.listings), tab('Posts and texts', 'posts', counts.posts), tab('Messages', 'messages', counts.messages), tab('Prices', 'prices', counts.prices), ...(counts.ads || show === 'ads' ? [tab('Ads', 'ads', counts.ads)] : []), ...(counts.crm || show === 'crm' ? [tab('HubSpot', 'crm', counts.crm)] : []), ...(counts.later || show === 'later' ? [tab('Later', 'later', counts.later)] : []), tab('History', 'history')]} />
                         {!!list.data.length && show !== 'history' && <Levels />}
+                        {show !== 'history' && can('approvals.review') && [...new Set(list.data.map((a) => a.bundle))].map((b) => b && <Bundle key={b} id={b} items={list.data.filter((a) => a.bundle === b)} />)}
                         {list.data.map((a) => (show === 'history' ? <Past key={a.id} a={a} /> : <Decision key={a.id} a={a} />))}
                         {!list.data.length && <Card><Mut>{show === 'history' ? 'Nothing was decided yet.' : 'Nothing is waiting for you.'}</Mut></Card>}
                         <Pager page={list} go={(n) => setParams({ show, page: String(n) })} />
@@ -220,6 +222,22 @@ function What({ a, after = 'After approval' }: { a: Approval; after?: string }) 
                 </Mut>
             )}
         </>
+    );
+}
+
+/** Changes that belong together get one answer. */
+function Bundle({ id, items }: { id: string; items: Approval[] }) {
+    const { send, busy } = useSend<{ done: number; left: string[] }>();
+    const [left, setLeft] = useState<string[]>([]);
+    const answer = (approve: boolean) => send({ path: `/approvals/together/${id}`, body: { approve }, then: (r) => { setLeft(r.left); toast(`${many(r.done, 'change')} ${approve ? 'approved' : 'rejected'}`); } });
+    if (items.length < 2) return null;
+    return (
+        <Card title={`${items.length} changes that belong together`} action={<Pill tone={RISK[Math.max(...items.map((a) => a.risk))]?.[1]}>{RISK[Math.max(...items.map((a) => a.risk))]?.[0]}</Pill>}>
+            <Rows>{items.map((a) => <Line key={a.id} title={a.title} text={a.action_type === 'change_price' ? `${money(a.payload.before, a.payload.currency)} to ${money(a.payload.after, a.payload.currency)}` : a.action_type === 'change_ad' ? `${money(a.payload.before.budget, a.payload.currency)} to ${money(a.payload.after.budget, a.payload.currency)} a day` : undefined} />)}</Rows>
+            {left.map((x) => <Note key={x} tone="wait">{x}</Note>)}
+            <Row><Button kind="main" busy={busy} onClick={() => answer(true)}>Approve all {items.length}</Button><Button kind="danger" busy={busy} onClick={() => answer(false)}>Reject all {items.length}</Button></Row>
+            <Mut small>When one of them fails, the others still count and you are told. You can also decide each one below.</Mut>
+        </Card>
     );
 }
 

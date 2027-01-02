@@ -127,7 +127,7 @@ export function PriceCard({ p }: { p: { id: number; variants?: number | null; op
             <Bullets items={c.discounts.map((d) => `${d.percent}% off, ${money(d.price, p.currency)}: ${d.left < 0 ? `you lose ${m(-d.left)} a piece.` : d.more === null ? 'nothing stays.' : `${m(d.left)} stays. You must sell ${number(d.more)}% more pieces to earn the same.`}`)} />
             <Mut small>This is arithmetic, not a forecast.</Mut>
             {change ? <NewPrice key={p.price} id={p.id} start={String(c.wanted !== null && c.margin < rules.margin ? c.wanted : p.price)} currency={p.currency} variants={variants} /> : <Mut small>Change the price in your shop if you agree.</Mut>}
-            <Row><Button to="/products/prices">Costs and fees</Button>{has('profit') && <Button to={`/analytics/what-if?product=${p.id}`}>What if?</Button>}</Row>
+            <Row><Button to="/products/prices">Costs and fees</Button>{has('profit') && <Button to={`/what-if?product=${p.id}`}>What if?</Button>}</Row>
         </Card>
     );
 }

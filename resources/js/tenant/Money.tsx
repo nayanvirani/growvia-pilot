@@ -31,7 +31,7 @@ export function Profit() {
                         <Split side={
                             <>
                                 <Card title="How complete is this?"><Rows>{d.checks.map((c) => <Line key={c.key} title={c.name} text={c.text}>{c.ok ? <Pill tone="ok">Complete</Pill> : <Button to={c.link} label={`Add: ${c.name}`}>Add</Button>}</Line>)}</Rows></Card>
-                                {d.weak.length > 0 && <Card title="Least profit for each piece"><Rows>{d.weak.map((p) => <Line key={p.id} title={<Link className="link" to={`/products/${p.id}`}>{p.title}</Link>} text={`${number(p.margin)}% stays, ${many(p.units, 'piece')} sold`}><Button to={`/analytics/what-if?product=${p.id}`} label={`What if for ${p.title}`}>What if</Button></Line>)}</Rows><Mut small>Without ads. Your goal is {number(d.margin_goal)}%.</Mut></Card>}
+                                {d.weak.length > 0 && <Card title="Least profit for each piece"><Rows>{d.weak.map((p) => <Line key={p.id} title={<Link className="link" to={`/products/${p.id}`}>{p.title}</Link>} text={`${number(p.margin)}% stays, ${many(p.units, 'piece')} sold`}><Button to={`/what-if?product=${p.id}`} label={`What if for ${p.title}`}>What if</Button></Line>)}</Rows><Mut small>Without ads. Your goal is {number(d.margin_goal)}%.</Mut></Card>}
                             </>
                         }>
                             {d.ready && (
@@ -100,7 +100,7 @@ type Month = { sales: number; tax: number; goods: number; fees: number; ads: num
 type Plan = { product: { id: number; title: string; currency: string }; ready: boolean; same_currency: boolean; can_change: boolean; now: Case; new: Case & { full: number; discount: number; ads: number; stock: number | null }; result: { now: Month; new: Month; need: number | null; loses: boolean; stock: { days: number | null; missing: number; left: number; tied: number } | null } | null };
 type Forecast = { why: string | null; currency?: string; weeks?: number; orders?: number; low: number | null; likely: number | null; high: number | null };
 
-export function WhatIf() {
+export function OwnFigures() {
     const [params, setParams] = useSearchParams();
     const f = Object.fromEntries(params) as Record<string, string>;
     const [words, setWords] = useState('');
@@ -110,8 +110,7 @@ export function WhatIf() {
     const plan = q.data?.plan;
     const options: [string | number, string][] = [['', 'Choose a product'], ...(plan && !list.some((p) => p.id === plan.product.id) ? [[plan.product.id, plan.product.title] as [number, string]] : []), ...list.map((p): [number, string] => [p.id, p.title])];
     return (
-        <Page title="What if?" lead="Change one thing and see what it could mean, before you do it.">
-            <AreaTabs area="analytics" open="/analytics/what-if" />
+        <Page title="Your own figures" lead="Enter a price, a discount, ads and pieces yourself, and see what is left." back={['What if?', '/what-if']}>
             <Card title="Choose a product">
                 <Grid min={240}>
                     <form onSubmit={(e) => { e.preventDefault(); setFind(words); }}><Field label="Search" value={words} onValue={setWords} placeholder="Name, then Enter" /></form>

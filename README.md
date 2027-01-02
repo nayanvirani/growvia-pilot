@@ -168,6 +168,16 @@ Announcements (super admin, Requests > Announcements) show at the top of every p
 
 All three parts can be switched off for everybody under Settings in the super admin.
 
+## Try before you do
+
+- **What if** (`app/Growth/Scenarios.php`) counts a price, an ad budget, delivery, a new product or a new country with three outcomes. Everything counted is listed with its source. Nothing changes in a shop: a started price goes to the approvals, the rest becomes a task. After 30 days the scheduler compares what was said with what happened.
+- **The model** (`ShopModel.php`) holds the figures behind it. How buyers react to a price is measured from earlier price changes that went through the approvals, next to the rest of the shop. Without any, 10% dearer means 10% fewer pieces, and the page says that this is an assumption.
+- **Ad budget** (`Budget.php`) moves money in small steps to where the next coin brings most. The sum stays the same, no ad goes up by more than the limit of the owner, and an ad with fewer than 3 sales gets no more.
+- **Goals** (`Targets.php`) take their steps from the chances. Running plans are looked at after each Monday.
+- **One answer for many changes**: approvals with the same `bundle` are decided together. The money limit of a person counts for their sum.
+
+No AI is used in this part.
+
 ## Facts and tasks
 
 - An answer to "Is this true?" is kept on the product (`products.facts` and `not_true`), goes into every later request about it, and is not asked again. A shop sync never touches it.

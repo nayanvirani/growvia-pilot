@@ -75,6 +75,13 @@ class ApprovalController extends Controller
         return $this->approvals->undo($approval);
     }
 
+    public function together(Request $request, string $bundle)
+    {
+        abort_unless(Approval::where('bundle', $bundle)->exists(), 404);
+
+        return $this->approvals->together($bundle, $request->validate(['approve' => 'required|boolean'])['approve']);
+    }
+
     public function all(Request $request)
     {
         return $this->approvals->decideAll($request->validate(['approve' => 'required|boolean'])['approve']);

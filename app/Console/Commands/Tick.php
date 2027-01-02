@@ -11,6 +11,8 @@ use App\Campaigns\SplitTests;
 use App\Catalog\Stock;
 use App\Growth\AdStart;
 use App\Growth\Decisions;
+use App\Growth\Scenarios;
+use App\Growth\Targets;
 use App\Jobs\ExecuteApproval;
 use App\Jobs\ReadEnquiries;
 use App\Jobs\ReadMailbox;
@@ -41,9 +43,11 @@ use App\Models\LeadMail;
 use App\Models\Order;
 use App\Models\ReportUpload;
 use App\Models\ResearchProject;
+use App\Models\Scenario;
 use App\Models\SplitTest;
 use App\Models\Store;
 use App\Models\Subscription;
+use App\Models\Target;
 use App\Models\Task;
 use App\Models\Tenant;
 use App\Models\Workflow;
@@ -195,6 +199,12 @@ class Tick extends Command
             }
             foreach (Tenant::whereIn('id', $in(Decision::class)->where('status', 'waiting')->whereNull('note')->where('check_on', '<=', now()->toDateString())->select('tenant_id'))->with('plan')->get() as $tenant) {
                 rescue(fn () => $context->run($tenant, fn () => Decisions::check()));
+            }
+            foreach (Tenant::whereIn('id', $in(Scenario::class)->where('status', 'started')->whereNull('note')->where('check_on', '<=', now()->toDateString())->select('tenant_id'))->with('plan')->get() as $tenant) {
+                rescue(fn () => $context->run($tenant, fn () => Scenarios::check($tenant)));
+            }
+            foreach (Tenant::whereIn('id', $in(Target::class)->whereNotNull('started_at')->where('month', '>=', now()->startOfMonth()->subMonth()->toDateString())->select('tenant_id'))->with('plan')->get() as $tenant) {
+                rescue(fn () => $context->run($tenant, fn () => Targets::check($tenant)));
             }
             foreach ($on(AutoMail::class)->where('active', true)->distinct()->pluck('tenant_id') as $id) {
                 SendAutoMails::dispatch($id);

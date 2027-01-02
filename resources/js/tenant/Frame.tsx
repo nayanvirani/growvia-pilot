@@ -1,4 +1,4 @@
-import { Bell, Box, CalendarCheck, ChartNoAxesColumn, CircleHelp, FileText, FlaskConical, House, Landmark, Lightbulb, ListChecks, Megaphone, MessageCircleQuestion, Menu, PenLine, Plug, Scale, Settings, Sparkles, SquareCheck, Target, TrendingUp, TriangleAlert, Users, Workflow, X, type LucideIcon } from 'lucide-react';
+import { Bell, Box, CalendarCheck, ChartNoAxesColumn, CircleHelp, FileText, Flag, FlaskConical, House, Landmark, Lightbulb, ListChecks, Megaphone, MessageCircleQuestion, Menu, PenLine, Plug, Scale, Settings, SlidersHorizontal, Sparkles, SquareCheck, Target, TrendingUp, TriangleAlert, Users, Workflow, X, type LucideIcon } from 'lucide-react';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { appName, chooseWorkspace, queries, useGet, useSend } from '../lib/api';
@@ -13,14 +13,14 @@ import type { Notices } from './types';
 
 const NAV: [string, [string, LucideIcon, string][]][] = [
     ['', [['AI Agent', Sparkles, '/agent'], ['Command Center', House, '/'], ['Weekly plan', CalendarCheck, '/week'], ['Approvals', SquareCheck, '/approvals'], ['Tasks', ListChecks, '/tasks'], ['Ask about your shop', MessageCircleQuestion, '/ask']]],
-    ['Look ahead', [['Forecast', TrendingUp, '/forecast'], ['Problems and chances', TriangleAlert, '/problems'], ['Decisions', Scale, '/decisions'], ['New products', Lightbulb, '/new-products']]],
+    ['Look ahead', [['Forecast', TrendingUp, '/forecast'], ['Problems and chances', TriangleAlert, '/problems'], ['What if', SlidersHorizontal, '/what-if'], ['Goals', Flag, '/goals'], ['Decisions', Scale, '/decisions'], ['New products', Lightbulb, '/new-products']]],
     ['Money', [['Money in the bank', Landmark, '/money'], ['Invoices', FileText, '/documents']]],
     ['Grow', [['Products', Box, '/products'], ['Research Lab', FlaskConical, '/research'], ['Lead Finder', Target, '/leads'], ['Customers', Users, '/customers'], ['Marketing Studio', PenLine, '/studio'], ['Campaigns', Megaphone, '/campaigns']]],
     ['Run', [['Automations', Workflow, '/automations'], ['Analytics', ChartNoAxesColumn, '/analytics']]],
     ['Set up', [['Integrations', Plug, '/connect'], ['Settings', Settings, '/settings']]],
 ];
 /** Parts a super admin can switch off. */
-const PART: Record<string, string> = { '/week': 'plan', '/ask': 'ask', '/problems': 'problems', '/documents': 'documents', '/forecast': 'forecast', '/decisions': 'forecast', '/money': 'money', '/new-products': 'ideas' };
+const PART: Record<string, string> = { '/week': 'plan', '/ask': 'ask', '/problems': 'problems', '/documents': 'documents', '/forecast': 'forecast', '/decisions': 'forecast', '/what-if': 'profit', '/goals': 'targets', '/money': 'money', '/new-products': 'ideas' };
 const NEEDS: Record<string, string> = { '/customers': 'content.write', '/documents': 'content.write', '/money': 'workspace.manage' };
 const PHONE: [string, LucideIcon, string][] = [['Home', House, '/'], ['Agent', Sparkles, '/agent'], ['Approve', SquareCheck, '/approvals'], ['Products', Box, '/products'], ['Connect', Plug, '/connect']];
 

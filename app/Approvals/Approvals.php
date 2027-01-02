@@ -245,19 +245,51 @@ class Approvals
     /** An owner can say how much money one decision of a person may cost. */
     private function assertMoney(string $action, array $p): void
     {
+        $this->assertCost(self::cost($action, $p), $p['currency'] ?? null);
+    }
+
+    private function assertCost(?float $cost, ?string $currency): void
+    {
         $user = Audit::userId();
-        $cost = self::cost($action, $p);
         $limit = $cost !== null && $user ? DB::table('tenant_user')->where('tenant_id', $this->context->id())->where('user_id', $user)->where('role', '!=', 'owner')->whereNotNull('spend_limit')->first(['spend_limit', 'spend_currency']) : null;
         if (! $limit) {
             return;
         }
         $most = "{$limit->spend_currency} ".number_format((float) $limit->spend_limit);
-        if ($cost === 0.0 || ($p['currency'] ?? null) !== $limit->spend_currency) {
+        if ($cost === 0.0 || $currency !== $limit->spend_currency) {
             throw new UserError("You may approve costs up to {$most}. What this would cost in {$limit->spend_currency} is not known, so an owner must decide.");
         }
         if ($cost > (float) $limit->spend_limit) {
-            throw new UserError("This can cost {$p['currency']} ".number_format($cost).". You may approve up to {$most}, so an owner must decide.");
+            throw new UserError("This can cost {$currency} ".number_format($cost).". You may approve up to {$most}, so an owner must decide.");
         }
+    }
+
+    /**
+     * One answer for changes that belong together. When one fails, the others still count and the person is told.
+     *
+     * @return array{done: int, left: list<string>}
+     */
+    public function together(string $bundle, bool $approve): array
+    {
+        $items = Approval::with('contentItem')->where('bundle', $bundle)->open()->orderBy('id')->get();
+        if ($items->isEmpty()) {
+            throw new UserError('This was already decided.');
+        }
+        $costs = $items->map(fn ($a) => self::cost($a->action_type, $a->payload))->filter(fn ($c) => $c !== null);
+        if ($approve && $costs->isNotEmpty()) {
+            $this->assertCost($costs->sum(), $items->contains(fn ($a) => self::cost($a->action_type, $a->payload) === 0.0) ? null : $items->first()->payload['currency'] ?? null); // The sum counts, not each part.
+        }
+        [$done, $left] = [0, []];
+        foreach ($items as $a) {
+            try {
+                $this->decide($a, $approve);
+                $done++;
+            } catch (UserError $e) {
+                $left[] = "{$a->title}: {$e->getMessage()}";
+            }
+        }
+
+        return compact('done', 'left');
     }
 
     /** Decides what is open. Work with a high risk and unconfirmed facts are left for a person to read. */

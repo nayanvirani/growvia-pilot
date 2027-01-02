@@ -57,7 +57,7 @@ class Forecast
         $channels = [];
         foreach ($series as $id => $days) {
             $one = intdiv(count($days), 7) >= self::WEEKS[0] && $orders[$id] >= self::FEWEST_ORDERS / 2 ? self::guess($days) : null;
-            $channels[] = ['name' => $names[$id] ?? 'Shop', 'old' => $age[$id]] + ($one ? self::nice($one) + ['trust' => self::trust($one, count($days), $age[$id], $missed)] : ['low' => null, 'likely' => null, 'high' => null, 'trust' => null]);
+            $channels[] = ['id' => $id, 'name' => $names[$id] ?? 'Shop', 'old' => $age[$id]] + ($one ? self::nice($one) + ['trust' => self::trust($one, count($days), $age[$id], $missed)] : ['low' => null, 'likely' => null, 'high' => null, 'trust' => null]);
         }
         usort($channels, fn ($a, $b) => $b['likely'] <=> $a['likely']);
         $weeks = self::weeks($whole);

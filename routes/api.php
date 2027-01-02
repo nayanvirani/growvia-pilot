@@ -37,6 +37,7 @@ use App\Http\Controllers\Tenant\SocialController;
 use App\Http\Controllers\Tenant\SplitTestController;
 use App\Http\Controllers\Tenant\StudioController;
 use App\Http\Controllers\Tenant\SupportController;
+use App\Http\Controllers\Tenant\TryController;
 use App\Http\Controllers\Tenant\WorkspaceController;
 use App\Http\Controllers\TwoFactorController;
 use App\Platform\Legal;
@@ -87,7 +88,7 @@ Route::post('/browser-errors', [Admin\ErrorController::class, 'browser'])->middl
 Route::post('/workspaces', [WorkspaceController::class, 'store'])->middleware(['auth:web', 'verified']);
 
 /* ---------- workspace ---------- */
-Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['decision', 'entry', 'idea', 'document', 'problem', 'message', 'picture', 'enquiry', 'review', 'offer', 'competitor', 'test', 'week', 'question', 'fact', 'run', 'approval', 'product', 'store', 'account', 'project', 'lead', 'icp', 'item', 'campaign', 'workflow', 'task', 'user', 'invitation', 'step', 'contact', 'client', 'experiment'])->group(function () {
+Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['scenario', 'target', 'decision', 'entry', 'idea', 'document', 'problem', 'message', 'picture', 'enquiry', 'review', 'offer', 'competitor', 'test', 'week', 'question', 'fact', 'run', 'approval', 'product', 'store', 'account', 'project', 'lead', 'icp', 'item', 'campaign', 'workflow', 'task', 'user', 'invitation', 'step', 'contact', 'client', 'experiment'])->group(function () {
     Route::controller(HomeController::class)->group(function () {
         Route::get('/home', 'index');
         Route::get('/notices', 'notices');
@@ -210,6 +211,7 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['decision', 
         Route::get('/', 'index');
         Route::middleware('can.do:approvals.review')->group(function () {
             Route::post('/all', 'all');
+            Route::post('/together/{bundle}', 'together')->where('bundle', '[A-Za-z0-9]{16}');
             Route::post('/{approval}', 'decide');
             Route::post('/{approval}/retry', 'retry');
             Route::post('/{approval}/undo', 'undo');
@@ -295,6 +297,38 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['decision', 
             Route::post('/{product}/text', 'write')->middleware('throttle:ai');
         });
         Route::get('/{product}', 'show');
+    });
+    Route::controller(TryController::class)->group(function () {
+        Route::middleware('feature:profit')->prefix('try')->group(function () {
+            Route::get('/', 'start');
+            Route::get('/count', 'count');
+            Route::get('/saved', 'saved');
+            Route::get('/model', 'model');
+            Route::put('/model', 'checked')->middleware('can.do:workspace.manage');
+            Route::middleware('can.do:content.write')->group(function () {
+                Route::post('/', 'save');
+                Route::post('/{scenario}/start', 'begin');
+                Route::post('/{scenario}/came', 'judge');
+                Route::delete('/{scenario}', 'forget');
+            });
+        });
+        Route::middleware('feature:share')->prefix('budget')->group(function () {
+            Route::get('/', 'budget');
+            Route::post('/count', 'countBudget')->middleware('can.do:content.write');
+            Route::post('/ask', 'askBudget')->middleware(['can.do:content.write', 'throttle:10,1']);
+        });
+        Route::middleware('feature:targets')->prefix('targets')->group(function () {
+            Route::get('/', 'targets');
+            Route::get('/{target}', 'target');
+            Route::middleware('can.do:content.write')->group(function () {
+                Route::post('/', 'saveTarget');
+                Route::put('/{target}', 'saveTarget');
+                Route::post('/{target}/start', 'startTarget');
+                Route::delete('/{target}', 'forgetTarget');
+            });
+        });
+        Route::get('/prices/{product}/places', 'places')->middleware('feature:catalogue');
+        Route::post('/prices/{product}/places', 'everywhere')->middleware(['can.do:content.write', 'feature:catalogue', 'feature:prices', 'throttle:20,1']);
     });
     Route::controller(PriceController::class)->prefix('prices')->group(function () {
         Route::get('/', 'index');
