@@ -171,6 +171,11 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['message', '
             Route::get('/ads', 'ads');
             Route::put('/ads/plan', 'plan')->middleware('can.do:content.write');
             Route::post('/ads/change', 'changeAd')->middleware(['can.do:content.write', 'feature:adchange', 'throttle:20,1']);
+            Route::middleware(['can.do:content.write', 'feature:adstart'])->group(function () {
+                Route::get('/ads/new', 'newAd');
+                Route::post('/ads/texts', 'adTexts')->middleware('throttle:ai');
+                Route::post('/ads/start', 'startAd')->middleware('throttle:20,1');
+            });
         });
         Route::middleware('feature:review')->prefix('product-pages')->group(function () {
             Route::get('/', 'pages');

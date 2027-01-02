@@ -22,7 +22,7 @@ trait ApiCalls
             throw new ConnectorException("{$provider} did not respond.", 'retryable');
         }
         if (! $response->successful()) {
-            $detail = $response->json('error.message') ?? $response->json('error_description') ?? $response->json('message') ?? $response->json('detail') ?? $response->json('error');
+            $detail = $response->json('error.details.0.errors.0.message') ?? $response->json('error.error_user_msg') ?? $response->json('error.message') ?? $response->json('error_description') ?? $response->json('message') ?? $response->json('detail') ?? $response->json('error');
             $error = ConnectorException::fromResponse($provider, $response);
             throw is_string($detail) && $error->type !== 'revoked' ? new ConnectorException($error->getMessage().' '.mb_substr($detail, 0, 200), $error->type, $error->retryAfter) : $error;
         }

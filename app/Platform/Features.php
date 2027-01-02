@@ -26,6 +26,7 @@ class Features
         'profit' => ['Profit and planning', 'What stays of all sales, what a new price would mean, and a forecast'],
         'ads' => ['Ads page', 'The ads of Meta, Google and marketplaces side by side, with warnings'],
         'adchange' => ['Changing ads', 'Switching a campaign off or on and changing its daily budget, after approval'],
+        'adstart' => ['Starting ads', 'Making a new campaign for a product on Google or Meta, after approval and inside the planned amount'],
         'search' => ['Google search words', 'What people typed into Google before they saw the shop'],
         'review' => ['Product page check', 'Why visitors may not buy on a product page'],
         'long' => ['Blog posts, landing pages and video scripts', 'Long texts that use 2 or 3 AI credits each'],

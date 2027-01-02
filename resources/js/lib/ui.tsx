@@ -201,7 +201,7 @@ export function Pager({ page, go }: { page: Paged<unknown>; go: (n: number) => v
 }
 
 /* ---------- inputs ---------- */
-type InputProps = { label: string; name?: string; value?: any; onValue?: (v: any) => void; hint?: ReactNode; error?: string; required?: boolean; placeholder?: string };
+type InputProps = { label: string; name?: string; value?: any; onValue?: (v: any) => void; hint?: ReactNode; error?: string; required?: boolean; placeholder?: string; maxLength?: number };
 const Wrap = ({ id, label, hint, error, children }: { id: string; label: string; hint?: ReactNode; error?: string; children: ReactNode }) => (
     <div className="flex min-w-0 flex-col gap-1.5">
         <label htmlFor={id} className="font-semibold">{label}</label>

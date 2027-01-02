@@ -9,6 +9,7 @@ use App\Channels\Channels;
 use App\Channels\Social;
 use App\Contacts\Returning;
 use App\Growth\AdChanges;
+use App\Growth\AdStart;
 use App\Guard\Rules;
 use App\Jobs\ExecuteApproval;
 use App\Leads\Crm;
@@ -450,6 +451,7 @@ class Approvals
                 'restore_product' => $this->restoreProduct($approval),
                 'change_price' => $this->changePrice($approval),
                 'change_ad' => app(AdChanges::class)->apply($approval),
+                'start_ad' => app(AdStart::class)->apply($approval),
                 'update_crm' => app(Crm::class)->apply($approval),
                 'answer_social' => app(Social::class)->apply($approval),
                 'pause_posts' => self::planned($approval->payload['product_id'])->get()->each(function ($item) {

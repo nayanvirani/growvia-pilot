@@ -6,9 +6,10 @@ use App\Models\ChannelAccount;
 use App\Pictures\Pictures;
 use App\Stores\ApiCalls;
 use App\Stores\ConnectorException;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Sleep;
 
-class MetaChannel implements ChangesAds, Channel, Talks
+class MetaChannel implements Channel, StartsAds, Talks
 {
     use ApiCalls;
 
@@ -247,6 +248,37 @@ class MetaChannel implements ChangesAds, Channel, Talks
         $currency = self::currency($account) ?? throw new ConnectorException('Meta did not tell the currency of this account. Press Refresh the list first.', 'validation');
         $body = (isset($change['on']) ? ['status' => $change['on'] ? 'ACTIVE' : 'PAUSED'] : []) + (isset($change['budget']) ? ['daily_budget' => (int) round($change['budget'] * self::parts($currency))] : []);
         $this->call('Meta', fn ($http) => $http->asForm()->post($this->url('/'.self::number($campaign)), $this->auth($this->accessToken($account)) + $body));
+    }
+
+    public function adCurrency(ChannelAccount $account): ?string
+    {
+        return self::currency($account);
+    }
+
+    /** Four parts, made one after the other. The campaign stays paused until all of them exist. */
+    public function startAd(ChannelAccount $account, array $ad, string $key): string
+    {
+        $token = $this->accessToken($account);
+        $make = fn (string $what, array $data) => $this->call('Meta', fn ($http) => $http->withHeaders(['X-Client-Idempotent-Key' => "{$key}-{$what}"])->asForm()->post($this->url("/{$account->selected['ads']}/{$what}"), $this->auth($token) + array_map(fn ($v) => is_array($v) ? json_encode($v) : $v, $data)))['id'];
+        $campaign = $make('campaigns', ['name' => $ad['name'], 'objective' => 'OUTCOME_TRAFFIC', 'status' => 'PAUSED', 'special_ad_categories' => [], 'bid_strategy' => 'LOWEST_COST_WITHOUT_CAP', 'daily_budget' => (int) round($ad['budget'] * self::parts($ad['currency']))]);
+        $set = $make('adsets', ['name' => $ad['name'], 'campaign_id' => $campaign, 'billing_event' => 'IMPRESSIONS', 'optimization_goal' => 'LINK_CLICKS', 'destination_type' => 'WEBSITE', 'status' => 'ACTIVE', 'end_time' => CarbonImmutable::parse($ad['until'], $account->tenant->timezone ?? 'UTC')->endOfDay()->toIso8601String(),
+            'targeting' => ['geo_locations' => ['countries' => [$ad['country']]], 'targeting_automation' => ['advantage_audience' => 1]]] + ($ad['payer'] ? ['dsa_beneficiary' => $ad['payer'], 'dsa_payor' => $ad['payer']] : []));
+        $creative = $make('adcreatives', ['name' => $ad['name'], 'object_story_spec' => ['page_id' => $ad['page'], 'link_data' => ['message' => $ad['text'], 'name' => $ad['title'], 'link' => $ad['link'], 'picture' => $ad['image_url'], 'call_to_action' => ['type' => 'SHOP_NOW', 'value' => ['link' => $ad['link']]]]]]);
+        $make('ads', ['name' => $ad['name'], 'adset_id' => $set, 'creative' => ['creative_id' => $creative], 'status' => 'ACTIVE']);
+        $this->post($token, '/'.self::number((string) $campaign), ['status' => 'ACTIVE']);
+
+        return (string) $campaign;
+    }
+
+    public function advice(ChannelAccount $account): array
+    {
+        $rows = $this->get($this->accessToken($account), "/{$account->selected['ads']}/insights", ['level' => 'account', 'breakdowns' => 'publisher_platform,platform_position', 'fields' => 'clicks,spend,actions,action_values', 'date_preset' => 'last_30d', 'limit' => 100])['data'] ?? [];
+
+        return ['places' => array_map(function ($r) use ($account) {
+            [$where, $spot] = [str_replace('_', ' ', $r['publisher_platform'] ?? ''), str_replace('_', ' ', $r['platform_position'] ?? '')];
+
+            return ['name' => ucfirst(str_starts_with($spot, $where) ? $spot : trim("{$where} {$spot}")), 'clicks' => (int) ($r['clicks'] ?? 0), 'spend' => (float) ($r['spend'] ?? 0), 'results' => self::purchases($r['actions'] ?? []), 'sales' => self::purchases($r['action_values'] ?? []), 'currency' => self::currency($account)];
+        }, $rows)];
     }
 
     private static function number(string $id): string

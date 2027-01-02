@@ -25,7 +25,7 @@ class Ads
     /** Share of the month's spending from which a campaign is worth a warning. */
     private const WORTH = 0.05;
 
-    public function __construct(private AdChanges $changes, private Rules $rules) {}
+    public function __construct(private AdChanges $changes, private AdStart $start, private Rules $rules) {}
 
     public function overview(Tenant $tenant): array
     {
@@ -46,7 +46,7 @@ class Ads
         return [
             'new_customers' => count($totals) === 1 ? NewCustomers::cost($totals[0]['spend']) + ['currency' => $totals[0]['currency']] : null,
             'connected' => ChannelAccount::whereIn('provider', self::ACCOUNTS)->get(['selected'])->contains(fn ($a) => ! empty($a->selected['ads'])), 'read_at' => ChannelAccount::whereIn('provider', self::ACCOUNTS)->whereNotNull('synced_at')->latest('synced_at')->value('synced_at'),
-            'wasted' => $this->wasted($rows), 'can_change' => $this->changes->sources(), 'ads_up' => Agent::rules($tenant)['limits']['ads_up'], 'totals' => $totals, 'plan' => $plan, 'warnings' => $this->warnings($tenant, $rows), 'campaigns' => $rows->sortByDesc('spend')->take(100)->values()->all(),
+            'wasted' => $this->wasted($rows), 'found' => $this->found(), ...$this->hints(), 'can_start' => $this->start->sources(), 'started' => $this->start->started(), 'can_change' => $this->changes->sources(), 'ads_up' => Agent::rules($tenant)['limits']['ads_up'], 'totals' => $totals, 'plan' => $plan, 'warnings' => $this->warnings($tenant, $rows), 'campaigns' => $rows->sortByDesc('spend')->take(100)->values()->all(),
         ];
     }
 
@@ -73,6 +73,45 @@ class Ads
 
         return AdWord::where('results', 0)->where('clicks', '>=', self::CLICKS)->orderByDesc('spend')->orderBy('id')->limit(20)->with('account:id,provider')->get(['channel_account_id', 'word', 'campaign', 'clicks', 'spend', 'currency'])
             ->map(fn ($w) => $w->only(['word', 'campaign', 'clicks', 'spend', 'currency']) + ['from' => $w->account->provider === 'google' ? 'Google' : 'Amazon'])->all();
+    }
+
+    /** Searches that already sold something and are no keyword of their own yet. @return list<array> */
+    private function found(): array
+    {
+        return AdWord::where('results', '>=', 2)->orderByDesc('results')->orderBy('id')->limit(20)->with('account:id,provider')->get(['channel_account_id', 'word', 'campaign', 'clicks', 'spend', 'results', 'currency'])
+            ->map(fn ($w) => $w->only(['word', 'campaign', 'clicks', 'spend', 'results', 'currency']) + ['from' => $w->account->provider === 'google' ? 'Google' : 'Amazon'])->all();
+    }
+
+    /** @return array{places: list<array>, bids: list<array>} */
+    private function hints(): array
+    {
+        $places = $bids = [];
+        foreach (ChannelAccount::whereIn('provider', ['meta', 'google'])->whereNotNull('advice')->get(['id', 'provider', 'advice', 'selected']) as $a) {
+            if (empty($a->selected['ads'])) {
+                continue;
+            }
+            $rows = collect($a->advice['places'] ?? [])->where('spend', '>', 0);
+            [$spend, $sales] = [$rows->sum('spend'), $rows->sum('sales')];
+            $usual = $this->per($sales, $spend);
+            foreach ($rows->sortByDesc('spend')->take(12) as $r) {
+                $return = $sales > 0 ? $this->per($r['sales'], $r['spend']) : null;
+                $places[] = $r + ['from' => $a->provider === 'google' ? 'Google' : 'Meta', 'share' => round(100 * $r['spend'] / $spend), 'return' => $return, 'say' => match (true) {
+                    $return === null || $r['spend'] < self::WORTH * $spend || $r['clicks'] < 2 * self::CLICKS => null, $return < 0.5 * $usual => 'weak', $return > 1.5 * $usual && $r['results'] >= 3 => 'strong', default => null,
+                }];
+            }
+            $counted = $rows->sum('results') > 0;
+            foreach ($counted ? $a->advice['bids'] ?? [] : [] as $b) {
+                $return = $this->per($b['sales'], $b['spend']) ?? 0;
+                $new = match (true) {
+                    $b['bid'] <= 0 => null, $return < 1 && $b['clicks'] >= 2 * self::CLICKS => 0.8 * $b['bid'], $return >= 3 && $b['results'] >= 3 && $b['lost'] >= 0.3 => 1.1 * $b['bid'], default => null,
+                };
+                if ($new !== null) {
+                    $bids[] = ['word' => $b['word'], 'campaign' => $b['campaign'], 'bid' => $b['bid'], 'better' => max(0.01, round($new, 2)), 'return' => $return, 'currency' => $b['currency']];
+                }
+            }
+        }
+
+        return ['places' => $places, 'bids' => array_slice($bids, 0, 20)];
     }
 
     private function per(float $sales, float $spend): ?float

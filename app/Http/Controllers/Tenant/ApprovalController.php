@@ -15,7 +15,7 @@ use Illuminate\Http\Request;
 
 class ApprovalController extends Controller
 {
-    private const GROUPS = ['listings' => ['publish_product'], 'posts' => ['publish_channel', 'approve_content', 'pause_posts'], 'messages' => ['send_outreach', 'answer_social'], 'crm' => ['update_crm'], 'prices' => ['change_price'], 'ads' => ['change_ad']];
+    private const GROUPS = ['listings' => ['publish_product'], 'posts' => ['publish_channel', 'approve_content', 'pause_posts'], 'messages' => ['send_outreach', 'answer_social'], 'crm' => ['update_crm'], 'prices' => ['change_price'], 'ads' => ['change_ad', 'start_ad']];
 
     public function __construct(private Approvals $approvals) {}
 

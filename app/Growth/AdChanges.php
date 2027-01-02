@@ -25,10 +25,10 @@ class AdChanges
     public function __construct(private TenantContext $context, private Channels $channels, private Approvals $approvals, private Rules $rules) {}
 
     /** The ad account of this source, when it may be changed from here. */
-    public function account(string $source): ?ChannelAccount
+    public function account(string $source, string $part = 'adchange'): ?ChannelAccount
     {
         $provider = self::FROM[$source] ?? null;
-        if (! $provider || ! config("growvia.{$provider}.ads_write") || ! Providers::ready($provider) || ! Features::on('adchange', $this->context->tenant())) {
+        if (! $provider || ! config("growvia.{$provider}.ads_write") || ! Providers::ready($provider) || ! Features::on($part, $this->context->tenant())) {
             return null;
         }
         $channel = $this->channels->channel($provider);
@@ -46,7 +46,13 @@ class AdChanges
     public function request(string $source, string $campaign, string $what, ?float $budget = null, ?int $userId = null, ?string $reason = null): Approval
     {
         $account = $this->account($source) ?? throw new UserError('This ad account can only be read. Connect it again and allow changes, or change the campaign there.');
-        $row = CampaignMetric::where('channel_account_id', $account->id)->where('source', $source)->where('figures->ref', $campaign)->first() ?? throw new UserError('This campaign was not found. Refresh the page.');
+        $row = CampaignMetric::where('channel_account_id', $account->id)->where('source', $source)->where('figures->ref', $campaign)->first();
+        // A campaign that was just started has no figures yet.
+        $new = $row ? null : AdStart::find($source, $campaign);
+        if (! $row && $new?->payload['account_id'] !== $account->id) {
+            throw new UserError('This campaign was not found. Refresh the page.');
+        }
+        $name = $row->campaign_name ?? $new->payload['name'];
         if ($this->open($source, $campaign)) {
             throw new UserError('A change for this campaign is already waiting. Decide that one first.');
         }
@@ -67,12 +73,12 @@ class AdChanges
                 throw new UserError($now['on'] ? 'This campaign is already on.' : 'This campaign is already off.');
             }
         }
-        $currency = $row->figures['currency'] ?? '';
+        $currency = $row ? $row->figures['currency'] ?? '' : $new->payload['currency'];
         $title = match ($what) {
             'off' => 'Switch off the ad campaign', 'on' => 'Switch on the ad campaign', 'budget' => ($after['budget'] > $now['budget'] ? 'Raise' : 'Lower').' the daily budget'
         };
-        $approval = Approval::create(['requested_by' => $userId, 'action_type' => 'change_ad', 'risk' => Rules::WORK['ads'], 'title' => mb_substr("{$title}: {$row->campaign_name}", 0, 250), 'reason' => $reason,
-            'payload' => ['source' => $source, 'account_id' => $account->id, 'account' => $account->name, 'campaign' => $campaign, 'name' => $row->campaign_name, 'currency' => $currency, 'what' => $what, 'before' => $now, 'after' => $after]])->refresh();
+        $approval = Approval::create(['requested_by' => $userId, 'action_type' => 'change_ad', 'risk' => Rules::WORK['ads'], 'title' => mb_substr("{$title}: {$name}", 0, 250), 'reason' => $reason,
+            'payload' => ['source' => $source, 'account_id' => $account->id, 'account' => $account->name, 'campaign' => $campaign, 'name' => $name, 'currency' => $currency, 'what' => $what, 'before' => $now, 'after' => $after]])->refresh();
         Audit::log('approval.requested', $approval->title);
         // The AI may save money alone, if the owner wants that. Spending more, or starting again, is always decided by a person.
         if ($userId === null && ! self::costsMore($approval) && $this->rules->alone($approval)) {
@@ -118,6 +124,9 @@ class AdChanges
         $approval->update(['original' => isset($p['undoes']) ? null : $p['before']]);
         foreach (CampaignMetric::where('channel_account_id', $account->id)->where('figures->ref', $p['campaign'])->get() as $row) {
             $row->update(['figures' => array_intersect_key($p['after'], ['on' => 1, 'budget' => 1]) + $row->figures]);
+        }
+        if ($new = AdStart::find($p['source'], $p['campaign'])) {
+            $new->update(['payload' => ['stopped' => ! $p['after']['on']] + ($p['what'] === 'budget' ? ['budget' => (float) $p['after']['budget']] : []) + $new->payload]);
         }
         SyncChannel::dispatch($account->id, $account->tenant_id)->delay(now()->addMinutes(2));
     }

@@ -314,6 +314,19 @@ class Prompts
             personal: true);
     }
 
+    public function adTexts(Product $p, bool $search, string $country): AiRequest
+    {
+        $data = ['product' => $p->only(['title', 'price', 'currency']) + ['description' => mb_substr(strip_tags((string) $p->description), 0, 2000), 'confirmed_facts' => $p->facts ?? [], 'not_true' => $p->not_true ?? []], 'country' => $country];
+        $common = ' Write in the language most buyers in this country would use for this shop; stay with English if unsure. No price, no discount, no capital words, no exclamation marks, nothing about the reader as a person.';
+        $short = fn (string $t, int $n) => rtrim(mb_strimwidth($t, 0, $n));
+
+        return $search
+            ? $this->make('ad_texts', 'Write a Google search ad for this product: 8 different headlines of at most 30 characters each, 4 different descriptions of at most 90 characters each, and 8 to 12 search words of 2 to 5 words that somebody types who wants to buy exactly this. Count the characters, spaces included.'.$common, $data, ['headlines' => ['string'], 'descriptions' => ['string'], 'words' => ['string']],
+                fn () => ['headlines' => array_unique([$short($p->title, 30), 'Order online', $short('From '.$this->context->tenant()->name, 30)]), 'descriptions' => [$short("See photos and details of {$p->title}", 90), 'Look at it in our shop and order online.'], 'words' => [$short(mb_strtolower($p->title), 80)]])
+            : $this->make('ad_texts', 'Write one ad for Facebook and Instagram about this product: text with at most 40 words that says what it is and who it is for, and title with at most 40 characters.'.$common, $data, ['text' => 'string', 'title' => 'string'],
+                fn () => ['text' => "{$p->title}. See photos and details in our shop.", 'title' => $short($p->title, 40)]);
+    }
+
     public function campaigns(array $products, array $markets, int $count): AiRequest
     {
         return $this->make('campaigns', "Plan {$count} small marketing campaign(s) for this shop. channel is one of Facebook, Pinterest, E-mail. objective is one measurable goal in one sentence. steps are 3 to 5 short actions. ".self::TESTS,

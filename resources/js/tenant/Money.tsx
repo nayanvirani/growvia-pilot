@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { download, search, useGet, useSend } from '../lib/api';
 import { useForm } from '../lib/form';
-import { many, money, number, when } from '../lib/format';
+import { day, many, money, number, when } from '../lib/format';
 import { Bar, Bullets, Button, Card, CopyButton, Field, Grid, How, Line, Load, Mut, Note, Out, Page, Pager, Pill, Row, Rows, Select, Split, Table, Tile, type Paged, type Tone } from '../lib/ui';
 import { useMe } from './me';
 import { AreaTabs } from './shared';
@@ -184,7 +184,10 @@ function Next({ f }: { f: Forecast }) {
 type Total = { currency: string | null; spend: number; week_spend: number; sales: number | null; results: number | null; return: number | null; week_return: number | null; planned: number | null };
 type Campaign = { id: number; from_name: string; from?: string; to?: string; ref?: string; on?: boolean; budget?: number | null; name: string; source: string; currency: string; spend: number; sales?: number; clicks?: number; return: number | null; state: 'good' | 'fair' | 'bad' | 'unknown' };
 type Fix = { source: string; campaign: string; what: 'off' | 'on' | 'budget'; budget?: number };
-type AdsData = { new_customers: { new: number | null; why: string | null; cost?: number | null; few?: boolean; currency: string | null } | null; wasted: { from: string; word: string; campaign: string; clicks: number; spend: number; currency: string | null }[]; connected: boolean; read_at: string | null; totals: Total[]; plan: { amount: number; currency: string } | null; warnings: { key: string; level: 'bad' | 'wait' | 'ok'; title: string; text: string; steps: string[]; fix: Fix | null }[]; campaigns: Campaign[]; can_change: string[]; ads_up: number };
+type Started = { id: number; source: string; campaign: string; name: string; currency: string; budget: number; until: string; on: boolean };
+type Spot = { from: string; name: string; share: number; spend: number; results: number; return: number | null; say: 'weak' | 'strong' | null; currency: string | null };
+type Bid = { word: string; campaign: string; bid: number; better: number; return: number; currency: string | null };
+type AdsData = { can_start: string[]; started: Started[]; found: { from: string; word: string; campaign: string; clicks: number; spend: number; results: number; currency: string | null }[]; places: Spot[]; bids: Bid[]; new_customers: { new: number | null; why: string | null; cost?: number | null; few?: boolean; currency: string | null } | null; wasted: { from: string; word: string; campaign: string; clicks: number; spend: number; currency: string | null }[]; connected: boolean; read_at: string | null; totals: Total[]; plan: { amount: number; currency: string } | null; warnings: { key: string; level: 'bad' | 'wait' | 'ok'; title: string; text: string; steps: string[]; fix: Fix | null }[]; campaigns: Campaign[]; can_change: string[]; ads_up: number };
 const LEVEL: Record<string, [string, Tone]> = { bad: ['Losing money', 'bad'], wait: ['Look at this', 'wait'], ok: ['Chance', 'ok'] };
 const STATE: Record<Campaign['state'], [string, Tone]> = { good: ['Good', 'ok'], fair: ['Thin', 'wait'], bad: ['Bad', 'bad'], unknown: ['Not counted', 'off'] };
 
@@ -196,7 +199,7 @@ export function Ads() {
     const [open, setOpen] = useState<Campaign | null>(null);
     const change = (fix: Fix) => send({ path: '/ads/change', body: fix, say: 'Ready. Approve it, then your ad account is changed.', then: () => { setOpen(null); if (can('approvals.review')) go('/approvals?show=ads'); } });
     return (
-        <Page title="Ads" lead="Meta, Google and your marketplaces in one place. You get a notice when something is wrong.">
+        <Page title="Ads" lead="Meta, Google and your marketplaces in one place. You get a notice when something is wrong." actions={can('content.write') && !!q.data?.can_start.length && <Button kind="main" to="/campaigns/ads/new">Start an ad</Button>}>
             <AreaTabs area="campaigns" open="/campaigns/ads" />
             <Load q={q}>
                 {(d) => !d.connected && !d.campaigns.length ? (
@@ -227,8 +230,27 @@ export function Ads() {
                                 <Mut small>30 days, at least 10 clicks and no result. Leave out words that fit your shop. For the others open your ad account, go to the campaign, then to its negative keywords, and paste them there. The app changes nothing.</Mut>
                             </Card>
                         )}
+                        {d.found.length > 0 && (
+                            <Card title="Searches that bring sales" action={<CopyButton value={d.found.map((w) => `"${w.word}"`).join('\n')}>Copy all</CopyButton>}>
+                                <Table head={['People searched for', 'Campaign', 'From', 'Clicks', 'Spent', 'Sales']} rows={d.found.map((w) => [w.word, w.campaign, w.from, number(w.clicks), money(w.spend, w.currency), number(w.results)])} />
+                                <Mut small>30 days, at least 2 sales. Add them as keywords of their own, so that you can give them their own bid. Open your ad account, go to the campaign, then to its keywords, and paste them there. Leave out words that are already there.</Mut>
+                            </Card>
+                        )}
+                        {d.places.length > 0 && (
+                            <Card title="Where your ads were shown">
+                                <Table head={['Place', 'From', 'Spent', 'Share', 'For each 1', '']} rows={d.places.map((p) => [p.name, p.from, money(p.spend, p.currency), `${number(p.share)}%`, p.return === null ? '' : money(p.return, p.currency), p.say && <Pill tone={p.say === 'weak' ? 'wait' : 'ok'}>{p.say === 'weak' ? 'Brings little' : 'Works well'}</Pill>])} />
+                                <Mut small>30 days, compared inside each ad account. If a place brings little: at Google open the settings of the campaign and its networks, at Meta open the ad set and its placements, and take it out. Look again after two weeks. With few sales this can be chance.</Mut>
+                            </Card>
+                        )}
+                        {d.bids.length > 0 && (
+                            <Card title="Bids to look at">
+                                <Table head={['Keyword', 'Campaign', 'Bid now', 'Try', 'For each 1', 'Why']} rows={d.bids.map((b) => [b.word, b.campaign, money(b.bid, b.currency), <b>{money(b.better, b.currency)}</b>, money(b.return, b.currency), b.better < b.bid ? 'Costs more than it brings' : 'Sells well, but others bid more'])} />
+                                <Mut small>Only Google campaigns where you set the bids yourself. Everywhere else Google and Meta set them. Change one keyword at a time in Google Ads and look again after a week. The app changes nothing.</Mut>
+                            </Card>
+                        )}
                         {d.totals.length > 0 && !d.warnings.length && <Note tone="ok">Nothing needs your attention.</Note>}
                         {open && <ChangeAd key={open.id} c={open} up={d.ads_up} busy={busy} change={change} close={() => setOpen(null)} />}
+                        {d.started.length > 0 && <Card title="Started from here"><Rows>{d.started.map((s) => <Line key={s.id} title={s.name} text={`${s.source === 'meta_ads' ? 'Meta' : 'Google'}, ${money(s.budget, s.currency)} a day until ${day(s.until)}${s.on ? '' : '. Switched off'}`}>{can('content.write') && d.can_change.includes(s.source) && <Button disabled={busy} onClick={() => change({ source: s.source, campaign: s.campaign, what: s.on ? 'off' : 'on' })} label={`Switch ${s.on ? 'off' : 'on'} ${s.name}`}>{s.on ? 'Switch it off' : 'Switch it on'}</Button>}</Line>)}</Rows><Mut small>A new campaign shows figures after its first visitors. Google and Meta check it first.</Mut></Card>}
                         {d.campaigns.length > 0 && <Card title="All campaigns"><Table head={['Campaign', 'From', 'Spent', 'Sales', 'For each 1', 'State', ...(edits(d) ? [''] : [])]} keys={d.campaigns.map((c) => c.id)} rows={d.campaigns.map((c) => [c.name, <>{c.from_name}{c.from && <span className="text-mut block text-sm">{c.from} to {c.to}</span>}</>, money(c.spend, c.currency), c.state === 'unknown' ? '' : money(c.sales ?? 0, c.currency), c.return === null ? '' : money(c.return, c.currency), c.on === false ? <Pill>Switched off</Pill> : <Pill tone={STATE[c.state][1]}>{STATE[c.state][0]}</Pill>, ...(edits(d) ? [can('content.write') && c.ref && d.can_change.includes(c.source) && <Button onClick={() => { setOpen(c); window.scrollTo({ top: 0, behavior: 'smooth' }); }} label={`Change ${c.name}`}>Change</Button>] : [])])} /></Card>}
                         {can('content.write') && <Budget key={d.plan?.amount ?? ''} d={d} />}
                         <Mut small>{d.read_at && <>Read {when(d.read_at)}. </>}Several accounts can count the same order, so the real total may be lower. “Good” means at least 2 in sales for each 1 spent. Whether you earn with it depends on your costs: see <Link className="link" to="/analytics/profit">Profit</Link>.</Mut>

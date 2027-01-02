@@ -134,6 +134,9 @@ class Channels
                     });
                 });
             }
+            if ($channel instanceof StartsAds && ! empty($account->selected['ads']) && ($account->provider !== 'google' || config('growvia.google.ads'))) {
+                rescue(fn () => $account->update(['advice' => $channel->advice($account)])); // An extra, too.
+            }
             DB::transaction(function () use ($account, $channel, $rows) {
                 CampaignMetric::where('channel_account_id', $account->id)->delete();
                 foreach (array_chunk($rows, 200) as $chunk) {

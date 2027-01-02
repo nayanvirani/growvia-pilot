@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Tenant;
 use App\Catalog\ProductPages;
 use App\Growth\AdChanges;
 use App\Growth\Ads;
+use App\Growth\AdStart;
 use App\Growth\Profit;
 use App\Http\Controllers\Controller;
 use App\Jobs\ReviewPages;
@@ -14,6 +15,7 @@ use App\Support\Audit;
 use App\Support\Csv;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 /** What stays of the sales, what ads bring, and why visitors do not buy. */
 class MoneyController extends Controller
@@ -71,6 +73,32 @@ class MoneyController extends Controller
         $d = $request->validate(['source' => 'required|in:meta_ads,google_ads', 'campaign' => 'required|string|regex:/^\d{1,25}$/D', 'what' => 'required|in:off,on,budget', 'budget' => 'required_if:what,budget|nullable|numeric|between:0.01,99999999']);
 
         return response()->json($changes->request($d['source'], $d['campaign'], $d['what'], isset($d['budget']) ? (float) $d['budget'] : null, $request->user()->id)->only(['id']), 201);
+    }
+
+    public function newAd(AdStart $start)
+    {
+        return $start->options($this->context->tenant());
+    }
+
+    public function adTexts(Request $request, AdStart $start)
+    {
+        $d = $request->validate(['product' => 'required|integer', 'source' => 'required|in:meta_ads,google_ads', 'country' => ['required', Rule::in(array_keys(AdStart::COUNTRIES))]]);
+
+        return $start->texts(Product::findOrFail($d['product']), $d['source'], $d['country']);
+    }
+
+    /** Asks for a new campaign. Nothing is made before somebody approves it. */
+    public function startAd(Request $request, AdStart $start)
+    {
+        $today = now($this->context->tenant()->timezone);
+        $d = $request->validate([
+            'product' => 'required|integer', 'source' => 'required|in:meta_ads,google_ads', 'country' => ['required', Rule::in(array_keys(AdStart::COUNTRIES))], 'budget' => 'required|numeric|between:0.01,9999999',
+            'until' => ['required', 'date_format:Y-m-d', 'after_or_equal:'.$today->toDateString(), 'before_or_equal:'.$today->addDays(AdStart::DAYS)->toDateString()], 'ordinary' => 'accepted', 'payer' => 'nullable|string|max:100',
+            'text' => 'nullable|string|max:'.AdStart::LONG['text'], 'title' => 'nullable|string|max:'.AdStart::LONG['title'],
+            'headlines' => 'nullable|array|max:15', 'headlines.*' => 'nullable|string|max:200', 'descriptions' => 'nullable|array|max:4', 'descriptions.*' => 'nullable|string|max:300', 'words' => 'nullable|array|max:30', 'words.*' => 'nullable|string|max:200',
+        ], ['ordinary.accepted' => 'Confirm that this is an ordinary product.', 'until.before_or_equal' => 'A campaign can run for at most '.AdStart::DAYS.' days.']);
+
+        return response()->json($start->request($d, $request->user()->id)->only(['id']), 201);
     }
 
     public function pages(Request $request, ProductPages $pages)

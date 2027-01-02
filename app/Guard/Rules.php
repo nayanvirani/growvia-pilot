@@ -5,6 +5,7 @@ namespace App\Guard;
 use App\Agent\Agent;
 use App\Catalog\Prices;
 use App\Channels\Channels;
+use App\Growth\AdStart;
 use App\Models\Approval;
 use App\Models\ContentItem;
 use App\Models\Product;
@@ -43,7 +44,7 @@ class Rules
     public static function kind(Approval $approval): string
     {
         return match ($approval->action_type) {
-            'publish_product', 'restore_product' => 'listings', 'change_price' => 'prices', 'change_ad' => 'ads', 'update_crm' => 'crm', 'send_outreach', 'answer_social' => 'messages',
+            'publish_product', 'restore_product' => 'listings', 'change_price' => 'prices', 'change_ad', 'start_ad' => 'ads', 'update_crm' => 'crm', 'send_outreach', 'answer_social' => 'messages',
             'publish_channel' => in_array($approval->needs, Channels::EMAIL, true) ? 'emails' : 'posts', default => 'drafts',
         };
     }
@@ -168,6 +169,9 @@ class Rules
 
             return ['inside' => $problem === null, 'text' => $problem ?? "You allow price changes up to {$limits['price_change']}% and a margin of at least {$limits['margin']}%."];
         }
+        if ($approval->action_type === 'start_ad') {
+            return app(AdStart::class)->note($approval);
+        }
         if ($kind === 'ads') {
             $p = $approval->payload;
             $problem = $p['what'] === 'budget' ? $this->ad((float) $p['before']['budget'], (float) $p['after']['budget']) : null;
@@ -188,6 +192,6 @@ class Rules
     {
         $ready = $approval->action_type !== 'publish_channel' || ! empty($approval->payload['account_id']);
 
-        return $ready && $this->may(self::kind($approval)) === 'do' && ! $item?->warnings && ! $item?->openQuestions() && ($this->note($approval)['inside'] ?? true);
+        return $ready && $approval->action_type !== 'start_ad' && $this->may(self::kind($approval)) === 'do' && ! $item?->warnings && ! $item?->openQuestions() && ($this->note($approval)['inside'] ?? true);
     }
 }

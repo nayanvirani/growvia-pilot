@@ -19,7 +19,7 @@ type Overview = {
     products: { total: number; weak: number }; leads: { total: number; qualified: number }; content: { open: number; scheduled: number }; runs: { total: number; failed: number }; tasks: { open: number; due: number }; pending: number;
     approvals: { id: number; title: string; action_type: string }[]; weakest: { id: number; title: string; score: number }[]; connections: { name: string; status: string; kind: string; at: string | null }[]; usage: Usage; agent: Run | null;
 };
-export const ACTION: Record<string, string> = { publish_product: 'Changes your store listing', publish_channel: 'Goes out through your account', approve_content: 'You use this text yourself', send_outreach: 'Creates a task. You send it yourself', restore_product: 'Puts back the old text', change_price: 'Changes the price in your shop', change_ad: 'Changes your ad account', update_crm: 'Adds or completes a company in HubSpot', answer_social: 'Sends your answer on Facebook or Instagram', pause_posts: 'Planned posts go back to your drafts' };
+export const ACTION: Record<string, string> = { publish_product: 'Changes your store listing', publish_channel: 'Goes out through your account', approve_content: 'You use this text yourself', send_outreach: 'Creates a task. You send it yourself', restore_product: 'Puts back the old text', change_price: 'Changes the price in your shop', change_ad: 'Changes your ad account', start_ad: 'Starts a new campaign and spends money in your ad account', update_crm: 'Adds or completes a company in HubSpot', answer_social: 'Sends your answer on Facebook or Instagram', pause_posts: 'Planned posts go back to your drafts' };
 
 const Figure = ({ n, label, text, to }: { n: number; label: string; text: string; to: string }) => (
     <Link to={to} className="border-line hover:border-blue flex flex-col gap-0.5 rounded-xl border bg-white px-4.5 py-4">
@@ -169,6 +169,17 @@ function What({ a, after = 'After approval' }: { a: Approval; after?: string }) 
     if (a.action_type === 'change_ad') {
         const side = (s: { on: boolean; budget: number | null }) => <><b>{s.on ? 'On' : 'Off'}</b>{s.budget !== null && `, ${money(s.budget, p.currency)} a day`}</>;
         return <><Mut small>{p.source === 'meta_ads' ? 'Meta' : 'Google Ads'}, {p.account}</Mut><Grid min={220}><div><Mut small>Now</Mut><div className="bg-ground rounded-lg p-3.5">{side(p.before)}</div></div><div><Mut small>{after}</Mut><div className="bg-ok-soft rounded-lg p-3.5">{side(p.after)}</div></div></Grid></>;
+    }
+    if (a.action_type === 'start_ad') {
+        const google = p.source === 'google_ads';
+        return (
+            <>
+                <Mut small>{google ? 'Google search' : 'Facebook and Instagram'}, {p.account}{p.page_name && `, in the name of ${p.page_name}`}</Mut>
+                <div className="bg-ok-soft rounded-lg p-3.5"><b>{money(p.budget, p.currency)} a day until {day(p.until)}</b><br />At most about {money(p.most, p.currency)} in total. {p.country_name} only.</div>
+                {google ? <><div><Mut small>Headlines</Mut><Text label="Headlines">{p.headlines.join('\n')}</Text></div><div><Mut small>Descriptions</Mut><Text label="Descriptions">{p.descriptions.join('\n')}</Text></div><div><Mut small>Shown when people search for</Mut><Text label="Search words">{p.words.join('\n')}</Text></div></> : <div><Mut small>Text and headline</Mut><Text label="Text and headline">{`${p.text}\n\n${p.title}`}</Text></div>}
+                <Mut small><Out to={p.link}>Page it opens</Out>{p.image_url && <>, <Out to={p.image_url}>photo</Out></>}{p.payer && `. Paid for by ${p.payer}`}</Mut>
+            </>
+        );
     }
     if (a.action_type === 'update_crm') {
         return <><Mut small>{p.id ? `This company is already in ${p.account}. Only what is missing is added.` : `New company in ${p.account}`}</Mut><Rows>{Object.keys(CRM).filter((k) => p.after[k]).map((k) => <Line key={k} title={CRM[k]} text={k === 'lifecyclestage' ? `${p.before[k] ? `${STAGE[p.before[k]] ?? p.before[k]}, then ` : ''}${STAGE[p.after[k]] ?? p.after[k]}` : p.after[k]} />)}</Rows></>;

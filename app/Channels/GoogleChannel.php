@@ -2,13 +2,14 @@
 
 namespace App\Channels;
 
+use App\Growth\AdStart;
 use App\Models\ChannelAccount;
 use App\Reports\Funnel;
 use App\Stores\ApiCalls;
 use App\Stores\ConnectorException;
 
-/** Analytics 4, Search Console and Google Ads. Only a campaign's switch and daily budget can be changed. */
-class GoogleChannel implements ChangesAds, Channel
+/** Analytics 4, Search Console and Google Ads. A campaign can be started, switched and given another daily budget. */
+class GoogleChannel implements Channel, StartsAds
 {
     use ApiCalls;
 
@@ -167,6 +168,62 @@ class GoogleChannel implements ChangesAds, Channel
             }
             $send('campaignBudgets', ['resourceName' => $c['campaignBudget']['resourceName'], 'amountMicros' => (string) ((int) round($change['budget'] * 100) * 10_000)], 'amount_micros');
         }
+    }
+
+    private function ask(ChannelAccount $account, string $query): array
+    {
+        $parts = $this->call('Google Ads', fn ($http) => $http->withToken($this->accessToken($account))->post($this->adsUrl("{$account->selected['ads']}/googleAds:searchStream"), ['query' => $query]));
+
+        return array_merge(...array_map(fn ($b) => $b['results'] ?? [], array_values($parts)));
+    }
+
+    public function adCurrency(ChannelAccount $account): ?string
+    {
+        return $this->ask($account, 'SELECT customer.currency_code FROM customer')[0]['customer']['currencyCode'] ?? null;
+    }
+
+    /** All parts go in one request: either the whole campaign exists afterwards, or nothing. */
+    public function startAd(ChannelAccount $account, array $ad, string $key): string
+    {
+        $customer = $account->selected['ads'];
+        // The name holds a part of the key, so an earlier try whose answer got lost is found again.
+        $there = $this->ask($account, "SELECT campaign.id FROM campaign WHERE campaign.name = '".addcslashes($ad['name'], "'\\\\")."' AND campaign.status != 'REMOVED'");
+        if ($there) {
+            return (string) $there[0]['campaign']['id'];
+        }
+        [$budget, $campaign, $group] = ["{$customer}/campaignBudgets/-1", "{$customer}/campaigns/-2", "{$customer}/adGroups/-3"];
+        $texts = fn (array $list) => array_map(fn ($t) => ['text' => $t], $list);
+        $steps = [
+            ['campaignBudgetOperation' => ['create' => ['resourceName' => $budget, 'name' => $ad['name'], 'deliveryMethod' => 'STANDARD', 'amountMicros' => (string) ((int) round($ad['budget'] * 100) * 10_000), 'explicitlyShared' => false]]],
+            ['campaignOperation' => ['create' => ['resourceName' => $campaign, 'name' => $ad['name'], 'status' => 'ENABLED', 'advertisingChannelType' => 'SEARCH', 'campaignBudget' => $budget, 'targetSpend' => (object) [], 'endDateTime' => "{$ad['until']} 23:59:59", 'containsEuPoliticalAdvertising' => 'DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING',
+                'networkSettings' => ['targetGoogleSearch' => true, 'targetSearchNetwork' => false, 'targetContentNetwork' => false, 'targetPartnerSearchNetwork' => false], 'geoTargetTypeSetting' => ['positiveGeoTargetType' => 'PRESENCE', 'negativeGeoTargetType' => 'PRESENCE']]]],
+            ['campaignCriterionOperation' => ['create' => ['campaign' => $campaign, 'location' => ['geoTargetConstant' => 'geoTargetConstants/'.(2000 + AdStart::COUNTRIES[$ad['country']][1])]]]],
+            ['adGroupOperation' => ['create' => ['resourceName' => $group, 'campaign' => $campaign, 'name' => $ad['name'], 'status' => 'ENABLED', 'type' => 'SEARCH_STANDARD']]],
+            ['adGroupAdOperation' => ['create' => ['adGroup' => $group, 'status' => 'ENABLED', 'ad' => ['responsiveSearchAd' => ['headlines' => $texts($ad['headlines']), 'descriptions' => $texts($ad['descriptions'])], 'finalUrls' => [$ad['link']]]]]],
+            ...array_map(fn ($w) => ['adGroupCriterionOperation' => ['create' => ['adGroup' => $group, 'status' => 'ENABLED', 'keyword' => ['text' => $w, 'matchType' => 'PHRASE']]]], $ad['words']),
+        ];
+        $done = $this->call('Google Ads', fn ($http) => $http->withToken($this->accessToken($account))->post($this->adsUrl("{$customer}/googleAds:mutate"), ['mutateOperations' => $steps]));
+
+        return last(explode('/', $done['mutateOperationResponses'][1]['campaignResult']['resourceName'] ?? throw new ConnectorException('Google did not say which campaign it made. Look there before you try again.', 'validation')));
+    }
+
+    private const NETWORKS = ['SEARCH' => 'Google search', 'SEARCH_PARTNERS' => 'Other search sites', 'CONTENT' => 'Other websites and apps', 'YOUTUBE' => 'YouTube', 'GMAIL' => 'Gmail', 'DISCOVER' => 'Google Discover', 'MAPS' => 'Google Maps', 'MIXED' => 'Several places together'];
+
+    public function advice(ChannelAccount $account): array
+    {
+        $figures = fn (array $r) => ['clicks' => (int) ($r['metrics']['clicks'] ?? 0), 'spend' => round((int) ($r['metrics']['costMicros'] ?? 0) / 1_000_000, 2), 'results' => round((float) ($r['metrics']['conversions'] ?? 0), 2), 'sales' => round((float) ($r['metrics']['conversionsValue'] ?? 0), 2), 'currency' => $r['customer']['currencyCode'] ?? null];
+        $metrics = 'customer.currency_code, metrics.clicks, metrics.cost_micros, metrics.conversions, metrics.conversions_value';
+        $places = $this->ask($account, "SELECT segments.ad_network_type, {$metrics} FROM campaign WHERE segments.date DURING LAST_30_DAYS AND metrics.cost_micros > 0");
+        $sum = [];
+        foreach ($places as $r) {
+            $name = self::NETWORKS[$r['segments']['adNetworkType'] ?? ''] ?? 'Other places';
+            $f = $figures($r);
+            $sum[$name] = ['name' => $name, 'currency' => $f['currency']] + array_map(fn ($k) => $f[$k] + ($sum[$name][$k] ?? 0), ['clicks' => 'clicks', 'spend' => 'spend', 'results' => 'results', 'sales' => 'sales']);
+        }
+        // Only where the owner sets the bids. Everywhere else Google sets them.
+        $bids = $this->ask($account, "SELECT campaign.name, campaign.bidding_strategy_type, ad_group_criterion.keyword.text, ad_group_criterion.effective_cpc_bid_micros, metrics.search_rank_lost_impression_share, {$metrics} FROM keyword_view WHERE segments.date DURING LAST_30_DAYS AND campaign.bidding_strategy_type = 'MANUAL_CPC' AND ad_group_criterion.status = 'ENABLED' AND metrics.clicks >= 10 ORDER BY metrics.cost_micros DESC LIMIT 200");
+
+        return ['places' => array_values($sum), 'bids' => array_map(fn ($r) => ['word' => $r['adGroupCriterion']['keyword']['text'] ?? '', 'campaign' => $r['campaign']['name'] ?? '', 'bid' => round((int) ($r['adGroupCriterion']['effectiveCpcBidMicros'] ?? 0) / 1_000_000, 2), 'lost' => (float) ($r['metrics']['searchRankLostImpressionShare'] ?? 0)] + $figures($r), $bids)];
     }
 
     private function campaign(ChannelAccount $account, string $id): array
