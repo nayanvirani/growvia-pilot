@@ -103,6 +103,7 @@ class Settings
                 'growvia.amazon.app_id' => ['type' => 'text', 'label' => 'App ID', 'pattern' => '/^amzn1\.sp\.solution\.[\w-]+$/'],
                 'growvia.amazon.draft' => ['type' => 'bool', 'label' => 'The app is still a draft at Amazon'],
             ],
+            'amazonads' => $app('amazonads'),
             'flipkart' => $app('flipkart'),
             'ebay' => $app('ebay') + ['growvia.ebay.ru_name' => ['type' => 'text', 'label' => 'RuName']],
             'indiamart' => ['growvia.indiamart.enabled' => ['type' => 'bool', 'label' => 'Available to workspaces']],

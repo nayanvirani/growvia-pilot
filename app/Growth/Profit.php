@@ -42,10 +42,10 @@ class Profit
         [$empty, $different] = [$sum('empty'), $sum('different')];
         $other = Order::where('placed_at', '>=', $from)->whereNotIn('status', Order::LOST)->where('currency', '!=', $currency)->count();
 
-        $ads = CampaignMetric::whereIn('source', ['meta_ads', 'google_ads'])->get(['figures']);
+        $ads = CampaignMetric::ads();
         $foreign = $ads->filter(fn ($m) => ($m->figures['spend'] ?? 0) > 0 && ($m->figures['currency'] ?? null) !== $currency)->isNotEmpty();
         $spend = round($ads->where(fn ($m) => ($m->figures['currency'] ?? null) === $currency)->sum(fn ($m) => $m->figures['spend'] ?? 0), 2);
-        $broken = ChannelAccount::whereIn('provider', ['meta', 'google'])->where('status', '!=', 'connected')->where('status', '!=', 'disconnected')->exists();
+        $broken = ChannelAccount::whereIn('provider', ['meta', 'google', 'amazonads'])->where('status', '!=', 'connected')->where('status', '!=', 'disconnected')->exists();
 
         $set = $tenant->pricing !== null;
         $known = $different - count($missing);
@@ -53,7 +53,7 @@ class Profit
             ['key' => 'fees', 'name' => 'Fees and delivery', 'text' => $set ? 'The rates you entered' : 'Not entered yet', 'ok' => $set, 'link' => '/products/prices'],
             ['key' => 'goods', 'name' => 'Cost of products', 'text' => ! $different ? 'Nothing was sold' : "{$known} of {$different} sold products known", 'ok' => ! $missing, 'link' => '/products/prices?show=unknown'],
             ['key' => 'ads', 'name' => 'Ads', 'text' => match (true) {
-                $foreign => "Your ad account uses another currency than {$currency}", $broken => 'An ad account must be connected again', $ads->isEmpty() => 'No ad figures. Ads count as 0', default => 'From Meta and Google',
+                $foreign => "Your ad account uses another currency than {$currency}", $broken => 'An ad account must be connected again', $ads->isEmpty() => 'No ad figures. Ads count as 0', default => 'From '.$ads->pluck('source')->unique()->map(CampaignMetric::from(...))->join(', ', ' and '),
             }, 'ok' => ! $foreign && ! $broken, 'link' => '/connect'],
         ];
         if ($empty) {

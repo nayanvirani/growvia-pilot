@@ -9,12 +9,12 @@ class Providers
 {
     public const STORES = ['shopify', 'woocommerce', 'etsy', 'alibaba', 'amazon', 'flipkart', 'ebay'];
 
-    public const CHANNELS = ['meta', 'google', 'pinterest', 'mailchimp', 'klaviyo', 'linkedin', 'youtube', 'hubspot'];
+    public const CHANNELS = ['meta', 'google', 'pinterest', 'mailchimp', 'klaviyo', 'linkedin', 'youtube', 'hubspot', 'amazonads'];
 
     /** Connected by signing in at the other website. */
     public const SIGN_IN = ['shopify', 'etsy', 'alibaba', 'amazon', 'flipkart', 'ebay', ...self::CHANNELS];
 
-    private const NAMES = ['shopify' => 'Shopify', 'woocommerce' => 'WooCommerce', 'etsy' => 'Etsy', 'alibaba' => 'Alibaba.com', 'amazon' => 'Amazon', 'flipkart' => 'Flipkart', 'ebay' => 'eBay', 'indiamart' => 'IndiaMART', 'meta' => 'Facebook', 'google' => 'Google', 'pinterest' => 'Pinterest', 'mailchimp' => 'Mailchimp', 'klaviyo' => 'Klaviyo', 'linkedin' => 'LinkedIn', 'youtube' => 'YouTube', 'hubspot' => 'HubSpot', 'directory' => 'The business directory'];
+    private const NAMES = ['shopify' => 'Shopify', 'woocommerce' => 'WooCommerce', 'etsy' => 'Etsy', 'alibaba' => 'Alibaba.com', 'amazon' => 'Amazon', 'amazonads' => 'Amazon ads', 'flipkart' => 'Flipkart', 'ebay' => 'eBay', 'indiamart' => 'IndiaMART', 'meta' => 'Facebook', 'google' => 'Google', 'pinterest' => 'Pinterest', 'mailchimp' => 'Mailchimp', 'klaviyo' => 'Klaviyo', 'linkedin' => 'LinkedIn', 'youtube' => 'YouTube', 'hubspot' => 'HubSpot', 'directory' => 'The business directory'];
 
     public static function configured(string $provider): bool
     {

@@ -38,6 +38,12 @@ const GUIDES: Record<string, Guide> = {
         where: 'The App ID starts with amzn1.sp.solution. The other two are behind **View** next to your app.', id: 'Client ID', secret: 'Client secret', test: 'Keep “still a draft” on and connect one real seller account. Then list the app in Amazon’s appstore and switch it off.',
         rules: ['While the app is a draft, only a few sellers can connect.', 'Amazon ends the secret after 180 days and writes to you before. Then paste the new one here.', 'Never ask customers for their own keys.'], fix: ['**Error MD1000:** the app is a draft. Keep the tick below on until it is published.', '**Error MD5101:** the return address at Amazon is a different one.'], tenant: 'amazon',
     },
+    amazonads: {
+        name: 'Amazon ads', about: 'Costs and sales of sponsored ads', lead: 'Separate from the Amazon shop connection. Amazon checks your application first.', callback: true,
+        before: [['Create a sign-in app', ['Open **developer.amazon.com** and choose **Login with Amazon**.', 'Press **Create a New Security Profile**. Enter the name of this app and the address of your privacy text.', 'Open **Web Settings** of the new profile. The return address of the next step goes under **Allowed Return URLs**.']], ['Apply for the Amazon Ads API', ['Open **advertising.amazon.com** and look for **Amazon Ads API**, then apply for access.', 'Say that you offer a tool to other advertisers, and that it only reads reports.', 'After Amazon accepted you, assign the access to the sign-in app you created.']]],
+        where: 'Both are in the security profile, under **Web Settings**.', id: 'Client ID', secret: 'Client secret', test: 'Connect one real ad account. The first figures can take an hour.',
+        rules: ['One app works for all countries.', 'The app only reads. It never changes an ad at Amazon.'], fix: ['**unauthorized_client or invalid scope:** the Ads API access is not assigned to this sign-in app yet.', '**No ad accounts:** the person who signed in has no access to ads in that part of the world.'], tenant: 'amazonads',
+    },
     flipkart: {
         name: 'Flipkart', about: 'Products, orders and prices', lead: 'Flipkart must accept you as a partner for apps.', callback: true,
         before: [['Register as a partner', ['Open the **Flipkart Partner Dashboard** and register.', 'Answer **Yes** to “Are you an API partner?”.', 'Never use the own access of a single seller for this. Flipkart can close such accounts.']], ['Wait for the check', ['Flipkart writes that its team contacts you within 72 hours.']], ['Create the app', ['Choose **Profile > Manage API Access > Create Application**.', 'Type of access: **third party application**.']]],
@@ -142,7 +148,7 @@ export function Providers() {
                             <Card title="AI agent and leads"><Rows><Line title="AI agent" text="Sets up each workspace">{d.values.agent['growvia.agent.enabled'] ? d.search_ready ? <Pill tone="ok">On</Pill> : <Pill tone="wait">No web search</Pill> : <Pill>Off</Pill>}<Button to="/providers/agent">Manage</Button></Line>{line('directory')}{line('hubspot')}</Rows></Card>
                             <Card title="Stores"><Rows>{['shopify', 'woocommerce', 'etsy', 'alibaba', 'webhooks'].map(line)}</Rows></Card>
                             <Card title="Marketplaces"><Rows>{['amazon', 'flipkart', 'ebay', 'indiamart'].map(line)}</Rows><Button to="/providers/access">Where your applications stand</Button></Card>
-                            <Card title="Marketing channels"><Rows>{['meta', 'google', 'pinterest', 'mailchimp', 'klaviyo', 'linkedin', 'youtube'].map(line)}</Rows></Card>
+                            <Card title="Marketing channels"><Rows>{['meta', 'google', 'amazonads', 'pinterest', 'mailchimp', 'klaviyo', 'linkedin', 'youtube'].map(line)}</Rows></Card>
                         </Grid>
                     );
                 }}

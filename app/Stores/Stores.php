@@ -5,6 +5,7 @@ namespace App\Stores;
 use App\Billing\PlanLimits;
 use App\Catalog\Catalog;
 use App\Jobs\SyncStore;
+use App\Models\CampaignMetric;
 use App\Models\Integration;
 use App\Models\Product;
 use App\Models\Store;
@@ -207,6 +208,7 @@ class Stores
             rescue(fn () => $this->connector($store->platform)->revoke($store->integration));
             $store->integration->delete();
         }
+        CampaignMetric::where('store_id', $store->id)->delete();
         $store->update(['status' => 'disconnected']);
         Audit::log('store.disconnected', $store->name, ['platform' => $store->platform]);
     }

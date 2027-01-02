@@ -14,10 +14,10 @@ use App\Support\Audit;
 use App\Support\UserError;
 use Illuminate\Support\Collection;
 
-/** The ads of Meta and Google side by side. It reads and warns. Changes go through AdChanges. */
+/** The ads of every place side by side. It reads and warns. Changes go through AdChanges. */
 class Ads
 {
-    private const NAMES = ['meta_ads' => 'Meta', 'google_ads' => 'Google'];
+    private const ACCOUNTS = ['meta', 'google', 'amazonads'];
 
     /** Fewer clicks without a result are chance. */
     private const CLICKS = 10;
@@ -45,7 +45,7 @@ class Ads
 
         return [
             'new_customers' => count($totals) === 1 ? NewCustomers::cost($totals[0]['spend']) + ['currency' => $totals[0]['currency']] : null,
-            'connected' => ChannelAccount::whereIn('provider', ['meta', 'google'])->get(['selected'])->contains(fn ($a) => ! empty($a->selected['ads'])), 'read_at' => ChannelAccount::whereIn('provider', ['meta', 'google'])->max('synced_at'),
+            'connected' => ChannelAccount::whereIn('provider', self::ACCOUNTS)->get(['selected'])->contains(fn ($a) => ! empty($a->selected['ads'])), 'read_at' => ChannelAccount::whereIn('provider', self::ACCOUNTS)->max('synced_at'),
             'wasted' => $this->wasted($rows), 'can_change' => $this->changes->sources(), 'ads_up' => Agent::rules($tenant)['limits']['ads_up'], 'totals' => $totals, 'plan' => $plan, 'warnings' => $this->warnings($tenant, $rows), 'campaigns' => $rows->sortByDesc('spend')->take(100)->values()->all(),
         ];
     }
@@ -53,8 +53,8 @@ class Ads
     /** One row per campaign. "counts" says whether its account reports any sale at all. */
     private function rows(): Collection
     {
-        $rows = CampaignMetric::whereIn('source', array_keys(self::NAMES))->orderBy('id')->limit(2000)->get(['id', 'source', 'campaign_name', 'figures'])
-            ->map(fn ($m) => ['id' => $m->id, 'name' => $m->campaign_name, 'source' => $m->source, 'currency' => $m->figures['currency'] ?? ''] + array_intersect_key($m->figures, array_flip(['spend', 'clicks', 'sales', 'results', 'week_spend', 'week_sales', 'budget_lost', 'ref', 'on', 'budget'])))
+        $rows = CampaignMetric::ads()->toBase()
+            ->map(fn ($m) => ['id' => $m->id, 'name' => $m->campaign_name, 'source' => $m->source, 'from_name' => CampaignMetric::from($m->source), 'currency' => $m->figures['currency'] ?? ''] + array_intersect_key($m->figures, array_flip(['spend', 'clicks', 'sales', 'results', 'week_spend', 'week_sales', 'budget_lost', 'ref', 'on', 'budget', 'from', 'to'])))
             ->filter(fn ($r) => ($r['spend'] ?? 0) > 0);
         $counts = $rows->groupBy('source')->map(fn ($g) => $g->contains(fn ($r) => ($r['sales'] ?? 0) > 0));
 
@@ -64,14 +64,15 @@ class Ads
             }])->values();
     }
 
-    /** Words that cost money again and again and brought nothing. Only when Google counts results at all. @return list<array> */
+    /** Words that cost money again and again and brought nothing. Only where results are counted at all. @return list<array> */
     private function wasted(Collection $rows): array
     {
-        if (! $rows->contains(fn ($r) => $r['source'] === 'google_ads' && ($r['results'] ?? 0) > 0)) {
+        if (! $rows->contains(fn ($r) => in_array($r['source'], ['google_ads', 'amazon_ads'], true) && ($r['results'] ?? 0) > 0)) {
             return [];
         }
 
-        return AdWord::where('results', 0)->where('clicks', '>=', self::CLICKS)->orderByDesc('spend')->orderBy('id')->limit(20)->get(['word', 'campaign', 'clicks', 'spend', 'currency'])->toArray();
+        return AdWord::where('results', 0)->where('clicks', '>=', self::CLICKS)->orderByDesc('spend')->orderBy('id')->limit(20)->with('account:id,provider')->get(['channel_account_id', 'word', 'campaign', 'clicks', 'spend', 'currency'])
+            ->map(fn ($w) => $w->only(['word', 'campaign', 'clicks', 'spend', 'currency']) + ['from' => $w->account->provider === 'google' ? 'Google' : 'Amazon'])->all();
     }
 
     private function per(float $sales, float $spend): ?float
@@ -89,7 +90,7 @@ class Ads
         $n = fn (float $v, string $currency) => trim($currency.' '.number_format($v));
         $all = $rows->groupBy('currency')->map->sum('spend');
         foreach ($rows->sortByDesc('spend') as $r) {
-            $from = self::NAMES[$r['source']];
+            $from = $r['from_name'];
             $name = '“'.mb_strimwidth($r['name'], 0, 80, '…').'”';
             if ($r['spend'] < self::WORTH * $all[$r['currency']]) {
                 continue;
@@ -101,7 +102,7 @@ class Ads
             if ($r['state'] === 'bad') {
                 $fix = $ref && ($r['on'] ?? false) ? $ref + ['what' => 'off'] : null;
                 $sold = (float) ($r['results'] ?? 0);
-                $add('bad', "bad:{$r['source']}:{$r['name']}", "{$name} spent {$n($r['spend'], $r['currency'])} and brought {$n($r['sales'] ?? 0, $r['currency'])} in sales", "{$from}, 30 days, ".number_format($sold).' '.($sold == 1 ? 'sale' : 'sales').'. It costs more than it brings.', $this->stop($r['source'], $r['name']), $fix);
+                $add('bad', "bad:{$r['source']}:{$r['name']}", "{$name} spent {$n($r['spend'], $r['currency'])} and brought {$n($r['sales'] ?? 0, $r['currency'])} in sales", "{$from}, ".$this->days($r).', '.number_format($sold).' '.($sold == 1 ? 'sale' : 'sales').'. It costs more than it brings.', $this->stop($r['source'], $r['name']), $fix);
             } elseif (($r['week_spend'] ?? 0) > 0.1 * $r['spend'] && $r['state'] === 'good' && $this->per($r['week_sales'] ?? 0, $r['week_spend']) < 0.5 * $r['return']) {
                 $add('wait', "worse:{$r['source']}:{$r['name']}", "{$name} got weaker", "{$from}. It brought {$n($this->per($r['week_sales'] ?? 0, $r['week_spend']) * 100, $r['currency'])} for each 100 spent in the last 7 days, and ".number_format($r['return'] * 100).' over 30 days. Sales of the last days can still be counted later.', ['Look whether the product is in stock and the price is right.', 'If people have seen the ad often, show a new picture or text.', 'Wait a few days before you stop it.']);
             }
@@ -110,8 +111,8 @@ class Ads
             }
         }
         foreach ($rows->where('counts', false)->groupBy('source') as $source => $g) {
-            $tool = $source === 'meta_ads' ? ['In Meta Events Manager, check that your shop sends the event “Purchase”.', 'Shopify and WooCommerce have a free Meta app that does this for you.'] : ['In Google Ads, open Goals and then Conversions. Add “Purchase” with its value.', 'Shopify and WooCommerce have a free Google app that does this for you.'];
-            $add('wait', "blind:{$source}", self::NAMES[$source].' reports no sales from your ads', "{$n($g->sum('spend'), $g[0]['currency'])} were spent in 30 days. Either nothing was sold, or sales are not counted.", $tool);
+            $tool = ! in_array($source, ['meta_ads', 'google_ads'], true) ? ['Look whether the report has a column with the sales from ads, and choose it when you upload.', 'If nothing was sold, lower the budget and look at the product page first.'] : ($source === 'meta_ads' ? ['In Meta Events Manager, check that your shop sends the event “Purchase”.', 'Shopify and WooCommerce have a free Meta app that does this for you.'] : ['In Google Ads, open Goals and then Conversions. Add “Purchase” with its value.', 'Shopify and WooCommerce have a free Google app that does this for you.']);
+            $add('wait', "blind:{$source}", CampaignMetric::from($source).' reports no sales from your ads', "{$n($g->sum('spend'), $g[0]['currency'])} were spent. Either nothing was sold, or sales are not counted.", $tool);
         }
         $plan = $tenant->ads['budget'] ?? null;
         if ($plan && ($pace = $rows->where('currency', $plan['currency'])->sum('week_spend') * 30 / 7) > 1.15 * $plan['amount']) {
@@ -123,8 +124,17 @@ class Ads
         return array_slice($list, 0, 12);
     }
 
+    private function days(array $row): string
+    {
+        return isset($row['from'], $row['to']) ? "{$row['from']} to {$row['to']}" : '30 days';
+    }
+
     private function stop(string $source, string $name): array
     {
+        if (! in_array($source, ['meta_ads', 'google_ads'], true)) {
+            return ['Open the ads page of '.CampaignMetric::from($source).', for example “Campaign manager”.', "Find “{$name}” and pause it, or lower its daily budget by half.", 'Look at the product page before you start it again: price, pictures, stock and reviews.'];
+        }
+
         return $source === 'meta_ads'
             ? ['Open Meta Ads Manager and choose Campaigns.', "Find “{$name}” and turn its switch off.", 'Or lower its daily budget by half and look again after a week.']
             : ['Open Google Ads and choose Campaigns.', "Press the green dot next to “{$name}” and choose Pause.", 'Or open its search terms and exclude words that do not fit.'];

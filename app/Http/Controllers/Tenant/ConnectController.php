@@ -15,6 +15,7 @@ use App\Models\Store;
 use App\Models\SyncRun;
 use App\Platform\Permissions;
 use App\Platform\Providers;
+use App\Stores\AmazonMarkets;
 use App\Stores\Markets;
 use App\Stores\Stores;
 use App\Stores\WooCommerceConnector;
@@ -34,7 +35,7 @@ class ConnectController extends Controller
 
         return [
             'problem' => ($problem['at'] ?? 0) > now()->subMinutes(10)->getTimestamp() ? $problem : null,
-            'providers' => Providers::all(), 'sells' => $this->sells(),
+            'providers' => Providers::all(), 'countries' => AmazonMarkets::names(), 'sells' => $this->sells(),
             'stores' => Store::with('integration:id,store_id,health,last_error,checked_at,scopes')->withCount('products')->where('status', '!=', 'disconnected')->orderBy('name')->get()
                 ->each(fn ($s) => $s->setAttribute('allowed', Permissions::of($s->platform, $s->integration?->scopes))),
             'channels' => ChannelAccount::orderBy('name')->get(['id', 'provider', 'name', 'status', 'options', 'selected', 'last_error', 'synced_at', 'scopes'])

@@ -49,12 +49,12 @@ class Figures
     /** Ad spending of the last 30 days, split by currency. Null without an ad account. */
     public static function ads(): ?array
     {
-        $rows = CampaignMetric::whereIn('source', ['meta_ads', 'google_ads'])->get(['source', 'campaign_name', 'figures']);
+        $rows = CampaignMetric::ads();
 
         return $rows->isEmpty() ? null : $rows->groupBy(fn ($m) => $m->figures['currency'] ?? '')->map(fn ($g, $currency) => [
             'currency' => $currency ?: null, 'spend' => round($g->sum(fn ($m) => $m->figures['spend'] ?? 0), 2), 'clicks' => (int) $g->sum(fn ($m) => $m->figures['clicks'] ?? 0),
             // Meta only counts orders when the shop sends them, so a zero from Meta alone means "not known".
-            'conversions' => $g->contains(fn ($m) => $m->source === 'google_ads' || ($m->figures['results'] ?? 0) > 0) ? round($g->sum(fn ($m) => $m->figures['results'] ?? $m->figures['conversions'] ?? 0), 1) : null,
+            'conversions' => $g->contains(fn ($m) => $m->source !== 'meta_ads' || ($m->figures['results'] ?? 0) > 0) ? round($g->sum(fn ($m) => $m->figures['results'] ?? $m->figures['conversions'] ?? 0), 1) : null,
         ])->sortByDesc('spend')->values()->all();
     }
 

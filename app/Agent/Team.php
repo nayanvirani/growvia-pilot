@@ -79,7 +79,7 @@ class Team
             'watcher' => ($n = Competitor::count()) ? "{$n} ".($n === 1 ? 'shop' : 'shops').', next look on Monday' : 'No shop to watch yet',
             'google' => isset($tenant->page_check['result']) ? "{$tenant->page_check['result']['ok']} of {$tenant->page_check['result']['pages']} pages without problems" : 'Not checked yet',
             'pages' => ($n = PageReview::count()) ? "{$n} ".($n === 1 ? 'page' : 'pages').' checked' : 'Not checked yet',
-            'ads' => ($n = CampaignMetric::whereIn('source', ['meta_ads', 'google_ads'])->count()) ? "{$n} ".($n === 1 ? 'campaign' : 'campaigns').' watched' : 'No ad account connected',
+            'ads' => ($n = CampaignMetric::ads()->count()) ? "{$n} ".($n === 1 ? 'campaign' : 'campaigns').' watched' : 'No ad account connected',
             'buyers' => Lead::where('status', '!=', 'suppressed')->count().' companies, '.Lead::where('status', '!=', 'suppressed')->where('fit_score', '>=', 60)->count().' fit well',
             'products' => Product::where('score', '<', 80)->count().' listings can be better',
             default => 'Ready',

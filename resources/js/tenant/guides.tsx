@@ -23,10 +23,15 @@ export const GUIDES: Record<string, Guide> = {
         fix: ['**Access refused:** your account type may not allow it. Use a CSV file instead.'],
     },
     amazon: {
-        name: 'Amazon India', kind: 'store', about: 'Sign in with Seller Central and approve. 3 minutes.', lead: 'For sellers on amazon.in. Products and orders then arrive by themselves, without reports.', need: ['The main account of your Seller Central, not the account of an employee', 'A seller account for India'],
-        approve: 'Amazon shows what the app may do. Tick the box and press **Confirm**. Allow pop-ups for amazon.in if nothing opens.', after: 'Your products load first, then the orders of the last 90 days. Amazon gives orders slowly, so the first time can take an hour.',
+        name: 'Amazon', kind: 'store', about: 'Sign in with Seller Central and approve. 3 minutes.', lead: 'For sellers on Amazon in India and 22 other countries. Products and orders then arrive by themselves, without reports.', need: ['The main account of your Seller Central, not the account of an employee', 'The country where you sell. Connect each country once'],
+        approve: 'Amazon shows what the app may do. Tick the box and press **Confirm**. Allow pop-ups for Amazon if nothing opens.', after: 'Your products load first, then the orders of the last 90 days. Amazon gives orders slowly, so the first time can take an hour.',
         may: ['Read your products and orders. We never see your password, your bank details or who your buyers are', 'Change a text or a price, only after approval or inside your own rules', 'Returns and views still come from your reports'],
-        fix: ['**Amazon says you are not allowed:** sign in with the main account of the business.', '**A change is not visible:** Amazon checks each change first. This can take a few hours.', '**A product is missing:** it loads only when it has a name at Amazon.'],
+        fix: ['**Amazon says you are not allowed:** sign in with the main account of the business.', '**A change is not visible:** Amazon checks each change first. This can take a few hours.', '**A product is missing:** it loads only when it has a name at Amazon.', '**Another language:** outside India, a text you send must be in the language of that country. Use **Translate** in the Content Studio first.'],
+    },
+    amazonads: {
+        name: 'Amazon ads', kind: 'channel', about: 'Read what your ads at Amazon cost and sold.', lead: 'For sellers with sponsored ads. Their figures then stand next to your other ads.', need: ['The Amazon account that can open your ads', 'Running or past ads at Amazon'],
+        approve: 'Sign in with the account that manages your ads and press **Allow**.', after: '', pick: 'Choose the ad account', may: ['Read campaigns, costs, sales and search words', 'Nothing is changed at Amazon. Switch campaigns off or on there yourself'],
+        fix: ['**No ad account listed:** this person has no access to your ads. Ask the account owner for access in the ads console.', '**No figures yet:** Amazon prepares each report. The first one can take an hour.', '**Wrong country:** connect again and choose the country where the ads run.'],
     },
     flipkart: {
         name: 'Flipkart', kind: 'store', about: 'Sign in with the Seller Hub and approve. 3 minutes.', lead: 'Products, prices, stock and orders arrive by themselves, without reports.', need: ['The main account of your Flipkart Seller Hub'],

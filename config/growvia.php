@@ -69,6 +69,7 @@ return [
     'etsy' => ['enabled' => false, 'client_id' => null, 'client_secret' => null],
     'alibaba' => ['enabled' => false, 'client_id' => null, 'client_secret' => null, 'gateway' => 'https://open-api.alibaba.com', 'authorize_url' => 'https://open-api.alibaba.com/oauth/authorize'],
     'amazon' => ['enabled' => false, 'app_id' => null, 'client_id' => null, 'client_secret' => null, 'draft' => false],
+    'amazonads' => ['enabled' => false, 'client_id' => null, 'client_secret' => null],
     'flipkart' => ['enabled' => false, 'client_id' => null, 'client_secret' => null],
     'ebay' => ['enabled' => false, 'client_id' => null, 'client_secret' => null, 'ru_name' => null],
     'indiamart' => ['enabled' => false],

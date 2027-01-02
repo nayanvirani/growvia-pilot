@@ -49,7 +49,9 @@ class SalesReportController extends Controller
         ]);
         set_time_limit(120);
         $checked = $reports->check($request->file('file'), $data['kind'], array_map(fn ($v) => $v === null ? null : (int) $v, $data['match']), $data['currency'], $context->tenant()->timezone);
-        $out = ['ready' => count($checked['rows']), 'problem_count' => count($checked['problems']), 'problems' => array_slice($checked['problems'], 0, 50), 'from' => $checked['from'], 'to' => $checked['to'], 'money' => $data['kind'] === 'orders' ? round(array_sum(array_column($checked['rows'], 'total')), 2) : null];
+        $out = ['ready' => count($checked['rows']), 'problem_count' => count($checked['problems']), 'problems' => array_slice($checked['problems'], 0, 50), 'from' => $checked['from'], 'to' => $checked['to'], 'money' => match ($data['kind']) {
+            'orders' => round(array_sum(array_column($checked['rows'], 'total')), 2), 'ads' => round(array_sum(array_column($checked['rows'], 'spend')), 2), default => null,
+        }];
         if ($data['check'] ?? false) {
             return $out;
         }

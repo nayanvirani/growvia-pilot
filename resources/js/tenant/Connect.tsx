@@ -17,7 +17,7 @@ type Store = { id: number; mode: string; platform: string; name: string; domain:
 type Choice = { id: string; name: string };
 type Channel = { id: number; provider: string; name: string; status: string; options: Record<string, Choice[]> | null; selected: Record<string, string | null> | null; last_error: string | null; synced_at: string | null; allowed: Allowed };
 type SyncRun = { id: number; store_id: number; resource: string; status: string; processed: number; error: string | null; created_at: string; store: { name: string } | null };
-type State = { problem: { provider: string; text: string } | null; providers: Record<string, boolean>; stores: Store[]; channels: Channel[]; history: SyncRun[]; waiting: Record<string, number> };
+type State = { countries: Record<string, string>; problem: { provider: string; text: string } | null; providers: Record<string, boolean>; stores: Store[]; channels: Channel[]; history: SyncRun[]; waiting: Record<string, number> };
 
 /** Marketplaces that work with reports until they are connected. */
 const MARKETS = ['amazon', 'flipkart', 'ebay'];
@@ -131,7 +131,7 @@ export function Connect() {
                             }>
                                 {provider !== 'csv' && stores.map((s) => <StoreCard key={s.id} s={s} history={d.history.filter((h) => h.store_id === s.id)} edit={edit} />)}
                                 {channels.map((c) => <ChannelCard key={`${c.id}-${JSON.stringify(c.selected)}`} c={c} g={g} edit={edit} />)}
-                                {provider === 'csv' ? <Csv names={stores.map((s) => s.name)} edit={edit} /> : provider === 'indiamart' ? <IndiaMartKey done={fine} allowed={edit && ready(d, provider)} /> : provider === 'woocommerce' ? <Woo broken={stores.find((s) => s.status !== 'connected')} edit={edit} done={fine} /> : <Oauth key={provider} provider={provider} g={g} done={fine} allowed={edit && ready(d, provider)} />}
+                                {provider === 'csv' ? <Csv names={stores.map((s) => s.name)} edit={edit} /> : provider === 'indiamart' ? <IndiaMartKey done={fine} allowed={edit && ready(d, provider)} /> : provider === 'woocommerce' ? <Woo broken={stores.find((s) => s.status !== 'connected')} edit={edit} done={fine} /> : <Oauth key={provider} provider={provider} countries={d.countries} g={g} done={fine} allowed={edit && ready(d, provider)} />}
                             </Split>
                         </>
                     );
@@ -142,17 +142,20 @@ export function Connect() {
 }
 
 /** Sign-in at the other website. */
-function Oauth({ provider, g, done, allowed }: { provider: string; g: Guide; done: boolean; allowed: boolean }) {
+function Oauth({ provider, countries, g, done, allowed }: { provider: string; countries: Record<string, string>; g: Guide; done: boolean; allowed: boolean }) {
     const { send, busy, errors } = useSend<{ url: string }>();
     const [shop, setShop] = useState('');
-    const go = () => send({ path: `/connect/${provider}/start`, body: { shop: shop || null }, then: (r) => location.assign(r.url) });
+    const [country, setCountry] = useState('IN');
+    const abroad = ['amazon', 'amazonads'].includes(provider);
+    const go = () => send({ path: `/connect/${provider}/start`, body: { shop: shop || null, ...(abroad && { country }) }, then: (r) => location.assign(r.url) });
     const name = provider === 'meta' ? 'Facebook' : g.name;
     const steps: Step[] = [
         {
             title: provider === 'shopify' ? 'Enter your store address' : `Go to ${name}`, state: done ? 'done' : 'now',
             body: <form className="flex flex-col gap-3.5" onSubmit={(e) => { e.preventDefault(); go(); }}>
                 {provider === 'shopify' && <Field label="Store address" value={shop} onValue={setShop} error={errors.shop} placeholder="my-shop.myshopify.com" hint="In Shopify: Settings > Domains" required />}
-                <Button submit kind={done ? 'plain' : 'main'} busy={busy} disabled={!allowed}>{done ? `Connect ${name} again` : `Continue to ${name}`}</Button>
+                {abroad && <div className="max-w-xs"><Select label="Country where you sell" value={country} onValue={setCountry} options={Object.entries(countries)} /></div>}
+                <Button submit kind={done ? 'plain' : 'main'} busy={busy} disabled={!allowed}>{done && abroad ? `Connect ${name} again, or another country` : done ? `Connect ${name} again` : `Continue to ${name}`}</Button>
             </form>,
         },
         { title: provider === 'google' ? 'Tick every box' : provider === 'meta' ? 'Choose what to share' : `Approve in ${name}`, body: <p><Rich>{g.approve!}</Rich></p>, state: done ? 'done' : 'todo' },
@@ -181,7 +184,7 @@ function StoreCard({ s, history, edit }: { s: Store; history: SyncRun[]; edit: b
 }
 
 const KINDS: Record<string, Record<string, string>> = {
-    publish: { meta: 'Facebook Page for your posts', pinterest: 'Board for your Pins', mailchimp: 'Audience for your e-mails', klaviyo: 'List for your e-mails', linkedin: 'LinkedIn Page for your posts', youtube: 'Channel for your videos' }, ads: { meta: 'Ad account', google: 'Google Ads account' }, analytics: { google: 'Analytics property' }, search: { google: 'Website in Search Console' },
+    publish: { meta: 'Facebook Page for your posts', pinterest: 'Board for your Pins', mailchimp: 'Audience for your e-mails', klaviyo: 'List for your e-mails', linkedin: 'LinkedIn Page for your posts', youtube: 'Channel for your videos' }, ads: { meta: 'Ad account', google: 'Google Ads account', amazonads: 'Amazon ad account' }, analytics: { google: 'Analytics property' }, search: { google: 'Website in Search Console' },
 };
 
 function ChannelCard({ c, g, edit }: { c: Channel; g: Guide; edit: boolean }) {
@@ -207,7 +210,7 @@ function ChannelCard({ c, g, edit }: { c: Channel; g: Guide; edit: boolean }) {
                 {g.make && <Button to={`/studio/new?type=${g.make}`}>Make something for it</Button>}
                 {edit && <Button kind="danger" disabled={busy} onClick={() => void remove()}>Disconnect</Button>}
             </Row>
-            <Mut small>{c.provider === 'indiamart' ? `Read ${when(c.synced_at)}. Every 15 minutes.` : g.kind === 'crm' ? 'Companies are sent from the Lead Finder.' : ['linkedin', 'youtube'].includes(c.provider) ? 'Results are not read from here. Look at them there.' : c.synced_at ? `Results read ${when(c.synced_at)}` : 'Results appear within an hour.'}</Mut>
+            <Mut small>{c.provider === 'indiamart' ? `Read ${when(c.synced_at)}. Every 15 minutes.` : g.kind === 'crm' ? 'Companies are sent from the Lead Finder.' : ['linkedin', 'youtube'].includes(c.provider) ? 'Results are not read from here. Look at them there.' : c.provider === 'amazonads' && !c.synced_at ? 'Amazon prepares the first figures. This can take up to an hour after you chose the ad account.' : c.synced_at ? `Results read ${when(c.synced_at)}` : 'Results appear within an hour.'}</Mut>
         </Card>
     );
 }

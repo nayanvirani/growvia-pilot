@@ -182,9 +182,9 @@ function Next({ f }: { f: Forecast }) {
 
 /* ---------- ads ---------- */
 type Total = { currency: string | null; spend: number; week_spend: number; sales: number | null; results: number | null; return: number | null; week_return: number | null; planned: number | null };
-type Campaign = { id: number; ref?: string; on?: boolean; budget?: number | null; name: string; source: string; currency: string; spend: number; sales?: number; clicks?: number; return: number | null; state: 'good' | 'fair' | 'bad' | 'unknown' };
+type Campaign = { id: number; from_name: string; from?: string; to?: string; ref?: string; on?: boolean; budget?: number | null; name: string; source: string; currency: string; spend: number; sales?: number; clicks?: number; return: number | null; state: 'good' | 'fair' | 'bad' | 'unknown' };
 type Fix = { source: string; campaign: string; what: 'off' | 'on' | 'budget'; budget?: number };
-type AdsData = { new_customers: { new: number | null; why: string | null; cost?: number | null; few?: boolean; currency: string | null } | null; wasted: { word: string; campaign: string; clicks: number; spend: number; currency: string | null }[]; connected: boolean; read_at: string | null; totals: Total[]; plan: { amount: number; currency: string } | null; warnings: { key: string; level: 'bad' | 'wait' | 'ok'; title: string; text: string; steps: string[]; fix: Fix | null }[]; campaigns: Campaign[]; can_change: string[]; ads_up: number };
+type AdsData = { new_customers: { new: number | null; why: string | null; cost?: number | null; few?: boolean; currency: string | null } | null; wasted: { from: string; word: string; campaign: string; clicks: number; spend: number; currency: string | null }[]; connected: boolean; read_at: string | null; totals: Total[]; plan: { amount: number; currency: string } | null; warnings: { key: string; level: 'bad' | 'wait' | 'ok'; title: string; text: string; steps: string[]; fix: Fix | null }[]; campaigns: Campaign[]; can_change: string[]; ads_up: number };
 const LEVEL: Record<string, [string, Tone]> = { bad: ['Losing money', 'bad'], wait: ['Look at this', 'wait'], ok: ['Chance', 'ok'] };
 const STATE: Record<Campaign['state'], [string, Tone]> = { good: ['Good', 'ok'], fair: ['Thin', 'wait'], bad: ['Bad', 'bad'], unknown: ['Not counted', 'off'] };
 
@@ -196,17 +196,17 @@ export function Ads() {
     const [open, setOpen] = useState<Campaign | null>(null);
     const change = (fix: Fix) => send({ path: '/ads/change', body: fix, say: 'Ready. Approve it, then your ad account is changed.', then: () => { setOpen(null); if (can('approvals.review')) go('/approvals?show=ads'); } });
     return (
-        <Page title="Ads" lead="Meta and Google in one place. You get a notice when something is wrong.">
+        <Page title="Ads" lead="Meta, Google and your marketplaces in one place. You get a notice when something is wrong.">
             <AreaTabs area="campaigns" open="/campaigns/ads" />
             <Load q={q}>
                 {(d) => !d.connected && !d.campaigns.length ? (
-                    <Card title="Connect an ad account"><p>Then you see here what your ads cost and bring.</p><Row><Button kind="main" to="/connect/meta">Connect Meta</Button><Button to="/connect/google">Connect Google</Button></Row><Mut small>Nothing is changed in your ad account without your approval.</Mut></Card>
+                    <Card title="Connect an ad account"><p>Then you see here what your ads cost and bring.</p><Row><Button kind="main" to="/connect/meta">Connect Meta</Button><Button to="/connect/google">Connect Google</Button><Button to="/connect/amazonads">Connect Amazon ads</Button></Row><Mut>Do you advertise on Flipkart, Meesho or another marketplace? <Link className="link" to="/connect">Upload its ads report</Link>.</Mut><Mut small>Nothing is changed in your ad account without your approval.</Mut></Card>
                 ) : (
                     <>
                         {d.totals.map((t) => (
                             <Grid key={t.currency} min={220}>
                                 <Tile name="Spent in 30 days" value={money(t.spend, t.currency)} text={t.planned ? `of ${money(t.planned, t.currency)} planned` : `${money(t.week_spend, t.currency)} in the last 7 days`} />
-                                <Tile name="Sales from ads" value={t.sales === null ? 'Not counted' : money(t.sales, t.currency)} text="As counted by Meta and Google" />
+                                <Tile name="Sales from ads" value={t.sales === null ? 'Not counted' : money(t.sales, t.currency)} text="As counted by each ad account" />
                                 <Tile name="For each 1 spent" value={t.return === null ? 'Not known' : money(t.return, t.currency)} text={t.week_return === null ? 'No sales are reported' : `${money(t.week_return, t.currency)} in the last 7 days`} />
                                 <Tile name="Cost for one sale" value={t.results ? money(Math.round(t.spend / t.results), t.currency) : 'Not known'} text={t.results === null ? 'No sales are reported' : many(Math.round(t.results), 'sale')} />
                             </Grid>
@@ -223,15 +223,15 @@ export function Ads() {
                         )}
                         {d.wasted.length > 0 && (
                             <Card title="Searches that cost money and brought nothing" action={<CopyButton value={d.wasted.map((w) => `"${w.word}"`).join('\n')}>Copy all</CopyButton>}>
-                                <Table head={['People searched for', 'Campaign', 'Clicks', 'Spent']} rows={d.wasted.map((w) => [w.word, w.campaign, number(w.clicks), money(w.spend, w.currency)])} />
-                                <Mut small>Google, 30 days, at least 10 clicks and no result. Leave out words that fit your shop. For the others open Google Ads, go to the campaign, then to Negative keywords, and paste them there. The app changes nothing.</Mut>
+                                <Table head={['People searched for', 'Campaign', 'From', 'Clicks', 'Spent']} rows={d.wasted.map((w) => [w.word, w.campaign, w.from, number(w.clicks), money(w.spend, w.currency)])} />
+                                <Mut small>30 days, at least 10 clicks and no result. Leave out words that fit your shop. For the others open your ad account, go to the campaign, then to its negative keywords, and paste them there. The app changes nothing.</Mut>
                             </Card>
                         )}
                         {d.totals.length > 0 && !d.warnings.length && <Note tone="ok">Nothing needs your attention.</Note>}
                         {open && <ChangeAd key={open.id} c={open} up={d.ads_up} busy={busy} change={change} close={() => setOpen(null)} />}
-                        {d.campaigns.length > 0 && <Card title="All campaigns"><Table head={['Campaign', 'From', 'Spent', 'Sales', 'For each 1', 'State', ...(edits(d) ? [''] : [])]} keys={d.campaigns.map((c) => c.id)} rows={d.campaigns.map((c) => [c.name, c.source === 'meta_ads' ? 'Meta' : 'Google', money(c.spend, c.currency), c.state === 'unknown' ? '' : money(c.sales ?? 0, c.currency), c.return === null ? '' : money(c.return, c.currency), c.on === false ? <Pill>Switched off</Pill> : <Pill tone={STATE[c.state][1]}>{STATE[c.state][0]}</Pill>, ...(edits(d) ? [can('content.write') && c.ref && d.can_change.includes(c.source) && <Button onClick={() => { setOpen(c); window.scrollTo({ top: 0, behavior: 'smooth' }); }} label={`Change ${c.name}`}>Change</Button>] : [])])} /></Card>}
+                        {d.campaigns.length > 0 && <Card title="All campaigns"><Table head={['Campaign', 'From', 'Spent', 'Sales', 'For each 1', 'State', ...(edits(d) ? [''] : [])]} keys={d.campaigns.map((c) => c.id)} rows={d.campaigns.map((c) => [c.name, <>{c.from_name}{c.from && <span className="text-mut block text-sm">{c.from} to {c.to}</span>}</>, money(c.spend, c.currency), c.state === 'unknown' ? '' : money(c.sales ?? 0, c.currency), c.return === null ? '' : money(c.return, c.currency), c.on === false ? <Pill>Switched off</Pill> : <Pill tone={STATE[c.state][1]}>{STATE[c.state][0]}</Pill>, ...(edits(d) ? [can('content.write') && c.ref && d.can_change.includes(c.source) && <Button onClick={() => { setOpen(c); window.scrollTo({ top: 0, behavior: 'smooth' }); }} label={`Change ${c.name}`}>Change</Button>] : [])])} /></Card>}
                         {can('content.write') && <Budget key={d.plan?.amount ?? ''} d={d} />}
-                        <Mut small>{d.read_at && <>Read {when(d.read_at)}. </>}Both accounts can count the same order, so the real total may be lower. “Good” means at least 2 in sales for each 1 spent. Whether you earn with it depends on your costs: see <Link className="link" to="/analytics/profit">Profit</Link>.</Mut>
+                        <Mut small>{d.read_at && <>Read {when(d.read_at)}. </>}Several accounts can count the same order, so the real total may be lower. “Good” means at least 2 in sales for each 1 spent. Whether you earn with it depends on your costs: see <Link className="link" to="/analytics/profit">Profit</Link>.</Mut>
                     </>
                 )}
             </Load>

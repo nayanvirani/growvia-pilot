@@ -6,6 +6,7 @@ use App\Catalog\ProductPages;
 use App\Contacts\GroupMails;
 use App\Growth\Ads;
 use App\Growth\SearchWords;
+use App\Jobs\SyncChannel;
 use App\Models\AdWord;
 use App\Models\CampaignMetric;
 use App\Models\ChannelAccount;
@@ -16,6 +17,7 @@ use App\Platform\Trouble;
 use App\Stores\ConnectorException;
 use App\Support\Audit;
 use App\Support\UserError;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 /** Marketing accounts: connecting, choosing where to publish, publishing and reading results. */
@@ -34,7 +36,7 @@ class Channels
     {
         return match ($provider) {
             'meta' => app(MetaChannel::class), 'google' => app(GoogleChannel::class), 'pinterest' => app(PinterestChannel::class), 'mailchimp' => app(MailchimpChannel::class), 'klaviyo' => app(KlaviyoChannel::class),
-            'linkedin' => app(LinkedInChannel::class), 'youtube' => app(YouTubeChannel::class), 'hubspot' => app(HubSpotChannel::class),
+            'linkedin' => app(LinkedInChannel::class), 'youtube' => app(YouTubeChannel::class), 'hubspot' => app(HubSpotChannel::class), 'amazonads' => app(AmazonAdsChannel::class),
         };
     }
 
@@ -77,9 +79,10 @@ class Channels
         return ChannelAccount::whereIn('provider', $all)->orderByRaw("CASE WHEN status = 'connected' THEN 0 ELSE 1 END")->orderBy('id')->value('provider') ?? array_find($all, Providers::ready(...)) ?? $all[0] ?? null;
     }
 
-    public function connect(string $provider, string $code, string $redirect, string $verifier = ''): ChannelAccount
+    public function connect(string $provider, string $code, string $redirect, string $verifier = '', ?string $country = null): ChannelAccount
     {
-        $data = $this->channel($provider)->connect($code, $redirect, $verifier);
+        $channel = $this->channel($provider);
+        $data = ($channel instanceof AmazonAdsChannel ? $channel->in($country) : $channel)->connect($code, $redirect, $verifier);
         $account = ChannelAccount::updateOrCreate(['provider' => $provider, 'external_id' => $data['external_id']], $data + ['status' => 'connected', 'last_error' => null] + Trouble::FINE);
         Audit::log('channel.connected', $account->name, ['provider' => $provider]);
         $this->refresh($account);
@@ -107,6 +110,12 @@ class Channels
         return $this->guarded($account, function () use ($account) {
             $now = now();
             $channel = $this->channel($account->provider);
+            if ($channel instanceof AmazonAdsChannel && ! $channel->ready($account)) {
+                // Amazon needs some minutes. Until then the figures of the last time stay.
+                Cache::add("amazonads:{$account->id}", true, 240) && SyncChannel::dispatch($account->id, $account->tenant_id)->delay(300);
+
+                return;
+            }
             $rows = array_map(fn ($r) => ['tenant_id' => $account->tenant_id, 'channel_account_id' => $account->id, 'source' => $r['source'], 'campaign_name' => mb_substr($r['campaign_name'], 0, 250), 'figures' => json_encode($r['figures']), 'created_at' => $now, 'updated_at' => $now], $channel->metrics($account));
             if ($channel instanceof GoogleChannel && ! empty($account->selected['analytics'])) {
                 ProductPages::visits($channel->pages($account));
@@ -115,7 +124,7 @@ class Channels
             if ($channel instanceof GoogleChannel && config('growvia.google.search') && ! empty($account->selected['search'])) {
                 app(SearchWords::class)->save($account, $channel->searches($account));
             }
-            if ($channel instanceof GoogleChannel && config('growvia.google.ads') && ! empty($account->selected['ads'])) {
+            if (! empty($account->selected['ads']) && ($channel instanceof AmazonAdsChannel || $channel instanceof GoogleChannel && config('growvia.google.ads'))) {
                 // An extra: the figures above count also when Google refuses this one.
                 rescue(function () use ($account, $channel) {
                     $words = array_map(fn ($w) => $w + ['tenant_id' => $account->tenant_id, 'channel_account_id' => $account->id], $channel->adWords($account));
@@ -125,15 +134,23 @@ class Channels
                     });
                 });
             }
-            DB::transaction(function () use ($account, $rows) {
+            DB::transaction(function () use ($account, $channel, $rows) {
                 CampaignMetric::where('channel_account_id', $account->id)->delete();
                 foreach (array_chunk($rows, 200) as $chunk) {
                     CampaignMetric::insert($chunk);
                 }
-                $account->update(['synced_at' => now()]);
+                $channel instanceof AmazonAdsChannel && $this->instead($rows);
+                $account->update(['synced_at' => now(), 'reports' => null]);
             });
             app(Ads::class)->watch(Tenant::findOrFail($account->tenant_id));
         });
+    }
+
+    /** Uploaded Amazon ads of the same currency would count a second time. */
+    private function instead(array $rows): void
+    {
+        $now = array_unique(array_map(fn ($r) => json_decode($r['figures'], true)['currency'], $rows));
+        CampaignMetric::destroy(CampaignMetric::where('source', 'amazon_ads')->whereNotNull('store_id')->get(['id', 'figures'])->filter(fn ($m) => in_array($m->figures['currency'] ?? null, $now, true))->modelKeys());
     }
 
     /** The place the owner chose for this kind of content, or null while nothing is connected or chosen. */

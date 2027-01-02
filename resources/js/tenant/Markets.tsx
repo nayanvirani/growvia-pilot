@@ -55,7 +55,7 @@ export function Uploads() {
 type Opened = { columns: { name: string; example: string }[]; match: Record<string, number>; rows: number };
 type Result = { ready: number; problem_count: number; problems: { row: number; title: string; problem: string }[]; from: string | null; to: string | null; money: number | null; saved?: number };
 const ABOUT: Record<string, string> = {
-    orders: 'Sales, fees and profit', products: 'Names, prices and stock', returns: 'Why products come back', figures: 'How often products are seen', words: 'What buyers type', reviews: 'What buyers write',
+    orders: 'Sales, fees and profit', products: 'Names, prices and stock', returns: 'Why products come back', figures: 'How often products are seen', words: 'What buyers type', reviews: 'What buyers write', ads: 'What each campaign cost and sold',
 };
 
 export function Report() {
@@ -84,7 +84,6 @@ function Form({ m, kinds, edit }: { m: Market; kinds: Record<string, Kind>; edit
     const [days, setDays] = useState({ from: '', to: '' });
     const [result, setResult] = useState<Result | null>(null);
     const fields = kinds[kind].fields;
-    const period = ['figures', 'words'].includes(kind);
     const reset = () => { setOpened(null); setResult(null); clear(); };
     const body = (extra: Record<string, string> = {}) => {
         const b = new FormData();
@@ -103,6 +102,7 @@ function Form({ m, kinds, edit }: { m: Market; kinds: Record<string, Kind>; edit
     // Each column has one meaning. Choosing it again moves it.
     const means = (column: number, field: string) => { setResult(null); setMatch({ ...Object.fromEntries(Object.entries(match).filter(([k, v]) => v !== column && k !== field)), ...(field && { [field]: column }) }); };
     const has = (k: string) => match[k] !== undefined && match[k] !== null;
+    const period = ['figures', 'words'].includes(kind) || (kind === 'ads' && !has('date'));
     const groups = [...new Set(Object.values(fields).map((f) => f.one_of).filter(Boolean))] as string[];
     const missing = [
         ...Object.entries(fields).filter(([k, f]) => f.needed && !has(k)).map(([, f]) => f.name),
@@ -149,7 +149,7 @@ function Form({ m, kinds, edit }: { m: Market; kinds: Record<string, Kind>; edit
                     {
                         title: 'Check and import', state: result?.saved !== undefined ? 'done' : result ? 'now' : 'todo',
                         body: !result ? <p>You see the result first. Nothing is saved before you press Import.</p> : result.saved !== undefined ? (
-                            <><Note tone="ok">{number(result.saved)} saved from {kinds[kind].name.toLowerCase()}.</Note><Row><Button kind="main" to={kind === 'products' ? '/products' : '/analytics'}>{kind === 'products' ? 'Look at your products' : 'Look at your figures'}</Button><Button onClick={() => { setFile(null); reset(); }}>Upload another report</Button></Row></>
+                            <><Note tone="ok">{number(result.saved)} saved from {kinds[kind].name.toLowerCase()}.</Note><Row><Button kind="main" to={kind === 'products' ? '/products' : kind === 'ads' ? '/campaigns/ads' : '/analytics'}>{kind === 'products' ? 'Look at your products' : kind === 'ads' ? 'Look at your ads' : 'Look at your figures'}</Button><Button onClick={() => { setFile(null); reset(); }}>Upload another report</Button></Row></>
                         ) : (
                             <>
                                 <p><b>{many(result.ready, 'row')} ready.</b>{result.from && result.to && ` ${day(result.from)} to ${day(result.to)}.`}{result.money !== null && ` Together ${money(result.money, currency.toUpperCase())}.`}</p>

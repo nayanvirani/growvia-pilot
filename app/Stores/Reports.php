@@ -5,6 +5,7 @@ namespace App\Stores;
 use App\Billing\PlanLimits;
 use App\Catalog\Catalog;
 use App\Catalog\OwnList;
+use App\Models\CampaignMetric;
 use App\Models\ListingFigure;
 use App\Models\Order;
 use App\Models\OrderItem;
@@ -85,7 +86,19 @@ class Reports
             'text' => ['What the buyer wrote', 'a', ['review text', 'review body', 'review', 'review description', 'comment', 'comments', 'feedback', 'message', 'text']],
             'date' => ['Day', 0, ['review date', 'date', 'created at', 'created on', 'submitted on']],
         ]],
+        'ads' => ['name' => 'Ads and what they brought', 'fields' => [
+            'campaign' => ['Campaign', 1, ['campaign name', 'campaign', 'campaign title', 'ad campaign', 'catalog campaign name', 'campaign id']],
+            'spend' => ['Spent', 1, ['ad spend', 'total ad spend', 'total cost', 'spend', 'cost', 'budget spent', 'amount spent', 'total spend', 'spends']],
+            'sales' => ['Sales from ads', 0, ['7 day total sales', '14 day total sales', 'total revenue', 'total revenue rs', 'ad revenue', 'direct revenue', 'attributed sales', 'sales from ads', 'revenue', 'sales', 'gmv']],
+            'bought' => ['Orders or pieces from ads', 0, ['7 day total orders', '14 day total orders', 'purchases', 'total converted units', 'converted units', 'units sold', 'orders', 'conversions', 'bought']],
+            'opened' => ['Clicks', 0, ['clicks', 'total clicks', 'ad clicks', 'opened']],
+            'shown' => ['How often shown', 0, ['impressions', 'total impressions', 'ad impressions', 'views', 'shown']],
+            'date' => ['Day', 0, ['date', 'day', 'report date']],
+        ]],
     ];
+
+    /** Longer reports cannot stand next to the 30 days of the other ads. */
+    private const ADS_DAYS = 31;
 
     private const EMPTY = ['', '-', '--', 'na', 'n/a', 'none', 'null', 'nil', 'not applicable'];
 
@@ -130,7 +143,7 @@ class Reports
             $row = array_map(fn ($c) => ($v = trim($cells[$c] ?? '')) !== '' && in_array(mb_strtolower($v), self::EMPTY, true) ? '' : $v, $match);
             $problem = $this->clean($row, $kind, $american, $tz);
             if ($problem) {
-                $bad[] = ['row' => $first + $i, 'title' => mb_substr($row['title'] ?? $row['order'] ?? $row['word'] ?? $row['code'] ?? '', 0, 80), 'problem' => $problem];
+                $bad[] = ['row' => $first + $i, 'title' => mb_substr($row['title'] ?? $row['order'] ?? $row['word'] ?? $row['campaign'] ?? $row['code'] ?? '', 0, 80), 'problem' => $problem];
             } else {
                 $good[] = $row;
             }
@@ -147,17 +160,21 @@ class Reports
             throw new UserError('No row in this file can be imported.');
         }
         [$from, $to] = [$checked['from'] ?? $period['from'] ?? null, $checked['to'] ?? $period['to'] ?? null];
-        if (in_array($kind, ['figures', 'words'], true) && (! $from || ! $to)) {
+        if (in_array($kind, ['figures', 'words', 'ads'], true) && (! $from || ! $to)) {
             throw new UserError('Enter the first and the last day of this report.');
+        }
+        if ($kind === 'ads') {
+            $this->mayKeepAds($platform, $currency, $from, $to);
         }
         $store = Store::where('platform', $platform)->where('name', $name)->where('status', 'connected')->first()
             ?? $this->limits->within('stores', fn () => Store::create(['platform' => $platform, 'mode' => 'file', 'name' => $name, 'currency' => $currency, 'status' => 'connected']));
-        $upload = DB::transaction(function () use ($store, $kind, $file, $checked, $from, $to, $user) {
+        $upload = DB::transaction(function () use ($store, $currency, $kind, $file, $checked, $from, $to, $user) {
             $saved = match ($kind) {
                 'orders' => $this->orders($store, $checked['rows']),
                 'products' => $this->products($store, $checked['rows']),
                 'returns' => $this->returns($store, $checked['rows']),
                 'reviews' => $this->reviews($store, $checked['rows']),
+                'ads' => $this->ads($store, $currency, $checked['rows'], $from, $to),
                 default => $this->figures($store, $kind === 'words' ? 'word' : 'product', $checked['rows'], $from, $to),
             };
             $store->update(['last_synced_at' => now()]);
@@ -255,7 +272,10 @@ class Reports
         if (isset($row['word']) && $row['word'] === '') {
             return 'No search word';
         }
-        foreach (['total', 'fee', 'delivery', 'price', 'amount', 'quantity', 'stock', 'shown', 'opened', 'bought', 'stars'] as $key) {
+        if (isset($row['campaign']) && in_array(mb_strtolower($row['campaign']), ['', 'total', 'grand total'], true)) {
+            return 'No campaign';
+        }
+        foreach (['spend', 'sales', 'total', 'fee', 'delivery', 'price', 'amount', 'quantity', 'stock', 'shown', 'opened', 'bought', 'stars'] as $key) {
             if (! isset($row[$key])) {
                 continue;
             }
@@ -281,7 +301,7 @@ class Reports
         }
         if (isset($row['date'])) {
             $day = self::day($row['date'], $american, $tz);
-            if (! $day && in_array($kind, ['orders', 'returns'], true)) {
+            if (! $day && in_array($kind, ['orders', 'returns', 'ads'], true)) {
                 return $row['date'] === '' ? 'No day' : 'The day cannot be read';
             }
             if ($day?->isAfter(now()->addDays(2))) {
@@ -451,6 +471,39 @@ class Reports
         }
         foreach (array_chunk(array_values($list), 200) as $chunk) {
             Review::upsert($chunk, ['store_id', 'external_id'], ['stars', 'text', 'updated_at']);
+        }
+
+        return count($list);
+    }
+
+    private function mayKeepAds(string $platform, string $currency, string $from, string $to): void
+    {
+        if (CarbonImmutable::parse($from)->diffInDays($to) >= self::ADS_DAYS) {
+            throw new UserError('Choose a report of at most '.self::ADS_DAYS.' days. Then it can stand next to your other ads.');
+        }
+        if ($platform === 'amazon' && CampaignMetric::where('source', 'amazon_ads')->whereNotNull('channel_account_id')->get(['figures'])->contains(fn ($m) => ($m->figures['currency'] ?? null) === $currency)) {
+            throw new UserError('Your Amazon ads already arrive by themselves. With this file they would count twice.');
+        }
+        if (CarbonImmutable::parse($to)->lt(now()->subDays(35))) {
+            throw new UserError('This report is older than five weeks. Upload a newer one.');
+        }
+    }
+
+    /** One row per campaign. The newest report counts, because the ads page shows one month. */
+    private function ads(Store $store, string $currency, array $rows, string $from, string $to): int
+    {
+        $list = [];
+        foreach ($rows as $row) {
+            $name = mb_substr($row['campaign'], 0, 250);
+            $one = $list[$name] ?? ['spend' => 0.0, 'sales' => 0.0, 'results' => 0.0, 'clicks' => 0, 'impressions' => 0];
+            foreach (['spend' => 'spend', 'sales' => 'sales', 'results' => 'bought', 'clicks' => 'opened', 'impressions' => 'shown'] as $key => $field) {
+                $one[$key] += $row[$field] ?? 0;
+            }
+            $list[$name] = $one;
+        }
+        CampaignMetric::where('store_id', $store->id)->delete();
+        foreach (array_chunk($list, 200, true) as $chunk) {
+            CampaignMetric::insert(array_map(fn ($name, $f) => ['tenant_id' => $store->tenant_id, 'store_id' => $store->id, 'source' => mb_substr("{$store->platform}_ads", 0, 30), 'campaign_name' => (string) $name, 'figures' => json_encode(array_map(fn ($v) => round($v, 2), $f) + ['currency' => $currency, 'from' => $from, 'to' => $to]), 'created_at' => now(), 'updated_at' => now()], array_keys($chunk), $chunk));
         }
 
         return count($list);
