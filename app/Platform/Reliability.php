@@ -41,8 +41,37 @@ class Reliability
             'errors' => SyncRun::acrossTenants()->join('stores', 'stores.id', '=', 'sync_runs.store_id')->where('sync_runs.status', 'failed')->where('sync_runs.finished_at', '>=', $since)
                 ->groupBy('stores.platform', 'sync_runs.error_type')->selectRaw('stores.platform, sync_runs.error_type, COUNT(*) as n')->orderByDesc('n')->limit(10)->toBase()->get(),
             'switches' => DB::table('provider_events')->where('created_at', '>=', $since)->count(),
-            'use' => $this->use($since),
+            'use' => $this->use($since), 'start' => $this->start(), 'decisions' => $this->decisions($since),
         ];
+    }
+
+    /** How fast new workspaces of the last 90 days got going. Client workspaces of agencies are left out. */
+    private function start(): array
+    {
+        $new = Tenant::whereNull('parent_id')->where('created_at', '>=', now()->subDays(90))->toBase()->pluck('created_at', 'id');
+        $first = fn (string $model, string $column, callable $only) => $only($model::acrossTenants()->whereIn('tenant_id', $new->keys())->whereNotNull($column))->groupBy('tenant_id')->selectRaw("tenant_id, MIN({$column}) as first")->toBase()->pluck('first', 'tenant_id');
+        $hours = function ($firsts) use ($new) {
+            $waits = $firsts->map(fn ($at, $id) => max(0, strtotime($at) - strtotime($new[$id])) / 3600);
+
+            return ['reached' => $waits->count(), 'hours' => $waits->isEmpty() ? null : round($waits->median(), 1)];
+        };
+
+        return [
+            'new' => $new->count(),
+            'shop' => $hours($first(Store::class, 'created_at', fn ($q) => $q->whereIn('mode', ['live', 'file']))),
+            'text' => $hours($first(Approval::class, 'reviewed_at', fn ($q) => $q->whereNotNull('reviewed_by')->whereIn('status', ['approved', 'executed', 'waiting', 'executing', 'failed']))),
+        ];
+    }
+
+    /** What people decided about work of the agent and of each other, and how long it waited. */
+    private function decisions($since): array
+    {
+        $rows = Approval::acrossTenants()->where('reviewed_at', '>=', $since)->latest('id')->limit(5000)->toBase()->get(['status', 'created_at', 'reviewed_at', 'reviewed_by']);
+        $people = $rows->whereNotNull('reviewed_by');
+        $waits = $people->map(fn ($a) => max(0, strtotime($a->reviewed_at) - strtotime($a->created_at)) / 3600);
+        $no = $people->where('status', 'rejected')->count();
+
+        return ['yes' => $people->whereNotIn('status', ['rejected', 'overdue', 'cancelled'])->count(), 'no' => $no, 'overdue' => $rows->where('status', 'overdue')->count(), 'hours' => $waits->isEmpty() ? null : round($waits->median(), 1)];
     }
 
     private function use($since): array

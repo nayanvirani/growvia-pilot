@@ -383,7 +383,7 @@ function OneTask({ t, people }: { t: Task; people: Person[] }) {
 
 /* ---------- Analytics ---------- */
 type Metric = { id: number; source: string; campaign_name: string; figures: Record<string, number | string | null>; created_at: string };
-type Report = { id: number; period_start: string; period_end: string; metrics: { compare: Record<string, [number, number]>; revenue: Money[]; pending: number }; summary: { headline: string; next_actions: string[] } | null };
+type Report = { id: number; kind: 'week' | 'month'; period_start: string; period_end: string; metrics: { compare: Record<string, [number, number]>; revenue: (Money & { pieces?: number | null; average?: number | null })[]; best?: { title: string; units: number }[]; pending: number }; summary: { headline: string; next_actions: string[] } | null };
 type Money = { currency: string; total: number; orders: number };
 
 const INSIDE = ['from', 'to', 'currency', 'results', 'week_spend', 'week_sales', 'budget_lost', 'ref', 'on', 'budget'];
@@ -408,10 +408,12 @@ function Funnel({ f }: { f: FunnelData | null }) {
     );
 }
 
+const reportName = (r: Report) => (r.kind === 'month' ? new Date(`${r.period_start.slice(0, 10)}T12:00`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }) : `Week to ${day(r.period_end.slice(0, 10))}`);
+
 export function Analytics() {
     const { can } = useMe();
     const [params] = useSearchParams();
-    const q = useGet<{ scores: { good: number; fair: number; weak: number }; channels: Metric[]; sales: SalesData; brands: string[]; stores: { id: number; name: string }[]; funnel: FunnelData | null; listings: Change[]; has_orders: boolean; reports: Report[] }>(`/analytics${search({ days: params.get('days'), from: params.get('from'), to: params.get('to'), brand: params.get('brand'), store: params.get('store'), in: params.get('in') })}`);
+    const q = useGet<{ scores: { good: number; fair: number; weak: number }; channels: Metric[]; sales: SalesData; brands: string[]; stores: { id: number; name: string }[]; products: { id: number; title: string }[]; funnel: FunnelData | null; listings: Change[]; has_orders: boolean; reports: Report[] }>(`/analytics${search({ days: params.get('days'), from: params.get('from'), to: params.get('to'), brand: params.get('brand'), store: params.get('store'), product: params.get('product'), in: params.get('in') })}`);
     const { send, busy } = useSend();
     const goal = useGoal();
     const [open, setOpen] = useState<number | null>(null);
@@ -423,20 +425,23 @@ export function Analytics() {
             <Load q={q}>
                 {(d) => {
                     const total = d.scores.good + d.scores.fair + d.scores.weak;
-                    const shown = d.reports.find((r) => r.id === open) ?? d.reports[0];
+                    const shown = d.reports.find((r) => r.id === open) ?? d.reports.find((r) => r.kind === 'week') ?? d.reports[0];
+                    const month = shown?.kind === 'month';
                     return (
                         <>
-                            <Card title={shown && shown !== d.reports[0] ? `Week to ${day(shown.period_end.slice(0, 10))}` : 'This week in words'}>
+                            <Card title={shown && (month || open === shown.id) ? reportName(shown) : 'This week in words'}>
                                 {shown ? (
                                     <>
                                         <p className="text-[17px]">{shown.summary?.headline}</p>
                                         {!!shown.summary?.next_actions.length && <><b>What to do next</b><Bullets items={shown.summary.next_actions} /></>}
-                                        <Table head={['Figure', 'This week', 'Week before']} rows={Object.entries(shown.metrics.compare).map(([k, [a, b]]) => [k, number(a), number(b)])} />
-                                        <Mut small>Report of {day(shown.period_end.slice(0, 10))}</Mut>
+                                        <Table head={month ? ['Figure', 'This month', 'Month before'] : ['Figure', 'This week', 'Week before']} rows={Object.entries(shown.metrics.compare).map(([k, [a, b]]) => [k, number(a), number(b)])} />
+                                        {month && shown.metrics.revenue.map((m) => <p key={m.currency}><b>Sales:</b> {money(m.total, m.currency)} from {many(m.orders, 'order')}{m.average ? `, ${money(m.average, m.currency)} for an average order` : ''}</p>)}
+                                        {month && !!shown.metrics.best?.length && <p><b>Sold most often:</b> {shown.metrics.best.map((b) => `${b.title} (${number(b.units)})`).join(', ')}</p>}
+                                        <Mut small>{month ? 'The whole calendar month.' : `Report of ${day(shown.period_end.slice(0, 10))}`}</Mut>
                                     </>
                                 ) : <Mut>Your first report comes next Monday. You can also create one now. It uses 1 AI credit.</Mut>}
                             </Card>
-                            {d.has_orders || d.sales.currencies.length ? <SalesCards sales={d.sales} changes={d.listings} brands={d.brands} stores={d.stores} /> : <Card title="Sales"><Mut>Connect Shopify, WooCommerce or Etsy to see your sales here.</Mut><Button to="/connect">Connect a store</Button></Card>}
+                            {d.has_orders || d.sales.currencies.length ? <SalesCards sales={d.sales} changes={d.listings} brands={d.brands} stores={d.stores} products={d.products} /> : <Card title="Sales"><Mut>Connect Shopify, WooCommerce or Etsy to see your sales here.</Mut><Button to="/connect">Connect a store</Button></Card>}
                             <Funnel f={d.funnel} />
                             <Split side={
                                 <>
@@ -445,7 +450,7 @@ export function Analytics() {
                                         <Bar label="Fair, 50 to 79" value={d.scores.fair} max={total} text={many(d.scores.fair, 'product')} color="bg-[#C77F00]" />
                                         <Bar label="Weak, below 50" value={d.scores.weak} max={total} text={many(d.scores.weak, 'product')} color="bg-bad" />
                                     </Card>
-                                    {d.reports.length > 1 && <Card title="Past reports"><Rows>{d.reports.map((r) => <Line key={r.id} title={day(r.period_end.slice(0, 10))}><Button onClick={() => { setOpen(r.id); scrollTo({ top: 0, behavior: 'smooth' }); }} label={`Open report of ${day(r.period_end.slice(0, 10))}`}>Open</Button></Line>)}</Rows></Card>}
+                                    {d.reports.length > 1 && <Card title="Past reports"><Rows>{d.reports.map((r) => <Line key={r.id} title={reportName(r)}><Button onClick={() => { setOpen(r.id); scrollTo({ top: 0, behavior: 'smooth' }); }} label={`Open: ${reportName(r)}`}>Open</Button></Line>)}</Rows></Card>}
                                 </>
                             }>
                                 <Card title="Channel results, last 30 days">

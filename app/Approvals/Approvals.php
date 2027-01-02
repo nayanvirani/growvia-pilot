@@ -209,6 +209,7 @@ class Approvals
         if ($approve && $approval->contentItem?->openQuestions()) {
             throw new UserError('Confirm the marked facts first.');
         }
+        $approve && ! $byRule && $this->assertMoney($approval->action_type, $approval->payload);
         $claimed = Approval::whereKey($approval->id)->where('status', 'pending')->update(['status' => $approve ? 'approved' : 'rejected', 'note' => $note, 'reviewed_by' => $byRule ? null : Audit::userId(), 'reviewed_at' => now()]);
         if (! $claimed) {
             throw new UserError('This was already decided.');
@@ -223,6 +224,40 @@ class Approvals
         }
 
         return $approval;
+    }
+
+    /** What an ad would cost at most, or how much more in 30 days. Null for work that spends nothing. */
+    public static function cost(string $action, array $p): ?float
+    {
+        if ($action === 'start_ad') {
+            return (float) $p['most'];
+        }
+        if ($action !== 'change_ad') {
+            return null;
+        }
+        $day = fn (array $x) => ($x['on'] ?? true) ? (float) ($x['budget'] ?? 0) : 0.0;
+        $more = 30 * ($day($p['after']) - $day($p['before']));
+        $starts = ($p['after']['on'] ?? true) && ! ($p['before']['on'] ?? true);
+
+        return $more > 0 || $starts ? round(max(0, $more), 2) : null;
+    }
+
+    /** An owner can say how much money one decision of a person may cost. */
+    private function assertMoney(string $action, array $p): void
+    {
+        $user = Audit::userId();
+        $cost = self::cost($action, $p);
+        $limit = $cost !== null && $user ? DB::table('tenant_user')->where('tenant_id', $this->context->id())->where('user_id', $user)->where('role', '!=', 'owner')->whereNotNull('spend_limit')->first(['spend_limit', 'spend_currency']) : null;
+        if (! $limit) {
+            return;
+        }
+        $most = "{$limit->spend_currency} ".number_format((float) $limit->spend_limit);
+        if ($cost === 0.0 || ($p['currency'] ?? null) !== $limit->spend_currency) {
+            throw new UserError("You may approve costs up to {$most}. What this would cost in {$limit->spend_currency} is not known, so an owner must decide.");
+        }
+        if ($cost > (float) $limit->spend_limit) {
+            throw new UserError("This can cost {$p['currency']} ".number_format($cost).". You may approve up to {$most}, so an owner must decide.");
+        }
     }
 
     /** Decides what is open. Work with a high risk and unconfirmed facts are left for a person to read. */
@@ -335,6 +370,7 @@ class Approvals
     private function undoAd(Approval $approval): Approval
     {
         $p = $approval->payload;
+        $this->assertMoney('change_ad', ['before' => $p['after'], 'after' => $p['before']] + $p);
 
         return DB::transaction(function () use ($approval, $p) {
             if (! Approval::whereKey($approval->id)->whereNull('undone_at')->update(['undone_at' => now()])) {

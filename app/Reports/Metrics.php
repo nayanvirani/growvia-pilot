@@ -13,6 +13,7 @@ use App\Models\Report;
 use App\Models\Task;
 use App\Models\WorkflowRun;
 use App\Support\Audit;
+use App\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
 
 class Metrics
@@ -39,24 +40,47 @@ class Metrics
     public function weekly(bool $simple = false): Report
     {
         $end = CarbonImmutable::now();
-        [$week, $before] = [$end->subDays(7), $end->subDays(14)];
-        $pair = function (string $model, string $column = 'created_at') use ($week, $before) {
-            $c = self::counts($model, ['current' => "{$column} >= ?", 'earlier' => "{$column} >= ? AND {$column} < ?"], [$week, $before, $week]);
+
+        return $this->write('week', [$end->subDays(14), $end->subDays(7), $end], self::revenue(7), $simple);
+    }
+
+    /** The calendar month that ended last, next to the one before. */
+    public function monthly(bool $simple = false): Report
+    {
+        $tz = app(TenantContext::class)->tenant()->timezone;
+        $end = CarbonImmutable::now($tz)->startOfMonth();
+        $from = $end->subMonth();
+        $sales = Sales::period(30, $tz, null, [$from->toDateString(), $end->subDay()->toDateString()]);
+
+        return $this->write('month', [$from->subMonth(), $from, $end], array_map(fn ($c) => array_intersect_key($c, array_flip(['currency', 'total', 'orders', 'pieces', 'average'])), $sales['currencies']), $simple, [
+            'refunds' => $sales['refunds'], 'best' => array_map(fn ($b) => ['title' => $b['title'], 'units' => $b['units']], array_slice($sales['best'], 0, 5)),
+        ]);
+    }
+
+    /** @param array{0: CarbonImmutable, 1: CarbonImmutable, 2: CarbonImmutable} $times Start of the time before, start and end */
+    private function write(string $kind, array $times, array $revenue, bool $simple, array $more = []): Report
+    {
+        $month = $kind === 'month';
+        [$before, $from, $end] = array_map(fn ($t) => $t->utc(), $times);
+        $last = $month ? $end : $end->addMinute(); // What was made this second belongs to this week.
+        $pair = function (string $model, string $column = 'created_at') use ($from, $before, $last) {
+            $c = self::counts($model, ['current' => "{$column} >= ? AND {$column} < ?", 'earlier' => "{$column} >= ? AND {$column} < ?"], [$from, $last, $before, $from]);
 
             return [$c['current'], $c['earlier']];
         };
         $metrics = [
             'compare' => ['Texts written' => $pair(ContentItem::class), 'Texts published' => $pair(ContentItem::class, 'published_at'), 'New leads' => $pair(Lead::class), 'Orders' => $pair(Order::class, 'placed_at'), 'Automation runs' => $pair(WorkflowRun::class)],
-            'revenue' => self::revenue(7),
+            'revenue' => $revenue,
             'pending' => Approval::where('status', 'pending')->count(),
             'open_tasks' => Task::where('status', 'open')->count(),
-            'unusual' => array_column(Unusual::find(), 'text'),
+            'unusual' => $month ? [] : array_column(Unusual::find(), 'text'),
             'weak_products' => Product::where('score', '<', 50)->count(),
-        ];
-        $request = $this->prompts->weekly($metrics);
+        ] + $more;
+        $request = $this->prompts->weekly($metrics, $month);
         $summary = $simple ? ($request->template)() : $this->ai->run($request)->data;
-        $report = Report::create(['period_start' => $week->toDateString(), 'period_end' => $end->toDateString(), 'metrics' => $metrics, 'summary' => $summary]);
-        Audit::alert('Your weekly report is ready.', 'info', '/analytics');
+        [$first, $until] = $month ? [$times[1], $times[2]->subDay()] : [$from, $end];
+        $report = Report::create(['kind' => $kind, 'period_start' => $first->toDateString(), 'period_end' => $until->toDateString(), 'metrics' => $metrics, 'summary' => $summary]);
+        Audit::alert($month ? 'Your monthly report is ready.' : 'Your weekly report is ready.', 'info', '/analytics');
 
         return $report;
     }

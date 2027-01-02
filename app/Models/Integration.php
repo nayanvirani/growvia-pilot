@@ -14,7 +14,7 @@ class Integration extends Model
 
     protected function casts(): array
     {
-        return ['scopes' => 'array', 'credentials' => 'encrypted:array', 'expires_at' => 'datetime', 'checked_at' => 'datetime'];
+        return ['scopes' => 'array', 'credentials' => 'encrypted:array', 'expires_at' => 'datetime', 'checked_at' => 'datetime', 'failing_since' => 'datetime'];
     }
 
     public function store(): BelongsTo

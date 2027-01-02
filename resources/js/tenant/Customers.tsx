@@ -116,7 +116,7 @@ function Import({ close }: { close: () => void }) {
                 </>
             ) : (
                 <>
-                    <Files label="CSV file" onFile={setFile} error={errors.file} hint="A customer export from Shopify works as it is. Needed column: email. Optional: name, country, consent (yes or no), orders. Up to 20,000 rows." />
+                    <Files label="CSV or Excel file" accept=".csv,.xlsx" onFile={setFile} error={errors.file} hint="A customer export from Shopify works as it is. Needed column: email. Optional: name, country, consent (yes or no), orders. Up to 20,000 rows." />
                     <Button href={download('/customers/template')}>Download the template</Button>
                     <Check label="I may store these details" hint="They are my own customers, and the consent column is true." value={allowed} onValue={setAllowed} error={errors.allowed} />
                     <Button kind="main" busy={busy} onClick={go}>Import</Button>

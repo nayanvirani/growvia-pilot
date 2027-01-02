@@ -93,7 +93,7 @@ class LeadController extends Controller
     {
         $open = Crm::open($lead);
 
-        return ['mail' => LeadMail::where('lead_id', $lead->id)->latest('id')->first(['id', 'address', 'sender', 'status', 'send_at', 'sent_at', 'content_item_id']), 'mail_from' => ($box = Mailbox::account())?->external_id, 'mail_to' => $box ? Mailbox::addressOf($lead) : null, 'mail_ready' => Providers::ready(Mailbox::PROVIDER),
+        return ['sure' => Leads::sure($lead->loadMissing('sources')), 'mail' => LeadMail::where('lead_id', $lead->id)->latest('id')->first(['id', 'address', 'sender', 'status', 'send_at', 'sent_at', 'content_item_id']), 'mail_from' => ($box = Mailbox::account())?->external_id, 'mail_to' => $box ? Mailbox::addressOf($lead) : null, 'mail_ready' => Providers::ready(Mailbox::PROVIDER),
             'crm_ready' => app(Crm::class)->account() !== null, 'crm_waits' => $open?->status === 'pending'] + $lead->load('icp:id,name,min_order', 'sources', 'owner:id,name')->toArray() + ['message' => ContentItem::where('lead_id', $lead->id)->where('type', 'outreach')->latest('id')->first(['id', 'title', 'body', 'status', 'warnings']),
                 'follow_up_on' => $lead->tasks()->where('type', 'follow_up')->where('status', 'open')->first()?->due_on->toDateString(), 'events' => $lead->events()->with('user:id,name')->latest('id')->limit(50)->get()];
     }
@@ -205,7 +205,7 @@ class LeadController extends Controller
 
     public function import(Request $request)
     {
-        $data = $request->validate(['file' => 'required|file|max:5120|mimes:csv,txt', 'icp_id' => 'nullable|integer']);
+        $data = $request->validate(['file' => 'required|file|max:5120|extensions:csv,txt,xlsx', 'icp_id' => 'nullable|integer']);
         $icp = ! empty($data['icp_id']) ? Icp::findOrFail($data['icp_id']) : null;
         $saved = 0;
         $skipped = [];
@@ -264,7 +264,7 @@ class LeadController extends Controller
     public function saveIcp(Request $request, ?Icp $icp = null)
     {
         $list = ['nullable', 'array', 'max:30'];
-        $data = $request->validate(['name' => 'required|string|max:120', 'product_category' => 'required|string|max:120', 'company_size' => 'nullable|string|max:120', 'min_order' => 'nullable|integer|min:1|max:10000000', 'use_case' => 'nullable|string|max:1000', 'keywords' => $list, 'countries' => $list, 'business_types' => $list, 'exclusions' => $list, 'keywords.*' => 'string|max:80', 'countries.*' => 'string|max:80', 'business_types.*' => 'string|max:80', 'exclusions.*' => 'string|max:80']);
+        $data = $request->validate(['name' => 'required|string|max:120', 'product_category' => 'required|string|max:120', 'company_size' => 'nullable|string|max:120', 'min_order' => 'nullable|integer|min:1|max:10000000', 'use_case' => 'nullable|string|max:1000', 'keywords' => $list, 'signals' => $list, 'signals.*' => 'string|max:80', 'countries' => $list, 'business_types' => $list, 'exclusions' => $list, 'keywords.*' => 'string|max:80', 'countries.*' => 'string|max:80', 'business_types.*' => 'string|max:80', 'exclusions.*' => 'string|max:80']);
         $icp = $icp?->exists ? tap($icp)->update($data) : Icp::create($data);
         $this->leads->rescore($icp, all: true);
 

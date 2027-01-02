@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Ai\AiException;
 use App\Billing\LimitReached;
+use App\Models\Report;
 use App\Notifications\WeeklyReport;
 use App\Reports\Metrics;
 use App\Tenancy\TenantContext;
@@ -14,8 +15,12 @@ class SendWeeklyReport extends TenantJob
 {
     public int $tries = 4;
 
-    public function __construct(int $tenantId)
+    /** Not in the constructor's list, so that reports already waiting in line still work. */
+    public bool $month = false;
+
+    public function __construct(int $tenantId, bool $month = false)
     {
+        $this->month = $month;
         parent::__construct($tenantId, $tenantId);
         $this->onQueue('slow');
     }
@@ -24,7 +29,7 @@ class SendWeeklyReport extends TenantJob
     {
         $tenant = app(TenantContext::class)->tenant();
         try {
-            $report = app(Metrics::class)->weekly();
+            $report = $this->report();
         } catch (AiException $e) {
             // A report that comes days late is of no use, so it is then written without AI.
             if ($e->retryAt?->lt(now()->addHours(12)) && $this->attempts() < $this->tries) {
@@ -32,10 +37,15 @@ class SendWeeklyReport extends TenantJob
 
                 return;
             }
-            $report = app(Metrics::class)->weekly(simple: true);
+            $report = $this->report(simple: true);
         } catch (LimitReached) {
-            $report = app(Metrics::class)->weekly(simple: true); // The figures cost no credits.
+            $report = $this->report(simple: true); // The figures cost no credits.
         }
-        Notification::send($tenant->managers()->get(), (new WeeklyReport($tenant->name, $report->summary))->brandedFor($tenant));
+        Notification::send($tenant->managers()->get(), (new WeeklyReport($tenant->name, $report->summary, $this->month))->brandedFor($tenant));
+    }
+
+    private function report(bool $simple = false): Report
+    {
+        return $this->month ? app(Metrics::class)->monthly($simple) : app(Metrics::class)->weekly($simple);
     }
 }

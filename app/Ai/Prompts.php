@@ -71,13 +71,13 @@ class Prompts
     {
         $name = $this->context->tenant()->name;
 
-        return $this->make('understand', 'Study this shop. Describe what it sells, how it speaks and who could buy from it. Choose at most 3 target countries with a reason from the data. Describe at most 2 types of business buyer; for each choose directory_category from the listed keys, a country with its two-letter code, and one large city in the local language. Write 3 web search queries that would find similar shops, each naming the product group and a target country. In claims list only statements the shop itself makes. In shop_facts list what the pages clearly state about shipping, returns, materials, care, warranty or wholesale orders, one short statement each, with one of these words as topic; leave it empty if they state nothing.',
+        return $this->make('understand', 'Study this shop. Describe what it sells, how it speaks and who could buy from it. Choose at most 3 target countries with a reason from the data. Describe at most 2 types of business buyer; for each choose directory_category from the listed keys, a country with its two-letter code, and one large city in the local language, and in signals up to 6 short phrases such a company writes on its own website when it is buying or growing now, in the language of that country, such as new store opening or suppliers wanted. Write 3 web search queries that would find similar shops, each naming the product group and a target country. In claims list only statements the shop itself makes. In shop_facts list what the pages clearly state about shipping, returns, materials, care, warranty or wholesale orders, one short statement each, with one of these words as topic; leave it empty if they state nothing.',
             ['shop_name' => $name, 'source' => $source, 'pages' => $pages, 'products' => $products, 'directory_categories' => $directoryCategories],
             [
                 'business_type' => 'string', 'sells' => 'string', 'category' => 'string', 'language' => 'string',
                 'tone' => 'string', 'audience' => 'string', 'claims' => ['string'], 'avoid' => ['string'], 'visual_style' => 'string',
                 'markets' => [['country' => 'string', 'reason' => 'string']],
-                'buyers' => [['name' => 'string', 'business_type' => 'string', 'keywords' => ['string'], 'use_case' => 'string', 'directory_category' => 'string', 'country' => 'string', 'country_code' => 'string', 'city' => 'string']],
+                'buyers' => [['name' => 'string', 'business_type' => 'string', 'keywords' => ['string'], 'signals' => ['string'], 'use_case' => 'string', 'directory_category' => 'string', 'country' => 'string', 'country_code' => 'string', 'city' => 'string']],
                 'queries' => ['string'], 'shop_facts' => [['topic' => 'string', 'text' => 'string']],
             ],
             function () use ($products, $pages, $source) {
@@ -399,12 +399,14 @@ class Prompts
             }.($todo ? ' '.(count($todo) === 1 ? 'One thing needs' : 'These things need').' you today.' : ' Nothing needs you today.'))]);
     }
 
-    public function weekly(array $metrics): AiRequest
+    public function weekly(array $metrics, bool $month = false): AiRequest
     {
-        return $this->make('weekly_report', 'Summarise the week for the shop owner in 2 or 3 sentences. When unusual has entries, start with them and do not guess their cause. Describe only numbers that are present and do not claim that one change caused another. Recommend at most four next actions.',
+        $time = $month ? 'month' : 'week';
+
+        return $this->make('weekly_report', "Summarise the {$time} for the shop owner in ".($month ? '3 to 5' : '2 or 3').' sentences. When unusual has entries, start with them and do not guess their cause. Describe only numbers that are present and do not claim that one change caused another. Recommend at most four next actions.',
             ['metrics' => $metrics], ['headline' => 'string', 'next_actions' => ['string']],
             fn () => [
-                'headline' => implode(' ', $metrics['unusual'] ?? []).(empty($metrics['unusual']) ? '' : ' ').(collect($metrics['compare'])->filter(fn ($p) => $p[0] || $p[1])->map(fn ($p, $label) => "{$label}: {$p[0]} this week, {$p[1]} the week before.")->implode(' ') ?: 'A quiet week without new activity.'),
+                'headline' => implode(' ', $metrics['unusual'] ?? []).(empty($metrics['unusual']) ? '' : ' ').(collect($metrics['compare'])->filter(fn ($p) => $p[0] || $p[1])->map(fn ($p, $label) => "{$label}: {$p[0]} this {$time}, {$p[1]} the {$time} before.")->implode(' ') ?: "A quiet {$time} without new activity."),
                 'next_actions' => array_values(array_filter([
                     $metrics['pending'] ? "Check {$metrics['pending']} item(s) waiting for approval" : null,
                     $metrics['weak_products'] ? "Improve {$metrics['weak_products']} weak listing(s)" : null,

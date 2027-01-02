@@ -4,7 +4,7 @@ import { day, many, money, number, when } from '../lib/format';
 import { Button, Card, Field, Grid, Mut, Row, Select, Table } from '../lib/ui';
 import { Score } from './shared';
 
-type Line = { currency: string; orders: number; total: number; earlier: number; earlier_orders: number; points: number[] };
+type Line = { currency: string; orders: number; pieces: number | null; average: number | null; total: number; earlier: number; earlier_orders: number; points: number[] };
 type Together = { currency: string; choices: string[]; day: string; orders: number; total: number; earlier: number; points: number[]; left_out: string[] };
 export type SalesData = { together?: Together | null; comparable: boolean; days: number; step: number; dates: string[]; currencies: Line[]; from: string; to: string; refunds: { currency: string; total: number; cases: number }[] | null; discounts: { currency: string; total: number; orders: number; part: number; unknown: number }[] | null; best: { id: number | null; title: string; score: number | null; units: number; total: number; currency: string }[] };
 export type Change = { id: number; title: string; changed_at: string; days: number; before: number | null; after: number };
@@ -41,10 +41,10 @@ export function Columns({ dates, points, step, currency }: { dates: string[]; po
     );
 }
 
-type Choice = { brands: string[]; stores: { id: number; name: string }[] };
+type Choice = { brands: string[]; stores: { id: number; name: string }[]; products: { id: number; title: string }[] };
 
 /** Everything stands in the address, so a view can be kept as a bookmark. */
-function Filters({ sales, brands, stores }: { sales: SalesData } & Choice) {
+function Filters({ sales, brands, stores, products }: { sales: SalesData } & Choice) {
     const [params, setParams] = useSearchParams();
     const own = params.has('from');
     const [open, setOpen] = useState(own);
@@ -60,10 +60,11 @@ function Filters({ sales, brands, stores }: { sales: SalesData } & Choice) {
                     <Field label="First day" type="date" value={from} onValue={setFrom} max={today()} required /><Field label="Last day" type="date" value={to} onValue={setTo} min={from} max={today()} required /><Button submit>Show</Button>
                 </form>
             )}
-            {(brands.length > 1 || stores.length > 1) && (
+            {(brands.length > 1 || stores.length > 1 || products.length > 0) && (
                 <Grid min={200}>
                     {stores.length > 1 && <Select label="Shop" value={params.get('store') ?? ''} onValue={(v) => setParams(at({ store: v }))} options={[['', 'All shops'], ...stores.map((s): [string, string] => [String(s.id), s.name])]} />}
-                    {brands.length > 1 && <Select label="Brand" value={params.get('brand') ?? ''} onValue={(v) => setParams(at({ brand: v }))} options={[['', 'All brands'], ...brands.map((b): [string, string] => [b, b])]} />}
+                    {brands.length > 1 && <Select label="Brand" value={params.get('brand') ?? ''} onValue={(v) => setParams(at({ brand: v, product: '' }))} options={[['', 'All brands'], ...brands.map((b): [string, string] => [b, b])]} />}
+                    {products.length > 0 && <Select label="Product" value={params.get('product') ?? ''} onValue={(v) => setParams(at({ product: v, brand: '' }))} options={[['', 'All products'], ...products.map((p): [string, string] => [String(p.id), p.title])]} hint="What sold most in half a year" />}
                 </Grid>
             )}
         </div>
@@ -88,12 +89,12 @@ export function SalesCards({ sales, changes, ...choice }: { sales: SalesData; ch
                 )}
                 {sales.currencies.filter((c) => c.orders || c.earlier_orders).map((c) => (
                     <div key={c.currency} className="flex flex-col gap-3">
-                        <div><span className="text-[32px] leading-tight font-bold">{money(c.total, c.currency)}</span><p>{many(c.orders, 'order')}. {sales.comparable ? compare(c.total, c.earlier) : 'Your orders do not go back far enough to compare yet'}.</p></div>
+                        <div><span className="text-[32px] leading-tight font-bold">{money(c.total, c.currency)}</span><p>{many(c.orders, 'order')}. {sales.comparable ? compare(c.total, c.earlier) : 'Your orders do not go back far enough to compare yet'}.</p>{c.orders > 0 && (c.pieces !== null || c.average !== null) && <p>{[c.pieces !== null && `${many(c.pieces, 'piece')} sold`, c.average !== null && `${money(c.average, c.currency)} for an average order`].filter(Boolean).join(', ')}.</p>}</div>
                         {c.orders > 0 && <Columns key={`${sales.from}${sales.to}`} dates={sales.dates} points={c.points} step={sales.step} currency={c.currency} />}
                     </div>
                 ))}
                 {!sales.currencies.some((c) => c.orders || c.earlier_orders) && <Mut>No orders in this time.</Mut>}
-                {branded ? <Mut small>Only the products of this brand are counted, not the delivery. Brands come from your shop.</Mut> : sales.refunds!.map((r) => <p key={r.currency}><b>Given back:</b> {money(r.total, r.currency)} in {many(r.cases, 'case')}</p>)}
+                {branded ? <Mut small>Only the chosen products are counted, not the delivery or what was given back.</Mut> : sales.refunds!.map((r) => <p key={r.currency}><b>Given back:</b> {money(r.total, r.currency)} in {many(r.cases, 'case')}</p>)}
                 {sales.discounts?.map((x) => <div key={x.currency}><p><b>Discounts given:</b> {money(x.total, x.currency)} in {many(x.orders, 'order')}{x.orders > 0 && `, ${number(x.part)}% of the full price`}</p><Mut small>Coupons and discounts only, not prices you lowered.{x.unknown > 0 && ` For ${many(x.unknown, 'order')} the shop did not tell us.`}</Mut></div>)}
             </Card>
             {sales.best.length > 0 && (

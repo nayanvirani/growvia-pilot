@@ -11,6 +11,6 @@ class Icp extends Model
 
     protected function casts(): array
     {
-        return ['keywords' => 'array', 'countries' => 'array', 'business_types' => 'array', 'exclusions' => 'array'];
+        return ['keywords' => 'array', 'signals' => 'array', 'countries' => 'array', 'business_types' => 'array', 'exclusions' => 'array'];
     }
 }

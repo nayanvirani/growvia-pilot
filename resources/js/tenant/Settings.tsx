@@ -19,7 +19,7 @@ export function SettingsFrame({ lead, actions, children }: { lead: string; actio
     return <Page title="Settings" lead={lead} actions={actions}><Tabs items={tabs} />{children}</Page>;
 }
 
-type WorkspaceData = { id: number; name: string; timezone: string; kind: string | null; profile: { products?: string; countries?: string[]; language?: string } | null; weekly_report: boolean; daily_brief: string; daily_brief_mail: boolean; approval_reminder: boolean; kept: Record<string, number> };
+type WorkspaceData = { id: number; name: string; timezone: string; kind: string | null; profile: { products?: string; countries?: string[]; language?: string } | null; weekly_report: boolean; monthly_report: boolean; daily_brief: string; daily_brief_mail: boolean; approval_reminder: boolean; kept: Record<string, number> };
 export function Workspace() {
     const q = useGet<WorkspaceData>('/workspace');
     return <SettingsFrame lead="Business details used in every draft and report."><Load q={q}>{(w) => <WorkspaceForm key={w.id} w={w} />}</Load></SettingsFrame>;
@@ -37,7 +37,7 @@ const ZONES = Intl.supportedValuesOf('timeZone');
 function WorkspaceForm({ w }: { w: WorkspaceData }) {
     const { can, has, workspace, user } = useMe();
     const { send, busy, errors } = useSend();
-    const f = useForm({ name: w.name, timezone: w.timezone, kind: w.kind ?? '', products: w.profile?.products ?? '', countries: (w.profile?.countries ?? []).join(', '), language: w.profile?.language ?? '', weekly_report: w.weekly_report, daily_brief: w.daily_brief, daily_brief_mail: w.daily_brief_mail, approval_reminder: w.approval_reminder }, errors);
+    const f = useForm({ name: w.name, timezone: w.timezone, kind: w.kind ?? '', products: w.profile?.products ?? '', countries: (w.profile?.countries ?? []).join(', '), language: w.profile?.language ?? '', weekly_report: w.weekly_report, monthly_report: w.monthly_report, daily_brief: w.daily_brief, daily_brief_mail: w.daily_brief_mail, approval_reminder: w.approval_reminder }, errors);
     const edit = can('workspace.manage');
     const remove = async () => {
         const name = await ask({ title: `Delete ${w.name} for good?`, text: 'Products, leads, texts, reports and connections are deleted. This cannot be undone.', input: 'Type the workspace name to confirm', action: 'Continue', danger: true });
@@ -47,7 +47,7 @@ function WorkspaceForm({ w }: { w: WorkspaceData }) {
     };
     return (
         <>
-            <form className="flex flex-col gap-5" onSubmit={f.submit((v) => send({ method: 'PATCH', path: '/workspace', body: { name: v.name, timezone: v.timezone, kind: v.kind || null, weekly_report: v.weekly_report, daily_brief: v.daily_brief, daily_brief_mail: v.daily_brief_mail, approval_reminder: v.approval_reminder, profile: { language: v.language || null, products: v.products || null, countries: lines(v.countries) } }, say: 'Saved' }))}>
+            <form className="flex flex-col gap-5" onSubmit={f.submit((v) => send({ method: 'PATCH', path: '/workspace', body: { name: v.name, timezone: v.timezone, kind: v.kind || null, weekly_report: v.weekly_report, monthly_report: v.monthly_report, daily_brief: v.daily_brief, daily_brief_mail: v.daily_brief_mail, approval_reminder: v.approval_reminder, profile: { language: v.language || null, products: v.products || null, countries: lines(v.countries) } }, say: 'Saved' }))}>
                 <Card title="Business">
                     <fieldset disabled={!edit} className="flex flex-col gap-4">
                         <Grid min={260}>
@@ -65,6 +65,7 @@ function WorkspaceForm({ w }: { w: WorkspaceData }) {
                             </>
                         )}
                         <Check label="E-mail the weekly report to owners and admins" hint="Mondays. Uses 1 AI credit." value={f.values.weekly_report} onValue={(v) => f.set('weekly_report', v)} />
+                        <Check label="E-mail the monthly report too" hint="In the first days of a month, for the month that is over. Uses 1 AI credit." value={f.values.monthly_report} onValue={(v) => f.set('monthly_report', v)} />
                         <Check label="Remind owners and admins when approvals wait" hint="By e-mail after one day, at most every three days." value={f.values.approval_reminder} onValue={(v) => f.set('approval_reminder', v)} />
                     </fieldset>
                     {edit && <Button submit kind="main" busy={busy}>Save</Button>}
@@ -88,7 +89,7 @@ const ABILITIES: Record<string, string[]> = { owner: CAN.map(([k]) => k), admin:
 export function Team() {
     const { can, user, workspace } = useMe();
     const edit = can('members.manage');
-    const q = useGet<{ members: { id: number; name: string; email: string; role: string; two_factor: boolean; credit_limit: number | null; credits: number; own: boolean; abilities: string[] }[]; invitations: { id: number; email: string; role: string; expires_at: string }[] }>(edit ? '/workspace/members' : null);
+    const q = useGet<{ members: { id: number; name: string; email: string; role: string; two_factor: boolean; credit_limit: number | null; spend_limit: number | null; spend_currency: string | null; credits: number; own: boolean; abilities: string[] }[]; invitations: { id: number; email: string; role: string; expires_at: string }[] }>(edit ? '/workspace/members' : null);
     const { send, busy } = useSend();
     const people = useGet<{ id: number; name: string; manager: boolean }[]>(edit ? null : '/people');
     const [inviting, setInviting] = useState(false);
@@ -110,7 +111,7 @@ export function Team() {
                                         <>{m.name}{m.id === user.id && ' (you)'}<span className="text-mut block text-sm font-normal">{m.email}</span></>,
                                         locked ? ROLES[m.role] : <select aria-label={`Role of ${m.name}`} className="field" value={m.role} disabled={busy} onChange={(e) => send({ method: 'PATCH', path: `/workspace/members/${m.id}`, body: { role: e.target.value }, say: 'Role changed' })}>{roles.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>,
                                         <span className="inline-flex flex-wrap items-center gap-3">{m.own ? <Pill tone="info">{`Own choice, ${m.abilities.length} of ${CAN.length}`}</Pill> : 'As the role'}{m.role !== 'owner' && m.id !== user.id && <Button onClick={() => { setLimiting(null); setAllowing(allowing === m.id ? null : m.id); }} label={`What ${m.name} may do`}>Choose</Button>}</span>,
-                                        <span className="inline-flex flex-wrap items-center gap-3">{number(m.credits)}{m.credit_limit !== null && ` of ${number(m.credit_limit)}`}{!locked && <Button onClick={() => { setAllowing(null); setLimiting(limiting === m.id ? null : m.id); }} label={`AI credits of ${m.name}`}>Limit</Button>}</span>,
+                                        <span className="inline-flex flex-wrap items-center gap-3">{number(m.credits)}{m.credit_limit !== null && ` of ${number(m.credit_limit)}`}{!locked && <Button onClick={() => { setAllowing(null); setLimiting(limiting === m.id ? null : m.id); }} label={`Limits of ${m.name}`}>Limits</Button>}{m.spend_limit !== null && <span className="text-mut block w-full text-sm">Costs up to {money(m.spend_limit, m.spend_currency!)}</span>}</span>,
                                         <Pill tone={m.two_factor ? 'ok' : 'wait'}>{m.two_factor ? 'On' : 'Off'}</Pill>, !locked && m.id !== user.id && <Button kind="danger" onClick={() => void remove(m.id, m.name)} label={`Remove ${m.name}`}>Remove</Button>,
                                     ];
                                 })} />
@@ -144,12 +145,16 @@ function May({ m, done }: { m: { id: number; name: string; role: string; own: bo
     );
 }
 
-function CreditLimit({ m, done }: { m: { id: number; name: string; credit_limit: number | null }; done: () => void }) {
+function CreditLimit({ m, done }: { m: { id: number; name: string; role: string; credit_limit: number | null; spend_limit: number | null; spend_currency: string | null }; done: () => void }) {
+    const { user, workspace } = useMe();
     const { send, busy, errors } = useSend();
-    const f = useForm({ credit_limit: m.credit_limit === null ? '' : String(m.credit_limit) }, errors);
+    const f = useForm({ credit_limit: m.credit_limit === null ? '' : String(m.credit_limit), spend_limit: m.spend_limit === null ? '' : String(m.spend_limit), spend_currency: m.spend_currency ?? 'INR' }, errors);
+    const spends = m.role !== 'owner' && (workspace.role === 'owner' || m.id !== user.id);
     return (
-        <form className="border-line flex flex-col gap-3.5 rounded-xl border p-4" onSubmit={f.submit((v) => send({ method: 'PUT', path: `/workspace/members/${m.id}/credits`, body: { credit_limit: v.credit_limit === '' ? null : Number(v.credit_limit) }, say: 'Saved', then: done }))}>
-            <Field label={`Most AI credits a month for ${m.name}`} inputMode="numeric" {...f.at('credit_limit')} hint="Leave it empty for no limit. Work the agent does by itself, such as the weekly plan, does not count." />
+        <form className="border-line flex flex-col gap-3.5 rounded-xl border p-4" onSubmit={f.submit((v) => send({ method: 'PUT', path: `/workspace/members/${m.id}/credits`, body: { credit_limit: v.credit_limit === '' ? null : Number(v.credit_limit), ...(spends && { spend_limit: v.spend_limit === '' ? null : Number(v.spend_limit), spend_currency: v.spend_limit === '' ? null : v.spend_currency }) }, say: 'Saved', then: done }))}>
+            <b>Limits of {m.name}</b>
+            <Field label="Most AI credits a month" inputMode="numeric" {...f.at('credit_limit')} hint="Leave it empty for no limit. Work the agent does by itself, such as the weekly plan, does not count." />
+            {spends && <Grid min={220}><Field label="Most money for one approval" inputMode="numeric" {...f.at('spend_limit')} hint="For starting an ad or raising its budget, counted for the whole time or 30 days. Above it an owner decides. Empty: no limit" /><Field label="Currency of your ads" {...f.at('spend_currency')} hint="Three letters, such as INR" /></Grid>}
             <Row><Button submit kind="main" busy={busy}>Save</Button><Button onClick={done}>Cancel</Button></Row>
         </form>
     );

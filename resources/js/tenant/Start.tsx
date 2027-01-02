@@ -71,7 +71,7 @@ export function Shop() {
                     <div className="flex flex-col gap-4 pt-3">
                         <Field label="Tell us in one sentence what you sell" {...f.at('about')} placeholder="Hand printed cotton table linen" />
                         {can('stores.manage') && <Area label="Your products, one per line" rows={4} {...f.at('list')} hint={LIST_HINT} placeholder={LIST_EXAMPLE} />}
-                        <Files label="Or upload a product list" onFile={setFile} hint="A CSV file with a column named title. Other columns: sku, description, price, stock, image, url" />
+                        <Files label="Or upload a product list" accept=".csv,.xlsx" onFile={setFile} hint="A CSV or Excel file with a column named title. Other columns: sku, description, price, stock, image, url" />
                     </div>
                 </details>
             </form>

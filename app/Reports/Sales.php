@@ -21,7 +21,7 @@ class Sales
      *
      * @param  array{0: string, 1: string}|null  $range  First and last day, instead of the last days
      */
-    public static function period(int $days, string $tz, ?int $store = null, ?array $range = null, ?string $brand = null): array
+    public static function period(int $days, string $tz, ?int $store = null, ?array $range = null, ?string $brand = null, ?Product $product = null): array
     {
         $end = CarbonImmutable::now($tz)->startOfDay()->addDay();
         if ($range) {
@@ -42,28 +42,49 @@ class Sales
         $bar = 'CASE WHEN placed_at < ? THEN -1 WHEN placed_at < ? THEN -2'.str_repeat(' WHEN placed_at < ? THEN %d', $count).' END';
         $bar = sprintf($bar, ...range(0, $count - 1));
         // For one brand only its own lines of an order count, not the whole order.
-        $source = $brand === null
+        $whole = $brand === null && $product === null;
+        $source = $whole
             ? Order::whereNotIn('status', Order::LOST)->select(['tenant_id', 'currency', 'total', 'id as order_id'])
-            : self::ofBrand(OrderItem::sold(), $brand)->select(['orders.tenant_id', 'orders.currency', 'order_items.total', 'order_items.order_id']);
+            : self::lines($store, $brand, $product)->select(['orders.tenant_id', 'orders.currency', 'order_items.total', 'order_items.order_id']);
         $bars = $source->when($store, fn ($q) => $q->where('orders.store_id', $store))->where('placed_at', '>=', $before[0])->where('placed_at', '<', $utc[$count])
             ->selectRaw("{$bar} as bar", [$before[1], $utc[0], ...array_slice($utc, 1)]);
-        $rows = Order::fromSub($bars, 'orders')->groupBy('currency', 'bar')->selectRaw(($brand === null ? 'currency, bar, COUNT(*) as n,' : 'currency, bar, COUNT(DISTINCT order_id) as n,').' SUM(total) as total')->toBase()->get()->groupBy('currency');
+        $rows = Order::fromSub($bars, 'orders')->groupBy('currency', 'bar')->selectRaw(($whole ? 'currency, bar, COUNT(*) as n,' : 'currency, bar, COUNT(DISTINCT order_id) as n,').' SUM(total) as total')->toBase()->get()->groupBy('currency');
 
+        $pieces = self::lines($store, $brand, $product)->where('placed_at', '>=', $utc[0])->where('placed_at', '<', $utc[$count])->groupBy('currency')->selectRaw('currency, SUM(quantity) as pieces')->toBase()->pluck('pieces', 'currency');
         $first = Order::when($store, fn ($q) => $q->where('store_id', $store))->min('placed_at');
 
         return [
             // Without orders from the whole time before, a comparison would mislead.
             'comparable' => $first !== null && CarbonImmutable::parse($first, 'UTC')->lte($before[0]), 'days' => $length, 'step' => $step, 'dates' => array_map(fn ($d) => $d->toDateString(), array_slice($starts, 0, $count)),
-            'currencies' => $rows->map(function ($group, $currency) use ($count) {
+            'currencies' => $rows->map(function ($group, $currency) use ($count, $pieces, $whole) {
                 $group = $group->keyBy('bar');
                 $points = array_map(fn ($i) => round((float) ($group[$i]->total ?? 0), 2), range(0, $count - 1));
 
-                return ['currency' => (string) $currency, 'orders' => (int) $group->where('bar', '>=', 0)->sum('n'), 'total' => round(array_sum($points), 2), 'earlier' => round((float) ($group[-1]->total ?? 0), 2), 'earlier_orders' => (int) ($group[-1]->n ?? 0), 'points' => $points];
+                $orders = (int) $group->where('bar', '>=', 0)->sum('n');
+
+                return ['currency' => (string) $currency, 'orders' => $orders, 'pieces' => isset($pieces[$currency]) ? (int) $pieces[$currency] : null, 'average' => $whole && $orders ? round(array_sum($points) / $orders, 2) : null, 'total' => round(array_sum($points), 2), 'earlier' => round((float) ($group[-1]->total ?? 0), 2), 'earlier_orders' => (int) ($group[-1]->n ?? 0), 'points' => $points];
             })->sortByDesc('orders')->values()->all(),
-            'best' => self::best($utc[0], $utc[$count], $store, $brand), 'from' => $starts[0]->toDateString(), 'to' => $end->subDay()->toDateString(),
-            'refunds' => $brand === null ? self::refunds($utc[0], $utc[$count], [$starts[0]->toDateString(), $end->subDay()->toDateString()], $store) : null,
-            'discounts' => $brand === null ? self::discounts($utc[0], $utc[$count], $store) : null,
+            'best' => $product ? [] : self::best($utc[0], $utc[$count], $store, $brand), 'from' => $starts[0]->toDateString(), 'to' => $end->subDay()->toDateString(),
+            'refunds' => $whole ? self::refunds($utc[0], $utc[$count], [$starts[0]->toDateString(), $end->subDay()->toDateString()], $store) : null,
+            'discounts' => $whole ? self::discounts($utc[0], $utc[$count], $store) : null,
         ];
+    }
+
+    /** Sold lines of orders, of one shop, brand or product. */
+    private static function lines(?int $store, ?string $brand, ?Product $product): Builder
+    {
+        return OrderItem::sold()->when($store, fn ($q) => $q->where('orders.store_id', $store))->when($brand !== null, fn ($q) => self::ofBrand($q, $brand))
+            ->when($product, fn ($q) => $q->where('orders.store_id', $product->store_id)->where('product_ref', $product->external_id));
+    }
+
+    /** Products to choose from: what sold most in half a year. @return list<array{id: int, title: string}> */
+    public static function products(): array
+    {
+        $rows = OrderItem::sold()->where('placed_at', '>=', now()->subDays(180))->whereNotNull('product_ref')->groupBy('orders.store_id', 'product_ref')->selectRaw('orders.store_id, product_ref, SUM(quantity) as units')
+            ->orderByDesc('units')->orderBy('product_ref')->limit(100)->toBase()->get();
+        $found = Product::whereIn('external_id', $rows->pluck('product_ref')->unique())->get(['id', 'store_id', 'external_id', 'title'])->keyBy(fn ($p) => "{$p->store_id}:{$p->external_id}");
+
+        return $rows->map(fn ($r) => ($found["{$r->store_id}:{$r->product_ref}"] ?? null)?->only(['id', 'title']))->filter()->values()->all();
     }
 
     private static function ofBrand(Builder $q, string $brand): Builder

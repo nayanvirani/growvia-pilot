@@ -13,8 +13,8 @@ type Source = { id: number; type: string; source_url: string; collected_at: stri
 type Lead = { tags: string[] | null; id: number; company: string; country: string | null; business_type: string | null; fit_score: number; status: string; follow_up_on: string | null; sources: Source[]; value: number | null; currency: string | null; owner_id: number | null };
 type Event = { id: number; type: string; text: string | null; created_at: string; user: { name: string } | null };
 type Mail = { id: number; address: string; sender: string; status: string; send_at: string; sent_at: string | null; content_item_id: number | null };
-type FullLead = Lead & { mail: Mail | null; mail_from: string | null; mail_to: string | null; mail_ready: boolean; crm: { url: string; at: string } | null; crm_ready: boolean; crm_waits: boolean; website: string | null; contact_channel: string | null; description: string | null; notes: string | null; icp_id: number | null; icp: { name: string } | null; score_reasons: { label: string; points: number; max: number }[] | null; events: Event[]; message: { id: number; title: string; body: string; status: string; warnings: string[] | null } | null };
-type Icp = { id: number; name: string; product_category: string; company_size: string | null; min_order: number | null; use_case: string | null; keywords: string[] | null; countries: string[] | null; business_types: string[] | null; exclusions: string[] | null };
+type FullLead = Lead & { sure: { level: 'low' | 'medium' | 'high'; why: string }; mail: Mail | null; mail_from: string | null; mail_to: string | null; mail_ready: boolean; crm: { url: string; at: string } | null; crm_ready: boolean; crm_waits: boolean; website: string | null; contact_channel: string | null; description: string | null; notes: string | null; icp_id: number | null; icp: { name: string } | null; score_reasons: { label: string; points: number; max: number }[] | null; events: Event[]; message: { id: number; title: string; body: string; status: string; warnings: string[] | null } | null };
+type Icp = { id: number; name: string; product_category: string; company_size: string | null; min_order: number | null; use_case: string | null; keywords: string[] | null; signals: string[] | null; countries: string[] | null; business_types: string[] | null; exclusions: string[] | null };
 
 const SOURCE: Record<string, string> = { manual: 'Added by hand', import: 'From a file', directory: 'OpenStreetMap', website: 'Its own website', enquiry: 'It wrote to you' };
 const useIcps = () => useGet<Icp[]>('/icps').data ?? [];
@@ -95,7 +95,7 @@ function Import({ icps, close }: { icps: Icp[]; close: () => void }) {
         <Card title="Import a file" action={<Button onClick={close}>Close</Button>}>
             {result ? <><Note tone={result.saved ? 'ok' : 'wait'}>{many(result.saved, 'company', 'companies')} added.</Note>{result.skipped.length > 0 && <><b>Left out</b><Bullets items={result.skipped} /></>}</> : (
                 <>
-                    <Files label="CSV file" onFile={setFile} error={errors.file} hint="Needed columns: company, source_url (the page where you found it). Optional: website, country, business_type, contact_channel, description" />
+                    <Files label="CSV or Excel file" accept=".csv,.xlsx" onFile={setFile} error={errors.file} hint="Needed columns: company, source_url (the page where you found it). Optional: website, country, business_type, contact_channel, description" />
                     <Select label="Score them against" value={icp} onValue={setIcp} options={icpOptions(icps)} />
                     <Button kind="main" busy={busy} onClick={go}>Import</Button>
                 </>
@@ -131,7 +131,8 @@ function LeadPage({ l }: { l: FullLead }) {
                         <Link className="link" to="/leads/score">How the score is counted</Link>
                         {edit && <Select label="Scored against" value={l.icp_id ?? ''} onValue={(v) => send({ method: 'PATCH', path, body: { icp_id: v ? Number(v) : null } })} options={icpOptions(icps)} />}
                     </Card>
-                    <Card title="Where this comes from">
+                    <Card title="Where this comes from" action={<Pill tone={{ low: 'bad', medium: 'wait', high: 'ok' }[l.sure.level] as 'bad' | 'wait' | 'ok'}>{{ low: 'Not checked', medium: 'Partly checked', high: 'Checked' }[l.sure.level]}</Pill>}>
+                        <Mut small>{l.sure.why}</Mut>
                         <Rows>{l.sources.map((s) => <Line key={s.id} title={<Out to={s.source_url}>{SOURCE[s.type] ?? 'Source'}</Out>} text={<>{s.evidence?.description || s.evidence?.title}{(s.evidence?.description || s.evidence?.title) && <br />}Collected {day(s.collected_at)}</>} />)}</Rows>
                         {edit && l.website && <Button busy={now === `${path}/check`} onClick={() => send({ path: `${path}/check`, say: 'Website read' })}>Read its website again</Button>}
                     </Card>
@@ -346,12 +347,12 @@ function IcpForm({ icp, close }: { icp?: Icp; close?: () => void }) {
     const { can } = useMe();
     const { send, now, errors } = useSend();
     const list = (v?: string[] | null) => (v ?? []).join(', ');
-    const f = useForm({ name: icp?.name ?? '', product_category: icp?.product_category ?? '', company_size: icp?.company_size ?? '', min_order: String(icp?.min_order ?? ''), use_case: icp?.use_case ?? '', keywords: list(icp?.keywords), countries: list(icp?.countries), business_types: list(icp?.business_types), exclusions: list(icp?.exclusions) }, errors);
+    const f = useForm({ name: icp?.name ?? '', product_category: icp?.product_category ?? '', company_size: icp?.company_size ?? '', min_order: String(icp?.min_order ?? ''), use_case: icp?.use_case ?? '', keywords: list(icp?.keywords), signals: list(icp?.signals), countries: list(icp?.countries), business_types: list(icp?.business_types), exclusions: list(icp?.exclusions) }, errors);
     const path = icp ? `/icps/${icp.id}` : '/icps';
     const remove = async () => { if ((await ask({ title: `Delete “${icp!.name}”?`, text: 'Companies scored against it stay in your list.', action: 'Delete', danger: true })) !== null) send({ method: 'DELETE', path, say: 'Deleted' }); };
     return (
         <Card title={icp?.name ?? 'New ideal customer'}>
-            <form className="flex flex-col gap-4" onSubmit={f.submit((v) => send({ method: icp ? 'PUT' : 'POST', path, body: { ...v, min_order: v.min_order === '' ? null : Number(v.min_order), keywords: lines(v.keywords), countries: lines(v.countries), business_types: lines(v.business_types), exclusions: lines(v.exclusions) }, say: 'Saved. The scores were worked out again.', then: close }))}>
+            <form className="flex flex-col gap-4" onSubmit={f.submit((v) => send({ method: icp ? 'PUT' : 'POST', path, body: { ...v, min_order: v.min_order === '' ? null : Number(v.min_order), keywords: lines(v.keywords), signals: lines(v.signals), countries: lines(v.countries), business_types: lines(v.business_types), exclusions: lines(v.exclusions) }, say: 'Saved. The scores were worked out again.', then: close }))}>
                 <fieldset className="flex flex-col gap-4" disabled={!can('content.write')}>
                     <Grid min={240}>
                         <Field label="Name" {...f.at('name')} placeholder="German home stores" required />
@@ -363,6 +364,7 @@ function IcpForm({ icp, close }: { icp?: Icp; close?: () => void }) {
                         <Field label="How will they use it?" {...f.at('use_case')} />
                     </Grid>
                     <Field label="Words that show a fit" {...f.at('keywords')} hint="The app looks for these on the company’s own website" />
+                    <Field label="Buying signs" {...f.at('signals')} placeholder="new store opening, suppliers wanted" hint="Words a company uses when it is buying or growing now. They add 10 points" />
                     <Field label="Leave out" {...f.at('exclusions')} hint="A company that uses one of these words scores 0" />
                 </fieldset>
                 {can('content.write') && <Row><Button submit kind="main" busy={now === path}>Save</Button>{icp ? <Button kind="danger" onClick={() => void remove()}>Delete</Button> : <Button onClick={close}>Cancel</Button>}</Row>}

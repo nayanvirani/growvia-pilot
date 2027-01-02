@@ -54,7 +54,7 @@ export const GUIDES: Record<string, Guide> = {
         fix: ['**The password is refused:** use an app password, not your usual one.', '**No answer on port 465:** choose 587.', '**Messages land in spam:** send fewer a day, and let your e-mail service check your domain (SPF and DKIM).'],
     },
     csv: {
-        name: 'CSV file', kind: 'store', about: 'For any other platform.', lead: 'For any platform that can export products.', need: ['A CSV file with one product per row'], after: '', may: ['Store the products from your file'],
+        name: 'CSV or Excel file', kind: 'store', about: 'For any other platform.', lead: 'For any platform that can export products.', need: ['A CSV or Excel file with one product per row'], after: '', may: ['Store the products from your file'],
         fix: ['**Strange characters:** save the file as CSV UTF-8.', '**Changes do not reach your shop:** export the approved texts and import them there.'],
     },
     meta: {

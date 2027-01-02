@@ -9,6 +9,7 @@ use App\Models\SyncRun;
 use App\Platform\Features;
 use App\Platform\Trouble;
 use App\Stores\ConnectorException;
+use App\Stores\Pause;
 use App\Stores\ReadsReviews;
 use App\Stores\ShopifyConnector;
 use App\Stores\Stores;
@@ -33,6 +34,12 @@ class SyncStore extends TenantJob
         $store = $run->store;
         if (! $store->live() || ! $store->integration) {
             $run->update(['status' => 'failed', 'error_type' => 'revoked', 'error' => 'The store is not connected.', 'finished_at' => now()]);
+
+            return;
+        }
+        if ($until = Pause::until($store->platform)) {
+            $run->fill(['status' => 'retrying', 'error_type' => 'retryable', 'error' => 'It does not answer anybody right now. We try again by ourselves.'])->touch();
+            self::dispatch($run->id, $this->tenantId)->delay(Pause::wait($until));
 
             return;
         }
@@ -64,13 +71,15 @@ class SyncStore extends TenantJob
                 return;
             }
             $stores->failed($store, $e);
+            $e->type === 'retryable' && Pause::failed($store->platform, $this->tenantId);
             $retry = $e->shouldRetry() && $this->attempts() < $this->tries;
             $run->update(['status' => $retry ? 'retrying' : 'failed', 'error_type' => $e->type, 'error' => $e->getMessage(), 'finished_at' => $retry ? null : now()]);
-            $retry ? $this->release(max($e->retryAfter, 15 * 2 ** $this->attempts())) : Trouble::tell($store->integration, "{$store->name} could not be updated: {$e->getMessage()}", "/connect/{$store->platform}");
+            $retry ? $this->release(Pause::spread(max($e->retryAfter, 15 * 2 ** $this->attempts()))) : Trouble::tell($store->integration, "{$store->name} could not be updated: {$e->getMessage()}", "/connect/{$store->platform}");
 
             return;
         }
         $run->update(['status' => 'succeeded', 'error' => null, 'error_type' => null, 'finished_at' => now()]);
+        Pause::worked($store->platform);
         $store->update(['last_synced_at' => now()]);
         // Products can work while orders are refused. The shop is fine only when both are.
         $other = SyncRun::where('store_id', $store->id)->where('resource', '!=', $run->resource)->whereIn('status', ['succeeded', 'failed', 'retrying'])->latest('id')->value('status');

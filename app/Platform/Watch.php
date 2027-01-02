@@ -3,7 +3,9 @@
 namespace App\Platform;
 
 use App\Models\Admin;
+use App\Models\AiUsage;
 use App\Models\ServiceProvider;
+use App\Models\Tenant;
 use App\Notifications\PlatformNotice;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
@@ -21,6 +23,9 @@ class Watch
 
     /** Share of a monthly limit that is worth a warning. */
     private const NEARLY = 0.8;
+
+    /** AI credits a workspace must use in a day, and how many times its usual day that must be, to be worth a look. */
+    private const MUCH = [50, 5];
 
     /** @return list<array{key: string, provider: ?int, title: string, text: string, link: string, days: int}> */
     public static function problems(): array
@@ -50,7 +55,22 @@ class Watch
             }
         }
 
-        return $found;
+        return [...$found, ...self::heavy()];
+    }
+
+    /** Workspaces that suddenly use far more AI than they did before: a loop, a stolen login or a very busy customer. @return list<array> */
+    private static function heavy(): array
+    {
+        [$day, $month] = [now()->subDay(), now()->subDays(29)];
+        $rows = AiUsage::acrossTenants()->where('created_at', '>=', $month)->groupBy('tenant_id')
+            ->selectRaw('tenant_id, SUM(CASE WHEN created_at >= ? THEN credits ELSE 0 END) as today, SUM(CASE WHEN created_at < ? THEN credits ELSE 0 END) as earlier', [$day, $day])->toBase()->get()
+            ->filter(fn ($r) => $r->today >= self::MUCH[0] && $r->today >= self::MUCH[1] * $r->earlier / 28);
+        $names = Tenant::whereIn('id', $rows->pluck('tenant_id'))->where('created_at', '<', now()->subDays(7))->pluck('name', 'id'); // The first days of a new workspace are always busy.
+
+        return $rows->filter(fn ($r) => isset($names[$r->tenant_id]))->sortByDesc('today')->take(5)->map(fn ($r) => [
+            'key' => "heavy:{$r->tenant_id}", 'provider' => null, 'title' => "{$names[$r->tenant_id]} uses much more AI than usual", 'days' => 7, 'link' => "/admin/workspaces/{$r->tenant_id}",
+            'text' => number_format($r->today).' credits in the last 24 hours. A usual day has about '.number_format($r->earlier / 28).'. The limit of its plan still holds. Ask the customer if you do not know why.',
+        ])->values()->all();
     }
 
     /** True when every AI provider in use may train on what it receives, and the settings forbid that for customer details. */

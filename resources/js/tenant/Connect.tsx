@@ -109,7 +109,7 @@ export function Connect() {
     const g = GUIDES[provider];
     if (!g) return <Page title="This connection is not known" back={['Integrations', '/connect']} />;
     return (
-        <Page title={provider === 'csv' ? 'Upload a CSV file' : provider === 'mailbox' ? 'Connect your mailbox' : `Connect ${g.name}`} lead={g.lead} back={['Integrations', '/connect']}>
+        <Page title={provider === 'csv' ? 'Upload a CSV or Excel file' : provider === 'mailbox' ? 'Connect your mailbox' : `Connect ${g.name}`} lead={g.lead} back={['Integrations', '/connect']}>
             <Load q={q}>
                 {(d) => {
                     const stores = d.stores.filter((s) => s.platform === provider && (s.mode === 'live' || provider === 'csv'));
@@ -264,7 +264,7 @@ function Csv({ names, edit }: { names: string[]; edit: boolean }) {
             {
                 title: 'Choose your file', state: checked ? 'done' : file ? 'now' : 'todo',
                 body: <form className="flex flex-col gap-3.5" onSubmit={(e) => { e.preventDefault(); if (file) post(true); }}>
-                    <Files label="CSV file" error={errors.file} onFile={(x) => { setFile(x); setChecked(null); setSaved(null); clear(); }} />
+                    <Files label="CSV or Excel file" accept=".csv,.xlsx" error={errors.file} onFile={(x) => { setFile(x); setChecked(null); setSaved(null); clear(); }} />
                     <Grid min={220}><Field label="Name for this catalogue" value={name} onValue={setName} error={errors.name} hint={names.length ? `Use “${names[0]}” again to update it` : undefined} required /><Field label="Currency" value={currency} onValue={setCurrency} error={errors.currency} required /></Grid>
                     <Button submit kind="main" busy={busy && !checked} disabled={!file || !edit}>Check the file</Button>
                 </form>,

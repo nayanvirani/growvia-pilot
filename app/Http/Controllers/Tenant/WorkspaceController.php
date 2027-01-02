@@ -46,13 +46,13 @@ class WorkspaceController extends Controller
 
     public function show()
     {
-        return $this->context->tenant()->only(['id', 'name', 'timezone', 'profile', 'shop_url', 'onboarded_at', 'weekly_report', 'daily_brief', 'daily_brief_mail', 'approval_reminder', 'kind']) + ['kept' => config('growvia.retention')];
+        return $this->context->tenant()->only(['id', 'name', 'timezone', 'profile', 'shop_url', 'onboarded_at', 'weekly_report', 'monthly_report', 'daily_brief', 'daily_brief_mail', 'approval_reminder', 'kind']) + ['kept' => config('growvia.retention')];
     }
 
     public function update(Request $request)
     {
         $data = $request->validate([
-            'name' => 'sometimes|required|string|max:120', 'timezone' => 'sometimes|required|timezone', 'weekly_report' => 'boolean', 'daily_brief' => 'sometimes|required|in:off,home,ai', 'daily_brief_mail' => 'boolean', 'approval_reminder' => 'boolean', 'billing_details' => 'nullable|string|max:1000', 'onboarded' => 'boolean', 'kind' => 'sometimes|nullable|in:shop,export,marketplace,agency',
+            'name' => 'sometimes|required|string|max:120', 'timezone' => 'sometimes|required|timezone', 'weekly_report' => 'boolean', 'monthly_report' => 'boolean', 'daily_brief' => 'sometimes|required|in:off,home,ai', 'daily_brief_mail' => 'boolean', 'approval_reminder' => 'boolean', 'billing_details' => 'nullable|string|max:1000', 'onboarded' => 'boolean', 'kind' => 'sometimes|nullable|in:shop,export,marketplace,agency',
             'profile' => 'sometimes|array:products,countries,language', 'profile.products' => 'nullable|string|max:1000', 'profile.language' => 'nullable|string|max:60', 'profile.countries' => 'array|max:50', 'profile.countries.*' => 'string|max:80',
         ]);
         $tenant = $this->context->tenant();
@@ -82,7 +82,7 @@ class WorkspaceController extends Controller
     public function members(PlanLimits $limits)
     {
         return [
-            'members' => $this->context->tenant()->users()->orderBy('name')->get()->map(fn ($u) => $u->only(['id', 'name', 'email']) + ['role' => $u->pivot->role, 'two_factor' => $u->hasTwoFactor(), 'credit_limit' => $u->pivot->credit_limit, 'own' => $u->pivot->role !== 'owner' && $u->pivot->abilities !== null, 'abilities' => TenantContext::abilities($u->pivot->role, $u->pivot->abilities), 'credits' => $limits->personCredits($u->id)]),
+            'members' => $this->context->tenant()->users()->orderBy('name')->get()->map(fn ($u) => $u->only(['id', 'name', 'email']) + ['role' => $u->pivot->role, 'two_factor' => $u->hasTwoFactor(), 'credit_limit' => $u->pivot->credit_limit, 'spend_limit' => $u->pivot->spend_limit === null ? null : (float) $u->pivot->spend_limit, 'spend_currency' => $u->pivot->spend_currency, 'own' => $u->pivot->role !== 'owner' && $u->pivot->abilities !== null, 'abilities' => TenantContext::abilities($u->pivot->role, $u->pivot->abilities), 'credits' => $limits->personCredits($u->id)]),
             'invitations' => Invitation::whereNull('accepted_at')->where('expires_at', '>', now())->latest('id')->get(['id', 'email', 'role', 'expires_at']),
         ];
     }
@@ -154,11 +154,20 @@ class WorkspaceController extends Controller
         abort_unless(array_all($abilities, fn ($a) => $a === '*' ? $this->context->role() === 'owner' : $this->context->can($a)), 403, 'You can only give and change permissions that you have yourself.');
     }
 
-    /** How many AI credits this person may use in a month. Empty: as many as the plan has. */
+    /** How many AI credits this person may use in a month, and what one approval may cost. Empty: no limit of its own. */
     public function memberLimit(Request $request, int $user)
     {
         $member = $this->context->tenant()->users()->findOrFail($user);
-        $data = $request->validate(['credit_limit' => 'present|nullable|integer|min:0|max:1000000']);
+        $data = $request->validate(['credit_limit' => 'present|nullable|integer|min:0|max:1000000', 'spend_limit' => 'sometimes|nullable|numeric|min:0|max:999999999', 'spend_currency' => 'required_with:spend_limit|nullable|string|size:3|alpha'], ['spend_currency.required_with' => 'Enter the currency, such as INR.']);
+        if (array_key_exists('spend_limit', $data)) {
+            $data['spend_currency'] = $data['spend_limit'] === null ? null : strtoupper($data['spend_currency']);
+            $own = $this->context->tenant()->users()->find($request->user()->id)?->pivot->spend_limit;
+            $same = $data['spend_limit'] === null ? $member->pivot->spend_limit === null : (float) $member->pivot->spend_limit === (float) $data['spend_limit'] && $member->pivot->spend_currency === $data['spend_currency'];
+            abort_if(! $same && $this->context->role() !== 'owner' && ($user === $request->user()->id || $own !== null), 403, 'Only an owner can change this limit of money.');
+            if ($member->pivot->role === 'owner' && $data['spend_limit'] !== null) {
+                throw new UserError('An owner can approve everything. Choose another role first.');
+            }
+        }
         abort_if($member->pivot->role === 'owner' && $this->context->role() !== 'owner', 403, 'Only an owner can change owners.');
         $this->context->tenant()->users()->updateExistingPivot($user, $data);
         Audit::log('member.credit_limit', $member->email, $data);

@@ -30,6 +30,7 @@ use App\Models\AiUsage;
 use App\Models\Approval;
 use App\Models\AutoMail;
 use App\Models\Campaign;
+use App\Models\CampaignMetric;
 use App\Models\ChannelAccount;
 use App\Models\Competitor;
 use App\Models\ContentItem;
@@ -155,6 +156,7 @@ class Tick extends Command
         }
 
         $this->reports(clone $moving);
+        $this->monthly(clone $moving);
 
         if ($this->option('sync')) {
             rescue(fn () => Watch::mail());
@@ -200,7 +202,8 @@ class Tick extends Command
                 }
             }
             $selling = $in(Order::class)->where('placed_at', '>=', now()->subDays(28))->select('tenant_id');
-            foreach (Tenant::whereIn('id', $selling)->with('plan')->get() as $tenant) {
+            $spending = $in(CampaignMetric::class)->where('source', 'like', '%_ads')->select('tenant_id');
+            foreach (Tenant::where(fn ($q) => $q->whereIn('id', $selling)->orWhereIn('id', $spending))->with('plan')->get() as $tenant) {
                 rescue(fn () => $context->run($tenant, function () use ($tenant) {
                     Stock::warn();
                     Unusual::daily($tenant);
@@ -209,7 +212,11 @@ class Tick extends Command
             foreach ($in(ChannelAccount::class)->where('status', 'connected')->whereNotIn('provider', Providers::OWN_KEY)->where(fn ($q) => $q->whereNull('synced_at')->orWhere('synced_at', '<', now()->subHours(6)))->get(['id', 'tenant_id']) as $account) {
                 SyncChannel::dispatch($account->id, $account->tenant_id);
             }
-            foreach ($in(Store::class)->with('tenant')->where('status', 'connected')->where('mode', 'live')->get() as $store) {
+            foreach ($in(Store::class)->with(['tenant', 'integration' => fn ($q) => $q->withoutGlobalScope('tenant')])->where('status', 'connected')->where('mode', 'live')->get() as $store) {
+                $i = $store->integration;
+                if ($i?->failing_since?->lt(now()->subDay()) && $i->checked_at?->gt(now()->subHours(6))) {
+                    continue; // Broken for more than a day: asking every hour does not help.
+                }
                 rescue(fn () => $context->run($store->tenant, fn () => $stores->sync($store)));
             }
         }
@@ -273,6 +280,22 @@ class Tick extends Command
                 }
                 $tenant->update(['last_report_on' => $monday->toDateString()]); // First, so a failure is not repeated every minute.
                 SendWeeklyReport::dispatch($tenant->id);
+            });
+        }
+    }
+
+    /** In the first week of a month, for the month that is over. */
+    private function monthly($usable): void
+    {
+        foreach (Tenant::whereIn('id', $usable)->where('monthly_report', true)->whereNotNull('onboarded_at')->where(fn ($q) => $q->whereNull('last_month_on')->orWhere('last_month_on', '<=', now()->subDays(26)))->get() as $tenant) {
+            rescue(function () use ($tenant) {
+                $now = CarbonImmutable::now($tenant->timezone);
+                $first = $now->startOfMonth();
+                if ($now->day > 7 || $now->lt($first->setTime(8, 0)) || $tenant->last_month_on?->toDateString() === $first->toDateString() || $tenant->onboarded_at->gt($first)) {
+                    return;
+                }
+                $tenant->update(['last_month_on' => $first->toDateString()]); // First, so a failure is not repeated every minute.
+                SendWeeklyReport::dispatch($tenant->id, true);
             });
         }
     }

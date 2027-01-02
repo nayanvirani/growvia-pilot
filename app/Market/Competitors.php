@@ -132,6 +132,14 @@ class Competitors
         return $found;
     }
 
+    /** Lowest, middle and highest price of a shop, next to the middle one of the own shop. Null when too few prices were read. */
+    private static function band(Competitor $c, ?float $own): ?array
+    {
+        $prices = collect($c->snapshot['products'] ?? [])->pluck(1)->filter(fn ($p) => $p > 0);
+
+        return $prices->count() < 5 ? null : ['low' => $prices->min(), 'middle' => round((float) $prices->median(), 2), 'high' => $prices->max(), 'prices' => $prices->count(), 'own' => $own];
+    }
+
     private function number(float $n): string
     {
         return number_format($n, fmod($n, 1.0) ? 2 : 0);
@@ -155,7 +163,9 @@ class Competitors
 
     public function overview(): array
     {
-        $shops = Competitor::orderBy('name')->get(['id', 'name', 'host', 'url', 'status', 'error', 'delivery', 'currency', 'products', 'checked_at', 'next_at']);
+        $shops = Competitor::orderBy('name')->get(['id', 'name', 'host', 'url', 'status', 'error', 'delivery', 'currency', 'products', 'checked_at', 'next_at', 'snapshot']);
+        $own = Product::where('status', 'active')->where('price', '>', 0)->limit(2000)->get(['price', 'currency'])->groupBy('currency')->map(fn ($g) => $g->count() >= 3 ? round((float) $g->median('price'), 2) : null);
+        $shops->each(fn ($s) => $s->setAttribute('band', self::band($s, $own[$s->currency] ?? null))->makeHidden('snapshot'));
         $seen = $shops->pluck('host')->all();
         $known = [];
         foreach (ResearchProject::where('status', 'complete')->latest('id')->limit(5)->pluck('sources') as $sources) {

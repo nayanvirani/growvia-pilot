@@ -71,7 +71,7 @@ class ConnectController extends Controller
 
     public function csv(Request $request, OwnList $own)
     {
-        $data = $request->validate(['file' => 'required|file|max:10240|mimes:csv,txt', 'name' => 'required|string|max:120', 'currency' => 'nullable|string|size:3|uppercase', 'check' => 'boolean']);
+        $data = $request->validate(['file' => 'required|file|max:10240|extensions:csv,txt,xlsx', 'name' => 'required|string|max:120', 'currency' => 'nullable|string|size:3|uppercase', 'check' => 'boolean']);
         $good = $bad = [];
         foreach (Csv::read($request->file('file'), ['title']) as $i => $row) {
             $price = Csv::number($row['price'] ?? '');

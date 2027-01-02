@@ -23,6 +23,9 @@ class Leads
 
     private const CONTACT = 10;
 
+    /** A company that seems to buy or grow right now. */
+    private const SIGNAL = 10;
+
     public function __construct(private PlanLimits $limits, private WorkflowEngine $workflows, private TenantContext $context) {}
 
     /** Every change of status goes through here, so that the history, tasks and automations stay in step. */
@@ -113,12 +116,34 @@ class Leads
         $page = SafeHttp::page(str_contains($lead->website, '://') ? $lead->website : 'https://'.$lead->website);
         $text = mb_strtolower($page['title'].' '.$page['description'].' '.$page['text']);
         $matched = array_values(array_filter($lead->icp?->keywords ?? [], fn ($k) => $k !== '' && str_contains($text, mb_strtolower($k))));
-        $lead->sources()->updateOrCreate(['type' => 'website', 'source_url' => $page['url']], ['collected_at' => now(), 'evidence' => ['title' => $page['title'], 'description' => $page['description'], 'matched' => $matched, 'contact' => self::contact($page), 'excerpt' => mb_substr($page['text'], 0, 600)]]);
+        $signals = self::found($lead->icp?->signals, $text);
+        $lead->sources()->updateOrCreate(['type' => 'website', 'source_url' => $page['url']], ['collected_at' => now(), 'evidence' => ['title' => $page['title'], 'description' => $page['description'], 'matched' => $matched, 'signals' => $signals, 'contact' => self::contact($page), 'excerpt' => mb_substr($page['text'], 0, 600)]]);
         if (! $lead->description && $page['description']) {
             $lead->update(['description' => $page['description']]);
         }
 
         return $this->score($lead);
+    }
+
+    /** @return list<string> The words of a list that stand in a text in small letters */
+    private static function found(?array $words, string $text): array
+    {
+        return array_values(array_filter($words ?? [], fn ($w) => trim($w) !== '' && str_contains($text, mb_strtolower(trim($w)))));
+    }
+
+    /** How far the details of a company can be trusted, which is something else than how well it fits. @return array{level: string, why: string} */
+    public static function sure(Lead $lead): array
+    {
+        $own = $lead->sources->firstWhere('type', 'website');
+        $missing = array_keys(array_filter(['its country' => ! $lead->country, 'its kind of business' => ! $lead->business_type, 'a way to contact it' => ! $lead->contact_channel && empty($own?->evidence['contact'])]));
+
+        return match (true) {
+            ! $own && $lead->sources->every(fn ($s) => in_array($s->type, ['manual', 'import'], true)) => ['level' => 'low', 'why' => 'Nobody has checked these details against its own website yet.'],
+            ! $own => ['level' => 'medium', 'why' => 'The details come from one public source. Its own website was not read yet.'],
+            $own->collected_at->lt(now()->subDays(180)) => ['level' => 'medium', 'why' => 'Its website was read more than half a year ago.'],
+            $missing !== [] => ['level' => 'medium', 'why' => 'Its website was read, but '.implode(' and ', $missing).(count($missing) > 1 ? ' are' : ' is').' not known.'],
+            default => ['level' => 'high', 'why' => 'Its own website was read on '.$own->collected_at->format('j M Y').' and the most important details are there.'],
+        };
     }
 
     public function score(Lead $lead): Lead
@@ -207,6 +232,10 @@ class Leads
             ['label' => $newest ? 'Last checked on '.$newest->format('j M Y') : 'Never checked'] + $part('recent', $fresh),
             ['label' => $reach ? 'Can be contacted' : 'No way to contact it is known yet', 'points' => $reach ? self::CONTACT : 0, 'max' => self::CONTACT],
         ];
+
+        if ($signs = self::found($icp->signals, $text.' '.mb_strtolower(implode(' ', $seen['signals'] ?? [])))) {
+            $reasons[] = ['label' => 'Buying sign: '.implode(', ', array_slice($signs, 0, 3)), 'points' => self::SIGNAL, 'max' => 0];
+        }
 
         [$good, $bad] = $lessons[mb_strtolower((string) $lead->business_type)] ?? [0, 0];
         // Three answers are the least that says anything. The effect stays small, so one bad week cannot hide a good company.

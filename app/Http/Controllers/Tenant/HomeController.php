@@ -151,20 +151,20 @@ class HomeController extends Controller
         $tz = $context->tenant()->timezone;
         $f = $request->validate([
             'days' => 'nullable|in:7,30,91', 'from' => 'nullable|required_with:to|date_format:Y-m-d|after:-5 years|before_or_equal:'.now($tz)->toDateString(), 'to' => 'nullable|required_with:from|date_format:Y-m-d|after_or_equal:from', 'brand' => 'nullable|string|max:120',
-            'store' => 'nullable|integer', 'in' => 'nullable|string|size:3',
+            'store' => 'nullable|integer', 'product' => 'nullable|integer', 'in' => 'nullable|string|size:3',
         ], ['from.before_or_equal' => 'The first day cannot be in the future.', 'to.after_or_equal' => 'The last day must not be before the first day.']);
         $store = isset($f['store']) ? Store::findOrFail($f['store'])->id : null;
 
-        $sales = Sales::period((int) ($f['days'] ?? 30), $tz, $store, isset($f['from']) ? [$f['from'], $f['to']] : null, $f['brand'] ?? null);
+        $sales = Sales::period((int) ($f['days'] ?? 30), $tz, $store, isset($f['from']) ? [$f['from'], $f['to']] : null, $f['brand'] ?? null, $product = isset($f['product']) ? Product::findOrFail($f['product']) : null);
 
         return [
             'scores' => Metrics::counts(Product::class, ['good' => 'score >= 80', 'fair' => 'score >= 50 AND score < 80', 'weak' => 'score < 50']),
             'channels' => Channels::results(),
             'sales' => $sales + ['together' => Features::on('rates', $context->tenant()) ? Rates::together($sales['currencies'], $f['in'] ?? null) : null],
-            'brands' => Product::whereNotNull('brand')->distinct()->orderBy('brand')->limit(200)->pluck('brand'), 'stores' => Store::where('status', '!=', 'disconnected')->orderBy('name')->get(['id', 'name']), 'funnel' => Funnel::show(),
+            'brands' => Product::whereNotNull('brand')->distinct()->orderBy('brand')->limit(200)->pluck('brand'), 'products' => collect(Sales::products())->when($product, fn ($all) => $all->push($product->only(['id', 'title']))->unique('id'))->values(), 'stores' => Store::where('status', '!=', 'disconnected')->orderBy('name')->get(['id', 'name']), 'funnel' => Funnel::show(),
             'listings' => Sales::listings(),
             'has_orders' => Store::whereIn('platform', Markets::with('orders'))->where('status', 'connected')->exists(),
-            'reports' => Report::latest('id')->limit(12)->get(),
+            'reports' => Report::latest('id')->limit(18)->get(),
         ];
     }
 
@@ -180,10 +180,10 @@ class HomeController extends Controller
 
     public function exportReports()
     {
-        return Csv::download('reports.csv', ['from', 'to', 'figure', 'this_week', 'week_before'], (function () {
+        return Csv::download('reports.csv', ['kind', 'from', 'to', 'figure', 'this_time', 'time_before'], (function () {
             foreach (Report::latest('id')->lazy() as $r) {
                 foreach ($r->metrics['compare'] as $label => [$now, $before]) {
-                    yield [$r->period_start->toDateString(), $r->period_end->toDateString(), $label, $now, $before];
+                    yield [$r->kind, $r->period_start->toDateString(), $r->period_end->toDateString(), $label, $now, $before];
                 }
             }
         })());

@@ -8,10 +8,10 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class Csv
 {
-    /** @return list<array<string, string>> */
+    /** A table as CSV or Excel. Of an Excel file the first sheet with content counts. @return list<array<string, string>> */
     public static function read(UploadedFile $file, array $required, int $max = 5000): array
     {
-        $lines = self::rows($file, $max + 1);
+        $lines = Sheet::is($file) ? array_find(Sheet::read($file, $max), fn ($rows) => $rows !== []) ?? [] : self::rows($file, $max + 1);
         $header = array_map(strtolower(...), array_shift($lines) ?? []);
         if ($missing = array_diff($required, $header)) {
             throw ValidationException::withMessages(['file' => 'Missing column: '.implode(', ', $missing).'.']);

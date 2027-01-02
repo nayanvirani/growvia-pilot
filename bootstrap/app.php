@@ -7,12 +7,14 @@ use App\Http\Middleware\SecurityHeaders;
 use App\Http\Middleware\SuperAdmin;
 use App\Platform\ErrorLog;
 use App\Support\UserError;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Support\Facades\Route;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -36,5 +38,6 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->report(function (Throwable $e): void {
             ErrorLog::record($e);
         });
+        $exceptions->render(fn (NotFoundHttpException $e, Request $request) => $request->is('api/*') && $e->getPrevious() instanceof ModelNotFoundException ? response()->json(['message' => 'This was not found. It may have been deleted.'], 404) : null);
         $exceptions->render(fn (UserError $e) => response()->json(['message' => $e->getMessage()], 422));
     })->create();

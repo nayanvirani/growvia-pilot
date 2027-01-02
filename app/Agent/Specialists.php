@@ -119,7 +119,7 @@ class Specialists
     {
         $u = $this->known();
         foreach (array_slice($u['buyers'], 0, 2) as $b) {
-            Icp::firstOrCreate(['name' => mb_substr($b['name'], 0, 120)], ['product_category' => mb_substr($u['category'], 0, 120), 'keywords' => array_slice($b['keywords'], 0, 10), 'countries' => array_filter([$b['country']]), 'business_types' => array_values(array_unique(array_filter([$b['business_type'], DirectorySearch::CATEGORIES[$b['directory_category']][0] ?? null]))), 'use_case' => $b['use_case']]);
+            Icp::firstOrCreate(['name' => mb_substr($b['name'], 0, 120)], ['product_category' => mb_substr($u['category'], 0, 120), 'keywords' => array_slice($b['keywords'], 0, 10), 'signals' => array_slice($b['signals'] ?? [], 0, 8), 'countries' => array_filter([$b['country']]), 'business_types' => array_values(array_unique(array_filter([$b['business_type'], DirectorySearch::CATEGORIES[$b['directory_category']][0] ?? null]))), 'use_case' => $b['use_case']]);
         }
         $countries = implode(' and ', array_column(array_slice($u['markets'], 0, 3), 'country'));
 

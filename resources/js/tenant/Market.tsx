@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { useGet, useSend } from '../lib/api';
 import { ask } from '../lib/feedback';
-import { day, many, number, when } from '../lib/format';
+import { day, many, money, number, when } from '../lib/format';
 import { Bar, Button, Card, Field, Grid, How, Line, Load, More, Mut, Note, Out, Page, Pill, Row, Rows, Table, Tile, type Tone } from '../lib/ui';
 import { useMe } from './me';
 import { AreaTabs } from './shared';
 
-type Shop = { id: number; name: string; host: string; url: string; status: 'new' | 'ok' | 'failed'; error: string | null; delivery: string | null; products: number | null; checked_at: string | null; next_at: string | null };
+type Shop = { id: number; name: string; host: string; url: string; status: 'new' | 'ok' | 'failed'; error: string | null; delivery: string | null; products: number | null; checked_at: string | null; next_at: string | null; currency: string | null; band: { low: number; middle: number; high: number; prices: number; own: number | null } | null };
 type Change = { id: number; kind: string; title: string; compare: string | null; url: string | null; created_at: string; competitor: { name: string } };
 type Shops = { shops: Shop[]; most: number; changes: Change[]; found: { host: string; title: string }[]; own: number };
 const KIND: Record<string, [string, Tone]> = { price: ['Price', 'wait'], new: ['New product', 'info'], gone: ['Gone', 'off'], delivery: ['Delivery', 'info'], article: ['Article', 'info'] };
@@ -44,13 +44,13 @@ export function Competitors() {
                         </Card>
                         <Card title={`Shops you watch: ${d.shops.length} of ${d.most}`}>
                             {d.shops.length > 0 && (
-                                <Table head={['Shop', 'Products', 'Delivery', 'Last look', '']} keys={d.shops.map((s) => s.id)} rows={d.shops.map((s) => [
+                                <Table head={['Shop', 'Products', 'Prices', 'Delivery', 'Last look', '']} keys={d.shops.map((s) => s.id)} rows={d.shops.map((s) => [
                                     <><Out to={s.url}>{s.name}</Out>{s.error && <span className="text-bad block text-sm font-normal">{s.error}</span>}</>,
-                                    s.products === null ? 'Not read yet' : s.products ? `${number(s.products)}${s.products >= 100 ? ' or more' : ''}` : 'Not readable', s.delivery ?? 'Nothing found', s.status === 'new' ? <Pill tone="info">Looking…</Pill> : when(s.checked_at),
+                                    s.products === null ? 'Not read yet' : s.products ? `${number(s.products)}${s.products >= 100 ? ' or more' : ''}` : 'Not readable', s.band && s.currency ? <>{money(s.band.low, s.currency)} to {money(s.band.high, s.currency)}<span className="text-mut block text-sm">Middle {money(s.band.middle, s.currency)}{s.band.own !== null && `, yours ${money(s.band.own, s.currency)}`}</span></> : 'Too few read', s.delivery ?? 'Nothing found', s.status === 'new' ? <Pill tone="info">Looking…</Pill> : when(s.checked_at),
                                     edit ? <Button onClick={() => void remove(s)} label={`Stop watching ${s.name}`}>Remove</Button> : '',
                                 ])} />
                             )}
-                            {d.shops.length > 0 && <Mut small>Your own shop: {many(d.own, 'active product')}.</Mut>}
+                            {d.shops.length > 0 && <Mut small>Your own shop: {many(d.own, 'active product')}. The middle price is the one with as many cheaper as dearer products. A different middle can also mean different products.</Mut>}
                             {edit && d.shops.length < d.most && (
                                 <form className="flex flex-col gap-3.5" onSubmit={(e) => { e.preventDefault(); add(address); }}>
                                     <Field label="Address of a shop" value={address} onValue={setAddress} placeholder="shop.com" error={errors.address} required />

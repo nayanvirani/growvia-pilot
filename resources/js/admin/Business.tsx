@@ -84,9 +84,12 @@ type Rate = { good: number; bad: number };
 type HealthData = {
     work: Record<'sync' | 'automations' | 'agent' | 'publishing', Rate>; webhooks: { handled: number; delay: number | null; waiting: number }; switches: number;
     errors: { platform: string; error_type: string | null; n: number }[]; use: { workspaces: number; active: number; features: Record<string, number> };
+    start: { new: number; shop: Reached; text: Reached }; decisions: { yes: number; no: number; overdue: number; hours: number | null };
 };
+type Reached = { reached: number; hours: number | null };
 const WORK: [keyof HealthData['work'], string][] = [['sync', 'Store updates'], ['publishing', 'Publishing'], ['automations', 'Automations'], ['agent', 'AI agent']];
 const FEATURES: [string, string][] = [['store', 'Connected a store'], ['agent', 'Used the AI agent'], ['published', 'Published something'], ['leads', 'Have leads'], ['automations', 'Have an automation switched on']];
+const wait = (h: number | null) => (h === null ? 'Not known yet' : h < 1 ? 'Under an hour' : h < 48 ? many(Math.round(h), 'hour') : many(Math.round(h / 24), 'day'));
 const share = ({ good, bad }: Rate) => (good + bad ? Math.floor((1000 * good) / (good + bad)) / 10 : null);
 const spell = (s: number) => (s < 90 ? `${s} seconds` : `${Math.round(s / 60)} minutes`);
 
@@ -117,6 +120,12 @@ export function Health() {
                                 <Mut small>Active means that a person did something. Work that ran by itself does not count.</Mut>
                             </Card>
                         </Split>
+                        <Grid min={210}>
+                            <Tile name="Until the first shop" value={wait(d.start.shop.hours)} text={`${number(d.start.shop.reached)} of ${many(d.start.new, 'new workspace')} in 90 days added one`} />
+                            <Tile name="Until the first approval" value={wait(d.start.text.hours)} text={`${number(d.start.text.reached)} of ${number(d.start.new)} approved something`} />
+                            <Tile name="Said yes" value={d.decisions.yes + d.decisions.no ? `${Math.round((100 * d.decisions.yes) / (d.decisions.yes + d.decisions.no))}%` : 'None yet'} text={`${number(d.decisions.yes)} approved, ${number(d.decisions.no)} rejected, ${number(d.decisions.overdue)} nobody decided`} />
+                            <Tile name="Usual wait for a decision" value={wait(d.decisions.hours)} text="Half are faster, half slower" />
+                        </Grid>
                         <Card title="Why store updates failed">
                             <Table head={['Store type', 'Reason', 'Times']} empty="No failed store updates in this period." rows={d.errors.map((e) => [PLATFORM[e.platform] ?? e.platform, REASON[e.error_type ?? ''] ?? 'Unknown', number(e.n)])} />
                         </Card>

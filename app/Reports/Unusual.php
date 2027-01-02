@@ -2,6 +2,7 @@
 
 namespace App\Reports;
 
+use App\Models\CampaignMetric;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
@@ -22,6 +23,9 @@ class Unusual
 
     /** Days before the same thing is told again. */
     private const QUIET = 14;
+
+    /** How many times the usual ad costs of a week are worth a warning. */
+    private const SPIKE = 1.6;
 
     /** Once a day, in the morning of the workspace. */
     public static function daily(Tenant $tenant): void
@@ -48,6 +52,29 @@ class Unusual
 
     /** @return list<array{key: string, good: bool, text: string, link: string}> */
     public static function find(): array
+    {
+        return [...self::orders(), ...self::ads()];
+    }
+
+    /** Ads that suddenly cost much more than in the weeks before. @return list<array{key: string, good: bool, text: string, link: string}> */
+    private static function ads(): array
+    {
+        $rows = CampaignMetric::ads()->filter(fn ($m) => isset($m->figures['week_spend'], $m->figures['spend']) && ! isset($m->figures['to'])); // An uploaded report does not know the last week.
+        $usual = fn ($m) => max(0, $m->figures['spend'] - $m->figures['week_spend']) * 7 / 23; // Both are counted to today: 30 days and the last 7 of them.
+
+        return $rows->groupBy(fn ($m) => $m->source.':'.($m->figures['currency'] ?? ''))->map(function ($g, $key) use ($usual) {
+            [$week, $before, $all] = [$g->sum(fn ($m) => $m->figures['week_spend']), $g->sum($usual), $g->sum(fn ($m) => $m->figures['spend'])];
+            if ($before <= 0 || $week < self::SPIKE * $before || $week - $before < 0.1 * $all) {
+                return null;
+            }
+            $most = $g->sortByDesc(fn ($m) => $m->figures['week_spend'] - $usual($m))->first();
+            $n = fn (float $v) => trim(($g[0]->figures['currency'] ?? '').' '.number_format($v));
+
+            return ['key' => "ads:{$key}", 'good' => false, 'text' => CampaignMetric::from($g[0]->source)." ads cost much more than usual: {$n($week)} in 7 days. A usual week before had about {$n($before)}. “".mb_strimwidth($most->campaign_name, 0, 60, '…').'” rose most.', 'link' => '/campaigns/ads'];
+        })->filter()->values()->all();
+    }
+
+    private static function orders(): array
     {
         $first = Order::min('placed_at');
         if ($first === null || $first > now()->subWeeks(self::WEEKS + 1)->toDateTimeString() || ! self::current()) {

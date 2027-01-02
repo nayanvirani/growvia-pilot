@@ -42,7 +42,7 @@ class ContactController extends Controller
 
     public function import(Request $request, Contacts $contacts)
     {
-        $request->validate(['file' => 'required|file|max:10240', 'allowed' => 'accepted'], ['allowed.accepted' => 'Confirm that you may store these details.']);
+        $request->validate(['file' => 'required|file|max:10240|extensions:csv,txt,xlsx', 'allowed' => 'accepted'], ['allowed.accepted' => 'Confirm that you may store these details.']);
         $result = $contacts->import($request->file('file'));
         Audit::log('contacts.imported', null, ['saved' => $result['saved'], 'subscribed' => $result['subscribed']]);
 
