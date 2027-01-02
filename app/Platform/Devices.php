@@ -2,6 +2,7 @@
 
 namespace App\Platform;
 
+use App\Models\PushDevice;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -24,6 +25,7 @@ class Devices
     public static function signOutOthers(User $user, Request $request): int
     {
         $user->forceFill(['remember_token' => Str::random(60)])->save();
+        PushDevice::acrossTenants()->where('user_id', $user->id)->delete(); // A lost phone gets no more messages either.
         $ended = self::end($user, $request->session()->getId());
         $guard = Auth::guard('web');
         if ($request->cookies->has($guard->getRecallerName())) {

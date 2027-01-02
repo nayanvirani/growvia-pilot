@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Jobs\SendPush;
 use App\Tenancy\BelongsToTenant;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -19,6 +20,11 @@ class Approval extends Model
     protected function casts(): array
     {
         return ['payload' => 'array', 'original' => 'array', 'proof' => 'array', 'asked_at' => 'datetime', 'undone_at' => 'datetime', 'reviewed_at' => 'datetime', 'executed_at' => 'datetime', 'later_until' => 'datetime', 'held_at' => 'datetime'];
+    }
+
+    protected static function booted(): void
+    {
+        static::created(fn (self $a) => ($a->status ?? 'pending') === 'pending' && SendPush::about('approvals'));
     }
 
     public function getCanUndoAttribute(): bool

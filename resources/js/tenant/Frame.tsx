@@ -22,7 +22,7 @@ const NAV: [string, [string, LucideIcon, string][]][] = [
 /** Parts a super admin can switch off. */
 const PART: Record<string, string> = { '/week': 'plan', '/ask': 'ask', '/problems': 'problems', '/documents': 'documents', '/forecast': 'forecast', '/decisions': 'forecast', '/what-if': 'profit', '/goals': 'targets', '/money': 'money', '/new-products': 'ideas' };
 const NEEDS: Record<string, string> = { '/customers': 'content.write', '/documents': 'content.write', '/money': 'workspace.manage' };
-const PHONE: [string, LucideIcon, string][] = [['Home', House, '/'], ['Agent', Sparkles, '/agent'], ['Approve', SquareCheck, '/approvals'], ['Products', Box, '/products'], ['Connect', Plug, '/connect']];
+const PHONE: [string, LucideIcon, string][] = [['Home', House, '/'], ['Agent', Sparkles, '/agent'], ['Approve', SquareCheck, '/approvals'], ['Products', Box, '/products'], ['Ask', MessageCircleQuestion, '/ask']];
 
 export const useNotices = () => useGet<Notices>('/notices', () => 45_000);
 
@@ -79,7 +79,7 @@ export function Frame() {
                 </main>
             </div>
             <nav aria-label="Main, short" className="border-line fixed inset-x-0 bottom-0 z-30 flex border-t bg-white md:hidden">
-                {PHONE.map(([label, Icon, to]) => (
+                {PHONE.filter(([, , to]) => !PART[to] || has(PART[to])).map(([label, Icon, to]) => (
                     <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => `relative flex min-h-15 flex-1 flex-col items-center justify-center gap-0.5 text-[13px] ${isActive ? 'text-blue font-bold' : 'font-medium'}`}>
                         <Icon size={20} aria-hidden />{label}
                         {to === '/approvals' && !!notices?.pending && <span className="bg-amber text-ink absolute top-1 left-1/2 ml-1.5 rounded-full px-1.5 text-[11px] font-bold">{notices.pending}</span>}
@@ -154,7 +154,7 @@ function Header({ notices, openMenu }: { notices?: Notices; openMenu: () => void
                         ))}
                         <Link to="/settings/sign-in" className="hover:bg-ground flex min-h-11 items-center rounded-lg px-3">Your account</Link>
                         <Link to="/help" className="hover:bg-ground flex min-h-11 items-center rounded-lg px-3">Help</Link>
-                        <button className="hover:bg-ground min-h-11 rounded-lg px-3 text-left" onClick={() => send({ path: '/logout', then: () => location.assign('/login') })}>Sign out</button>
+                        <button className="hover:bg-ground min-h-11 rounded-lg px-3 text-left" onClick={() => void import('./Phone').then((m) => m.silence()).catch(() => {}).finally(() => send({ path: '/logout', then: () => location.assign('/login') }))}>Sign out</button>
                     </div>
                 )}
             </div>

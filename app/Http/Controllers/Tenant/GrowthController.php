@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Tenant;
 
 use App\Agent\Team;
 use App\Growth\Adviser;
+use App\Growth\Commands;
 use App\Growth\Documents;
 use App\Growth\Figures;
 use App\Growth\Growth;
@@ -96,6 +97,14 @@ class GrowthController extends Controller
     public function ask(Request $request, Adviser $adviser)
     {
         return response()->json($adviser->ask($request->validate(['question' => 'required|string|min:5|max:500'])['question']), 201);
+    }
+
+    /** Spoken or typed orders such as “pause the festive ad”. What stays over is a question. */
+    public function command(Request $request, Commands $commands)
+    {
+        $found = $commands->find($request->validate(['question' => 'required|string|min:5|max:500'])['question'], $request->user()->id);
+
+        return ['approval' => $found['approval']?->id] + $found;
     }
 
     public function forget(Question $question)

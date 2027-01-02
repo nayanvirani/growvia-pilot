@@ -13,6 +13,7 @@ import { ShopHealth } from './Problems';
 import { SalesCards, type Change, type SalesData } from './Sales';
 import { Score, Status, useGoal, AreaTabs } from './shared';
 import { FIGURES, PROVIDERS, type Question, type Run, type Usage } from './types';
+import { Listen } from './voice';
 
 /* ---------- Command Center ---------- */
 type Overview = {
@@ -51,6 +52,7 @@ export function Home() {
                             <Card title="Your day" action={can('workspace.manage') && <Link className="link" to="/settings">Change</Link>}>
                                 <p className="text-[17px]">{d.brief.headline}</p>
                                 {d.brief.todo.length > 0 && <Rows>{d.brief.todo.map((t) => <Line key={t.text} title={t.text}><Button to={t.link} label={`Open: ${t.text}`}>Open</Button></Line>)}</Rows>}
+                                {has('voice') && <Row><Listen text={[d.brief.headline, ...d.brief.todo.map((t) => t.text)].join('. ')} about="your day" /></Row>}
                                 <Mut small>{d.brief.ai ? 'Written by the AI agent this morning from counted figures.' : 'Counted this morning. Sales are those of yesterday.'}</Mut>
                             </Card>
                         )}
@@ -141,6 +143,7 @@ export function Approvals() {
                                 <Row>{counts.high < counts.all && <Button kind="main" busy={now === '/approvals/all'} onClick={() => void all(true)}>Approve all without high risk</Button>}<Button kind="danger" onClick={() => void all(false)}>Reject all</Button></Row>
                             </Card>
                         )}
+                        {counts.all > 1 && show !== 'history' && can('approvals.review') && <Row><Button to="/approvals/one">Go through them one by one</Button></Row>}
                         <Tabs items={[tab('All', 'all', counts.all), tab('Listings', 'listings', counts.listings), tab('Posts and texts', 'posts', counts.posts), tab('Messages', 'messages', counts.messages), tab('Prices', 'prices', counts.prices), ...(counts.ads || show === 'ads' ? [tab('Ads', 'ads', counts.ads)] : []), ...(counts.crm || show === 'crm' ? [tab('HubSpot', 'crm', counts.crm)] : []), ...(counts.later || show === 'later' ? [tab('Later', 'later', counts.later)] : []), tab('History', 'history')]} />
                         {!!list.data.length && show !== 'history' && <Levels />}
                         {show !== 'history' && can('approvals.review') && [...new Set(list.data.map((a) => a.bundle))].map((b) => b && <Bundle key={b} id={b} items={list.data.filter((a) => a.bundle === b)} />)}
@@ -151,6 +154,24 @@ export function Approvals() {
                 )}
             </Load>
         </Page>
+    );
+}
+
+/** One thing at a time, for the phone. The one with the highest risk comes first. */
+export function OneByOne() {
+    const q = useGet<{ counts: Counts; page: Paged<Approval> }>('/approvals');
+    const [left, setLeft] = useState<number[]>([]);
+    return (
+        <Load q={q}>
+            {({ counts, page }) => {
+                const a = page.data.find((x) => !left.includes(x.id));
+                return (
+                    <Page title={a ? `${many(counts.all, 'thing')} to decide` : 'Nothing waits for you'} back={['All approvals', '/approvals']} lead={a ? 'Read it, then say yes, no or later.' : left.length ? 'You left some open. They stay under Approvals.' : 'You decided everything.'}>
+                        {a ? <><Decision key={a.id} a={a} /><Row end><Button onClick={() => setLeft([...left, a.id])}>Leave it open and show the next</Button></Row></> : <Row>{left.length > 0 && <Button onClick={() => setLeft([])}>Show them again</Button>}<Button kind="main" to="/">Go to the start</Button></Row>}
+                    </Page>
+                );
+            }}
+        </Load>
     );
 }
 

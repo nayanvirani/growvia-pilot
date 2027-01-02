@@ -27,6 +27,7 @@ use App\Http\Controllers\Tenant\MarketController;
 use App\Http\Controllers\Tenant\MeetingController;
 use App\Http\Controllers\Tenant\MoneyController;
 use App\Http\Controllers\Tenant\OutlookController;
+use App\Http\Controllers\Tenant\PhoneController;
 use App\Http\Controllers\Tenant\PriceController;
 use App\Http\Controllers\Tenant\ProblemController;
 use App\Http\Controllers\Tenant\ProductController;
@@ -80,6 +81,7 @@ Route::controller(AccountController::class)->group(function () {
         Route::post('/invitations/{token}/accept', 'accept');
         Route::post('/agree', 'agree');
         Route::get('/devices', 'devices');
+        Route::get('/phone/message', [PhoneController::class, 'message']);
         Route::post('/devices/sign-out-others', 'signOutOthers')->middleware('throttle:auth');
         Route::post('/leave/{tenant}', 'leave')->whereNumber('tenant');
         Route::delete('/account', 'destroy')->middleware('throttle:auth');
@@ -90,7 +92,7 @@ Route::post('/browser-errors', [Admin\ErrorController::class, 'browser'])->middl
 Route::post('/workspaces', [WorkspaceController::class, 'store'])->middleware(['auth:web', 'verified']);
 
 /* ---------- workspace ---------- */
-Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['meeting', 'line', 'purchase', 'launch', 'scenario', 'target', 'decision', 'entry', 'idea', 'document', 'problem', 'message', 'picture', 'enquiry', 'review', 'offer', 'competitor', 'test', 'week', 'question', 'fact', 'run', 'approval', 'product', 'store', 'account', 'project', 'lead', 'icp', 'item', 'campaign', 'workflow', 'task', 'user', 'invitation', 'step', 'contact', 'client', 'experiment'])->group(function () {
+Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['device', 'meeting', 'line', 'purchase', 'launch', 'scenario', 'target', 'decision', 'entry', 'idea', 'document', 'problem', 'message', 'picture', 'enquiry', 'review', 'offer', 'competitor', 'test', 'week', 'question', 'fact', 'run', 'approval', 'product', 'store', 'account', 'project', 'lead', 'icp', 'item', 'campaign', 'workflow', 'task', 'user', 'invitation', 'step', 'contact', 'client', 'experiment'])->group(function () {
     Route::controller(HomeController::class)->group(function () {
         Route::get('/home', 'index');
         Route::get('/notices', 'notices');
@@ -149,6 +151,12 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['meeting', '
                 Route::put('/{idea}', 'idea');
             });
         });
+    });
+    Route::controller(PhoneController::class)->middleware('feature:phone')->prefix('phone')->group(function () {
+        Route::get('/', 'index');
+        Route::post('/', 'save');
+        Route::post('/{device}/test', 'test')->middleware('throttle:10,1');
+        Route::delete('/{device}', 'forget');
     });
     Route::controller(MeetingController::class)->middleware(['can.do:content.write', 'feature:meetings'])->prefix('meetings')->group(function () {
         Route::get('/', 'index');
@@ -223,6 +231,7 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['meeting', '
         Route::middleware('feature:ask')->prefix('questions')->group(function () {
             Route::get('/', 'questions');
             Route::post('/', 'ask')->middleware(['can.do:content.write', 'throttle:ai']);
+            Route::post('/command', 'command')->middleware(['can.do:content.write', 'feature:voice', 'throttle:20,1']);
             Route::delete('/{question}', 'forget')->middleware('can.do:content.write');
         });
         Route::get('/knowledge', 'knowledge');

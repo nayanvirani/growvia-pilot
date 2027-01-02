@@ -13,8 +13,8 @@ import { InviteForm } from './Start';
 import { KINDS, LANGUAGES, ROLES, type PlanState, type Usage } from './types';
 
 export function SettingsFrame({ lead, actions, children }: { lead: string; actions?: React.ReactNode; children: React.ReactNode }) {
-    const { can, workspace } = useMe();
-    const tabs: [string, string][] = [['Workspace', '/settings'], ['Team', '/settings/team'], ['Plan and usage', '/settings/plan'], ...(!workspace.client && can('workspace.manage') ? [['Clients', '/settings/clients'] as [string, string]] : []), ['Your account', '/settings/sign-in']];
+    const { can, has, workspace } = useMe();
+    const tabs: [string, string][] = [['Workspace', '/settings'], ['Team', '/settings/team'], ['Plan and usage', '/settings/plan'], ...(!workspace.client && can('workspace.manage') ? [['Clients', '/settings/clients'] as [string, string]] : []), ['Your account', '/settings/sign-in'], ...(has('phone') ? [['On your phone', '/settings/phone'] as [string, string]] : [])];
     if (can('audit.view')) tabs.push(['Activity', '/settings/activity']);
     return <Page title="Settings" lead={lead} actions={actions}><Tabs items={tabs} />{children}</Page>;
 }

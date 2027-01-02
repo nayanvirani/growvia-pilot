@@ -24,6 +24,12 @@ Route::get('/media/{token}/{size}.jpg', MediaController::class)->where(['token' 
 Route::get('/verify-email/{id}/{hash}', [AccountController::class, 'verify'])->middleware(['auth:web', 'signed', 'throttle:10,1'])->name('verification.verify');
 Route::get('/confirm-email/{id}/{hash}', [AccountController::class, 'confirmEmail'])->middleware(['auth:web', 'signed', 'throttle:10,1'])->name('email.confirm');
 
+// Lets a phone keep the workspace side like an app.
+Route::get('/app.webmanifest', fn () => response()->json([
+    'name' => config('app.name'), 'short_name' => mb_substr(config('app.name'), 0, 12), 'id' => '/', 'start_url' => '/', 'scope' => '/', 'display' => 'standalone', 'background_color' => '#ffffff', 'theme_color' => '#17365D',
+    'icons' => array_map(fn ($s) => ['src' => "/icon-{$s}.png", 'sizes' => "{$s}x{$s}", 'type' => 'image/png', 'purpose' => 'any'], [192, 512]),
+], 200, ['Content-Type' => 'application/manifest+json', 'Cache-Control' => 'public, max-age=3600'], JSON_UNESCAPED_SLASHES))->withoutMiddleware('web');
+
 // Two separate browser apps: the platform for super admins and the workspace for tenants.
 Route::view('/admin/{any?}', 'app', ['side' => 'admin'])->where('any', '.*');
 Route::view('/{any?}', 'app', ['side' => 'tenant'])->where('any', '^(?!api/|webhooks/|build/|storage/|media/).*$')->name('login');

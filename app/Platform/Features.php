@@ -31,6 +31,8 @@ class Features
         'documents' => ['Invoices and offers', 'Reading invoices and offers of suppliers on this server, without AI, and taking over the costs'],
         'connected' => ['How things connect', 'Suppliers, places, ads and buyers of one product on one page, and what a late delivery would touch'],
         'meetings' => ['Meeting notes', 'Finding decisions and tasks in meeting notes, which a person then confirms'],
+        'phone' => ['Messages on the phone', 'Messages on phones and computers about problems and approvals, without words passing other companies'],
+        'voice' => ['Talking', 'Asking by voice, answers read aloud, and preparing the pause of an ad by saying it'],
         'rates' => ['One currency', 'Adding up sales in several currencies with the daily rates of the European Central Bank'],
         'plan' => ['Weekly plan', 'A plan for each week with the tasks that help most'],
         'watch' => ['Watching other shops', 'A weekly look at the public pages of chosen shops'],

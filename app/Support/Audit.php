@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Jobs\SendPush;
 use App\Models\Alert;
 use App\Models\AuditLog;
 use App\Models\User;
@@ -25,6 +26,7 @@ class Audit
     public static function alert(string $message, string $level = 'info', ?string $link = null): void
     {
         Alert::create(['message' => mb_substr($message, 0, 250), 'level' => $level, 'link' => $link]);
+        SendPush::about($level === 'info' ? 'small' : 'problems', $message, $link);
     }
 
     /** Runs work whose log entries are signed with the given name. */

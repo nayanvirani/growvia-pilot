@@ -7,6 +7,7 @@ import { day, many, money, number, when } from '../lib/format';
 import { Area, Bar, Button, Card, Field, Grid, Line, Load, Mut, Note, Page, Pill, Row, Rows, Select, Split, Table, Tabs, Tile, type Tone } from '../lib/ui';
 import { useMe } from './me';
 import { Columns } from './Sales';
+import { canTalk, Listen, Talk } from './voice';
 
 /* ---------- the top of the Command Center ---------- */
 type Sum = { currency: string; orders: number; total: number; earlier: number; earlier_orders: number; points: number[] };
@@ -201,11 +202,20 @@ type Answer = { id: number; question: string; created_at: string; user: { name: 
 const IDEAS = ['What changed in the last 30 days?', 'What should I restock?', 'Which products sell worse than before?', 'Which ads bring nothing?'];
 
 export function AskShop() {
-    const { can } = useMe();
+    const { can, has } = useMe();
     const q = useGet<{ items: Answer[]; missing: { what: string; connect: string }[] }>('/questions');
     const { send, now, errors } = useSend();
     const [text, setText] = useState('');
-    const go = (question: string) => send({ path: '/questions', body: { question }, then: () => setText('') });
+    const order = useSend<{ rest: string; approval: number | null; say: string | null }>();
+    const [done, setDone] = useState<{ say: string; approval: number | null } | null>(null);
+    const voice = has('voice');
+    const answer = (question: string) => send({ path: '/questions', body: { question }, then: () => setText('') });
+    // An order such as “pause the festive ad” is prepared first. What is left is the question.
+    const go = (question: string) => {
+        setDone(null);
+        if (!voice || !/\b(pause|stop|start|resume|switch|turn)\b/i.test(question)) return answer(question);
+        order.send({ path: '/questions/command', body: { question }, then: (r) => { if (r.say) setDone({ say: r.say, approval: r.approval }); if (r.rest.length >= 5) answer(r.rest); else setText(''); } });
+    };
     const may = can('content.write');
     return (
         <Page title="Ask about your shop" lead="Ask in your own words. The answer uses only your own figures and says where they come from.">
@@ -222,11 +232,13 @@ export function AskShop() {
                             <Card title="Your question">
                                 <form className="flex flex-col gap-3.5" onSubmit={(e) => { e.preventDefault(); go(text); }}>
                                     <Area label="In your own words" rows={2} value={text} onValue={setText} error={errors.question} placeholder="Why did I sell more this month?" required />
-                                    <Button submit kind="main" busy={now === '/questions'} disabled={text.trim().length < 5}>Ask, 1 credit</Button>
+                                    <Row><Button submit kind="main" busy={now === '/questions' || order.busy} disabled={text.trim().length < 5}>Ask, 1 credit</Button>{voice && <Talk heard={setText} disabled={!!now || order.busy} />}</Row>
+                                    {voice && canTalk() && <Mut small>Your browser turns your voice into text. Some browsers send it to their maker for that. We keep only the words.</Mut>}
                                 </form>
                                 <Row>{IDEAS.map((i) => <Button key={i} disabled={!!now} onClick={() => setText(i)}>{i}</Button>)}</Row>
                             </Card>
                         )}
+                        {done && <Card title={done.approval ? 'Waits for your yes' : 'This needs you'}><p>{done.say}</p>{done.approval ? <Row><Button kind="main" to="/approvals/one">Look at it and decide</Button></Row> : <Row><Button to="/campaigns/ads">Open your ads</Button></Row>}</Card>}
                         {items.map((i) => <Reply key={i.id} i={i} may={may} />)}
                         {!items.length && <Card><Mut>Nobody asked anything yet.</Mut></Card>}
                     </Split>
@@ -238,6 +250,7 @@ export function AskShop() {
 
 function Reply({ i, may }: { i: Answer; may: boolean }) {
     const { send, now } = useSend();
+    const { has } = useMe();
     const a = i.answer;
     return (
         <Card title={i.question}>
@@ -248,6 +261,7 @@ function Reply({ i, may }: { i: Answer; may: boolean }) {
             {(a.known || a.estimate) && <Grid min={220}>{a.known && <div><b>Known from your data</b><p>{a.known}</p></div>}{a.estimate && <div><b>My estimate</b><p>{a.estimate}</p></div>}</Grid>}
             {a.missing.length > 0 && <div><b>What I would need to know</b><ul className="list-disc pl-5">{a.missing.map((m, n) => <li key={n}>{m}</li>)}</ul></div>}
             <Mut small>Source: {a.source || 'your figures'}. Read {when(a.read_at)}{i.user ? `, asked by ${i.user.name}` : ''}.</Mut>
+            {has('voice') && <Row><Listen text={`${a.short} ${a.text}`} about={`the answer to ${i.question}`} /></Row>}
             {may && <Row><Button busy={now === '/tasks'} onClick={() => send({ path: '/tasks', body: { title: i.question.slice(0, 250), details: `${a.short} ${a.text}`.slice(0, 5000) }, say: 'It is in your task list' })}>Make a task from this</Button><Button kind="danger" label={`Delete the answer to ${i.question}`} onClick={() => send({ method: 'DELETE', path: `/questions/${i.id}` })}>Delete</Button></Row>}
         </Card>
     );

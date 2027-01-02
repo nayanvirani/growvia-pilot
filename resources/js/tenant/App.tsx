@@ -73,7 +73,7 @@ const FRAMED = [
     ['/help', page(help, 'Help')], ['/help/ask', page(help, 'Ask')], ['/help/feedback', page(() => import('./Feedback'), 'Feedback')],
     ['/connect/allowed', page(markets, 'Allowed')], ['/connect/uploads', page(markets, 'Uploads')], ['/connect/report/:platform', only('stores.manage', page(markets, 'Report'))],
     ['/connect', page(connect, 'Integrations')], ['/connect/:provider', page(connect, 'Connect')],
-    ['/settings', page(settings, 'Workspace')], ['/settings/team', page(settings, 'Team')], ['/settings/plan', page(settings, 'Plan')], ['/settings/sign-in', page(settings, 'SignInSettings')], ['/settings/activity', only('audit.view', page(settings, 'Activity'))],
+    ['/settings', page(settings, 'Workspace')], ['/settings/team', page(settings, 'Team')], ['/settings/plan', page(settings, 'Plan')], ['/settings/sign-in', page(settings, 'SignInSettings')], ['/settings/phone', page(() => import('./Phone'), 'Phone')], ['/approvals/one', only('approvals.review', page(home, 'OneByOne'))], ['/settings/activity', only('audit.view', page(settings, 'Activity'))],
 ] as const;
 
 export default function App() {

@@ -26,6 +26,7 @@ class SendDailyBriefing extends TenantJob
         } catch (AiException|LimitReached) {
             $brief = $briefing->write($tenant, false); // In the afternoon nobody needs it any more, so it does not wait.
         }
+        SendPush::about('morning', $brief['headline'], '/');
         if ($tenant->daily_brief_mail) {
             Notification::send($tenant->managers()->get(), (new DailyBriefing($tenant->name, $brief))->brandedFor($tenant));
         }

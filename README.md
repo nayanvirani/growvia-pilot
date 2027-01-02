@@ -204,6 +204,14 @@ These pages count and compare. They use no AI.
 - **Connection levels** C1 to C4 (`app/Platform/Levels.php`) are worked out from what each connection can do and the rules of the workspace, never typed in.
 - **Rules of the platforms** (`platform_rules`) are written and dated by a super admin under Providers. They count as old after 180 days.
 
+## On the phone
+
+- The workspace side can be installed (`/app.webmanifest`, `public/icon-*.png`). `public/sw.js` only shows messages and keeps nothing for offline use.
+- **Messages** (`app/Platform/Push.php`, `SendPush`) use Web Push without content. The phone asks `/api/phone/message` for the words with its own sign-in. The server key is made once and kept encrypted in `platform_settings`, group `push`. When it is lost, people must switch messages on again. Only the push services of Google, Mozilla, Apple and Microsoft are called.
+- Messages and the microphone need `https://` (or localhost).
+- Approvals within two minutes become one message. At night messages wait until 7:00 in the time zone of the shop, small news is dropped.
+- **Talking** uses the browser for speech. `app/Growth/Commands.php` understands pausing and starting one ad, and only prepares an approval.
+
 ## Facts and tasks
 
 - An answer to "Is this true?" is kept on the product (`products.facts` and `not_true`), goes into every later request about it, and is not asked again. A shop sync never touches it.
