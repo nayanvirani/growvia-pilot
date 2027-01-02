@@ -105,18 +105,26 @@ class Writer
     /** Prices and sizes must survive a translation. "1,299" and "1.299" are the same number here. */
     public static function numbers(string $before, string $after): array
     {
-        $find = function (string $text): array {
-            $text = strtr($text, array_combine(preg_split('//u', '०१२३४५६७८९૦૧૨૩૪૫૬૭૮૯০১২৩৪৫৬৭৮৯௦௧௨௩௪௫௬௭௮௯౦౧౨౩౪౫౬౭౮౯٠١٢٣٤٥٦٧٨٩', -1, PREG_SPLIT_NO_EMPTY), array_map(strval(...), array_merge(...array_fill(0, 6, range(0, 9))))));
-            preg_match_all('/\d+(?:[.,\x{00A0}\x{202F}]\d+)*/u', $text, $m);
-
-            return array_values(array_unique(array_map(fn ($n) => preg_replace('/\D/', '', $n), $m[0])));
-        };
-        [$old, $new] = [$find($before), $find($after)];
+        [$old, $new] = [self::figures($before), self::figures($after)];
 
         return array_slice([
             ...array_map(fn ($n) => "The number {$n} is missing in the translation", array_diff($old, $new)),
             ...array_map(fn ($n) => "The number {$n} is not in the original text", array_diff($new, $old)),
         ], 0, 5);
+    }
+
+    /** Numbers of a text that its facts do not have. @return list<string> */
+    public static function invented(string $facts, string $text): array
+    {
+        return array_values(array_diff(self::figures($text), self::figures($facts)));
+    }
+
+    private static function figures(string $text): array
+    {
+        $text = strtr($text, array_combine(preg_split('//u', '०१२३४५६७८९૦૧૨૩૪૫૬૭૮૯০১২৩৪৫৬৭৮৯௦௧௨௩௪௫௬௭௮௯౦౧౨౩౪౫౬౭౮౯٠١٢٣٤٥٦٧٨٩', -1, PREG_SPLIT_NO_EMPTY), array_map(strval(...), array_merge(...array_fill(0, 6, range(0, 9))))));
+        preg_match_all('/\d+(?:[.,\x{00A0}\x{202F}]\d+)*/u', $text, $m);
+
+        return array_values(array_unique(array_map(fn ($n) => preg_replace('/\D/', '', $n), $m[0])));
     }
 
     /** @return list<ContentItem> */

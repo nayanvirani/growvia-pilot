@@ -97,8 +97,8 @@ class Approvals
         return $approval;
     }
 
-    /** Only some shops let an app change a price, and only without variants it is clear which one is meant. */
-    public function price(Product $product, float $new, ?int $userId = null, ?string $reason = null, bool $back = false): Approval
+    /** Only some shops let an app change a price. Of a product with variants, one variant is changed at a time. */
+    public function price(Product $product, float $new, ?int $userId = null, ?string $reason = null, bool $back = false, ?string $variant = null): Approval
     {
         $product->loadMissing('store');
         if (! Features::on('prices', $this->context->tenant())) {
@@ -107,20 +107,30 @@ class Approvals
         if (! Markets::takes($product->store, 'prices') || $product->store->status === 'disconnected') {
             throw new UserError('The price of this product cannot be changed from here. Change it in your shop.');
         }
+        $one = null;
         if ($product->variants > 1 || $product->options) {
-            throw new UserError('This product has variants with their own prices. Change them in your shop.');
+            if (! self::variantPrices($product)) {
+                throw new UserError('This product has variants with their own prices. Change them in your shop.');
+            }
+            if ($variant === null) {
+                throw new UserError('This product has variants with their own prices. Change them one by one on the page of the product.');
+            }
+            $one = collect($product->options)->firstWhere('id', $variant) ?? throw new UserError('This variant is no longer in your shop.');
+            $product = (clone $product)->fill(['price' => $one['price'] ?? 0]); // Only to count with. It is never saved.
+        } elseif ($variant !== null) {
+            throw new UserError('This product has no variants.');
         }
         $new = round($new, 2);
         if ($new <= 0 || (float) $product->price <= 0 || $new === round((float) $product->price, 2)) {
             throw new UserError('Enter a new price that is different from the one now.');
         }
         $back || $this->rules->assertPrice($product, $new); // The price from before an offer was fine once.
-        if (Approval::where('action_type', 'change_price')->whereIn('status', ['pending', 'approved', 'waiting', 'executing'])->where('payload->product_id', $product->id)->exists()) {
-            throw new UserError('A new price for this product is already waiting. Decide that one first.');
+        if (Approval::where('action_type', 'change_price')->whereIn('status', ['pending', 'approved', 'waiting', 'executing'])->where('payload->product_id', $product->id)->get(['id', 'payload'])->contains(fn ($a) => ($a->payload['variant'] ?? null) === $variant)) {
+            throw new UserError('A new price for this '.($one ? 'variant' : 'product').' is already waiting. Decide that one first.');
         }
         $left = fn (float $price) => Prices::check($product->replicate()->fill(['price' => $price]), Prices::rules($this->context->tenant()))['margin'] ?? null;
-        $approval = Approval::create(['requested_by' => $userId, 'action_type' => 'change_price', 'risk' => Rules::WORK['prices'], 'needs' => 'store', 'title' => mb_substr("Change the price: {$product->title}", 0, 250), 'reason' => $reason,
-            'payload' => ['product_id' => $product->id, 'currency' => $product->currency, 'before' => (string) $product->price, 'after' => number_format($new, 2, '.', ''), 'margin_before' => $left((float) $product->price), 'margin_after' => $left($new)] + ($back ? ['back' => true] : [])]);
+        $approval = Approval::create(['requested_by' => $userId, 'action_type' => 'change_price', 'risk' => Rules::WORK['prices'], 'needs' => 'store', 'title' => mb_substr("Change the price: {$product->title}".($one ? ", {$one['title']}" : ''), 0, 250), 'reason' => $reason,
+            'payload' => ['product_id' => $product->id, 'currency' => $product->currency, 'before' => (string) $product->price, 'after' => number_format($new, 2, '.', ''), 'margin_before' => $left((float) $product->price), 'margin_after' => $left($new)] + ($back ? ['back' => true] : []) + ($one ? ['variant' => $variant, 'variant_title' => $one['title']] : [])]);
         $approval->refresh();
         Audit::log('approval.requested', $approval->title);
         if ($userId === null && $this->rules->alone($approval)) {
@@ -128,6 +138,12 @@ class Approvals
         }
 
         return $approval;
+    }
+
+    /** Whether the single variants of this product can get a new price from here. */
+    public static function variantPrices(Product $product): bool
+    {
+        return in_array($product->store->platform, ['shopify', 'woocommerce'], true) && ! empty($product->options[0]['id']);
     }
 
     /** Puts a decision off until tomorrow morning. */
@@ -294,7 +310,7 @@ class Approvals
         $id = $approval->payload['product_id'];
         $price = $approval->action_type === 'change_price';
         $newer = Approval::where('action_type', $approval->action_type)->where('status', 'executed')->whereNull('undone_at')->where('payload->product_id', $id)
-            ->where(fn ($q) => $q->where('executed_at', '>', $approval->executed_at)->orWhere(fn ($w) => $w->where('executed_at', $approval->executed_at)->where('id', '>', $approval->id)))->exists();
+            ->where(fn ($q) => $q->where('executed_at', '>', $approval->executed_at)->orWhere(fn ($w) => $w->where('executed_at', $approval->executed_at)->where('id', '>', $approval->id)))->get(['id', 'payload'])->contains(fn ($a) => ($a->payload['variant'] ?? null) === ($approval->payload['variant'] ?? null));
         if ($newer) {
             throw new UserError(($price ? 'This price' : 'This listing').' was changed again later. Undo the newest change first.');
         }
@@ -304,7 +320,7 @@ class Approvals
                 throw new UserError('This is already being undone.');
             }
             $undo = Approval::create([
-                'action_type' => $price ? 'change_price' : 'restore_product', 'risk' => 3, 'title' => mb_substr(($price ? 'Put back the old price: ' : 'Put back the old text: ').(Product::find($id)?->title ?? $approval->title), 0, 250), 'requested_by' => Audit::userId(), 'reviewed_by' => Audit::userId(), 'reviewed_at' => now(), 'status' => 'approved',
+                'action_type' => $price ? 'change_price' : 'restore_product', 'risk' => 3, 'title' => mb_substr(($price ? 'Put back the old price: ' : 'Put back the old text: ').(Product::find($id)?->title ?? $approval->title).(isset($approval->payload['variant_title']) ? ", {$approval->payload['variant_title']}" : ''), 0, 250), 'requested_by' => Audit::userId(), 'reviewed_by' => Audit::userId(), 'reviewed_at' => now(), 'status' => 'approved',
                 'payload' => $price ? ['undoes' => $approval->id, 'before' => $approval->payload['after'], 'after' => $approval->payload['before'], 'margin_before' => $approval->payload['margin_after'], 'margin_after' => $approval->payload['margin_before']] + $approval->payload : ['product_id' => $id, 'undoes' => $approval->id, 'before' => $approval->payload['changes'], 'changes' => array_map(Stores::plain(...), $approval->original)],
             ]);
             Audit::log('approval.undone', $approval->title);
@@ -551,19 +567,28 @@ class Approvals
     {
         $product = Product::with('store.integration')->find($approval->payload['product_id']) ?? throw new UserError('The product no longer exists.');
         [$before, $after] = [(float) $approval->payload['before'], (float) $approval->payload['after']];
-        $now = $this->stores->price($product);
+        $variant = $approval->payload['variant'] ?? null;
+        $now = $this->stores->price($product, $variant);
         if (abs($now - $after) >= 0.005) { // Equal means that an earlier try got through.
             if (abs($now - $before) >= 0.005) {
                 throw new UserError('The price in your store is not the one this was made for. Somebody may have changed it, so nothing was changed.');
             }
             // The owner may have set stricter limits since this was asked. Putting an old price back is always allowed.
             if (! isset($approval->payload['undoes']) && empty($approval->payload['back'])) {
-                $this->rules->assertPrice($product->fill(['price' => $now]), $after);
+                $this->rules->assertPrice((clone $product)->fill(['price' => $now]), $after);
             }
-            $this->stores->setPrice($product, $after);
+            $this->stores->setPrice($product, $after, $variant);
         }
         $approval->update(['original' => isset($approval->payload['undoes']) ? null : ['price' => $approval->payload['before']]]);
-        $product->update(['price' => $after]);
+        if ($variant === null) {
+            $product->update(['price' => $after]);
+
+            return;
+        }
+        $options = array_map(fn ($o) => ($o['id'] ?? null) === $variant ? ['price' => number_format($after, 2, '.', '')] + $o : $o, $product->options ?? []);
+        // Shopify shows the price of the first variant, WooCommerce the lowest one.
+        $prices = array_filter(array_column($options, 'price'), is_numeric(...));
+        $product->update(['options' => $options, 'price' => $prices ? ($product->store->platform === 'shopify' ? $options[0]['price'] : min($prices)) : $product->price]);
     }
 
     private function restoreProduct(Approval $approval): void

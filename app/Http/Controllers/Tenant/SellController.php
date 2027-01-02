@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Tenant;
 use App\Growth\Promotions;
 use App\Growth\Returns;
 use App\Growth\Reviews;
+use App\Growth\Sending;
 use App\Growth\Visibility;
 use App\Http\Controllers\Controller;
 use App\Models\Product;
@@ -62,6 +63,19 @@ class SellController extends Controller
     public function exportReturns(Returns $returns)
     {
         return Csv::download('returns.csv', ['product', 'shop', 'sold_90_days', 'returned_90_days', 'returned_percent'], array_map(fn ($r) => [$r['title'], $r['store'], $r['sold'], $r['back'], $r['rate']], $returns->products()));
+    }
+
+    public function sending(Sending $sending)
+    {
+        return $sending->overview();
+    }
+
+    /** How fast the shop promises to send, for orders without a day of their own. */
+    public function saveSending(Request $request, Sending $sending, TenantContext $context)
+    {
+        $context->tenant()->update($request->validate(['send_days' => 'present|nullable|integer|min:1|max:60']));
+
+        return $sending->overview();
     }
 
     /* ---------- offers ---------- */

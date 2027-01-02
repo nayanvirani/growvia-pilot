@@ -12,9 +12,12 @@ class TenantContext
 
     private ?string $role = null;
 
-    public function set(?Tenant $tenant, ?string $role = null): void
+    /** @var list<string>|null What an owner chose for this person instead of the role. */
+    private ?array $own = null;
+
+    public function set(?Tenant $tenant, ?string $role = null, ?array $own = null): void
     {
-        [$this->tenant, $this->role] = [$tenant, $role];
+        [$this->tenant, $this->role, $this->own] = [$tenant, $role, $own];
     }
 
     public function tenant(): Tenant
@@ -34,20 +37,26 @@ class TenantContext
 
     public function can(string $ability): bool
     {
-        $abilities = config('growvia.roles')[$this->role] ?? [];
+        $abilities = self::abilities($this->role, $this->own);
 
         return in_array('*', $abilities, true) || in_array($ability, $abilities, true);
+    }
+
+    /** Owners can always do everything. */
+    public static function abilities(?string $role, ?array $own): array
+    {
+        return $own === null || $role === 'owner' ? config('growvia.roles')[$role] ?? [] : $own;
     }
 
     /** Runs a callback as a workspace, then restores whatever was active before. */
     public function run(Tenant $tenant, callable $callback): mixed
     {
-        [$previousTenant, $previousRole] = [$this->tenant, $this->role];
+        $previous = [$this->tenant, $this->role, $this->own];
         $this->set($tenant);
         try {
             return $callback();
         } finally {
-            $this->set($previousTenant, $previousRole);
+            $this->set(...$previous);
         }
     }
 }

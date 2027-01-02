@@ -46,7 +46,7 @@ class EnquiryController extends Controller
         // An address or a number is stored encrypted, so earlier enquiries are found by the company.
         $earlier = $enquiry->company ? Enquiry::where('company', $enquiry->company)->where('received_at', '<', $enquiry->received_at)->whereKeyNot($enquiry->id)->count() : null;
 
-        return $this->row($enquiry) + $enquiry->only(['email', 'phone', 'reasons', 'answer', 'to_check', 'answered_at', 'lead_id']) + ['earlier' => $earlier];
+        return $this->row($enquiry) + $enquiry->only(['email', 'phone', 'reasons', 'answer', 'to_check', 'answered_at', 'lead_id']) + ['earlier' => $earlier, 'too_few' => Enquiries::tooFew($enquiry)];
     }
 
     public function store(Request $request)

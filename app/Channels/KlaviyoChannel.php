@@ -122,10 +122,10 @@ class KlaviyoChannel implements Channel, SendsToGroups
         foreach ($this->api($account, 'get', '/api/campaigns?filter='.rawurlencode("equals(messages.channel,'email')").'&sort=-created_at')['data'] ?? [] as $c) {
             $names[$c['id']] = $c['attributes']['definition']['name'] ?? $c['attributes']['name'] ?? 'Untitled';
         }
-        $rows = $this->api($account, 'post', '/api/campaign-values-reports', ['data' => ['type' => 'campaign-values-report', 'attributes' => ['statistics' => ['recipients', 'opens_unique', 'clicks_unique', 'unsubscribe_uniques'], 'timeframe' => ['key' => 'last_30_days'], 'conversion_metric_id' => $order['id'], 'group_by' => ['campaign_id', 'campaign_message_id', 'send_channel'], 'filter' => "equals(send_channel,'email')"]]])['data']['attributes']['results'] ?? [];
+        $rows = $this->api($account, 'post', '/api/campaign-values-reports', ['data' => ['type' => 'campaign-values-report', 'attributes' => ['statistics' => ['recipients', 'opens_unique', 'clicks_unique', 'unsubscribe_uniques', 'bounced_or_failed', 'spam_complaints'], 'timeframe' => ['key' => 'last_30_days'], 'conversion_metric_id' => $order['id'], 'group_by' => ['campaign_id', 'campaign_message_id', 'send_channel'], 'filter' => "equals(send_channel,'email')"]]])['data']['attributes']['results'] ?? [];
 
         return array_map(fn ($r) => ['source' => 'klaviyo', 'campaign_name' => $names[$r['groupings']['campaign_id'] ?? ''] ?? 'Untitled', 'figures' => [
-            'sent' => (int) ($r['statistics']['recipients'] ?? 0), 'opens' => (int) ($r['statistics']['opens_unique'] ?? 0), 'clicks' => (int) ($r['statistics']['clicks_unique'] ?? 0), 'unsubscribed' => (int) ($r['statistics']['unsubscribe_uniques'] ?? 0),
+            'sent' => (int) ($r['statistics']['recipients'] ?? 0), 'opens' => (int) ($r['statistics']['opens_unique'] ?? 0), 'clicks' => (int) ($r['statistics']['clicks_unique'] ?? 0), 'unsubscribed' => (int) ($r['statistics']['unsubscribe_uniques'] ?? 0), 'bounced' => (int) ($r['statistics']['bounced_or_failed'] ?? 0), 'complaints' => (int) ($r['statistics']['spam_complaints'] ?? 0),
         ]], $rows);
     }
 

@@ -58,6 +58,23 @@ class Social
         }
     }
 
+    /** For channels that only tell figures. Old posts hardly change, so they keep what they have. */
+    public function figures(ChannelAccount $account, ShowsResults $channel): void
+    {
+        if (! Features::on('social', $this->context->tenant())) {
+            return;
+        }
+        $items = ContentItem::where('status', 'published')->whereNotNull('external_url')->where('published_at', '>=', now()->subDays(self::DAYS))->latest('published_at')->limit(300)->get()
+            ->filter(fn ($i) => (int) ($i->destination['account_id'] ?? 0) === $account->id)->take(50);
+        $found = $items->isEmpty() ? [] : $channel->figures($account, $items->map(fn ($i) => ['url' => $i->external_url, 'target' => (string) ($i->destination['target'] ?? '')])->values()->all());
+        foreach ($items as $item) {
+            if ($f = $found[$item->external_url] ?? null) {
+                $item->timestamps = false; // Figures are no change of the text.
+                $item->update(['results' => $f + ['at' => now()->toIso8601String()]]);
+            }
+        }
+    }
+
     /** @return array<string, int> Address of a post => our text */
     private function results(ChannelAccount $account, Talks $channel, string $target, array $posts): array
     {

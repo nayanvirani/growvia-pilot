@@ -59,7 +59,7 @@ class ProductController extends Controller
     public function show(Product $product, TenantContext $context)
     {
         return $product->load('store:id,name,platform,status,mode')->toArray() + [
-            'price_goes' => Markets::takes($product->store, 'prices'),
+            'price_goes' => Markets::takes($product->store, 'prices'), 'variant_prices' => Markets::takes($product->store, 'prices') && Approvals::variantPrices($product),
             'checks' => Catalog::score($product)['checks'],
             'missing_words' => Keywords::missing($product),
             'prices' => ['ready' => $context->tenant()->pricing !== null, 'rules' => $rules = Prices::rules($context->tenant()), 'check' => Prices::check($product, $rules)],

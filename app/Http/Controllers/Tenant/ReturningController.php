@@ -5,9 +5,11 @@ namespace App\Http\Controllers\Tenant;
 use App\Ai\Writer;
 use App\Contacts\AutoMails;
 use App\Contacts\GroupMails;
+use App\Contacts\MailHealth;
 use App\Contacts\Returning;
 use App\Http\Controllers\Controller;
 use App\Jobs\SyncStore;
+use App\Models\ChannelAccount;
 use App\Models\Store;
 use App\Models\SyncRun;
 use App\Platform\Providers;
@@ -20,6 +22,12 @@ use Illuminate\Validation\Rule;
 class ReturningController extends Controller
 {
     public function __construct(private TenantContext $context) {}
+
+    /** Whether the e-mails of Mailchimp and Klaviyo arrive. */
+    public function arrive()
+    {
+        return ['connected' => ChannelAccount::whereIn('provider', ['mailchimp', 'klaviyo'])->where('status', 'connected')->exists(), 'mail' => MailHealth::show()];
+    }
 
     public function index(Returning $returning, GroupMails $mails)
     {

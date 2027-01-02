@@ -10,7 +10,7 @@ import { Score } from './shared';
 import { leadTabs } from './stage';
 
 type Small = { id: number; source: 'indiamart' | 'website' | 'hand'; kind: string | null; company: string | null; name: string | null; city: string | null; country: string | null; product: string | null; text: string; score: number; status: string; received_at: string; label: 'large' | 'good' | 'unclear' };
-type Full = Small & { email: string | null; phone: string | null; reasons: { label: string; points: number; max: number }[] | null; answer: string | null; to_check: string[] | null; answered_at: string | null; lead_id: number | null; earlier: number | null };
+type Full = Small & { email: string | null; phone: string | null; reasons: { label: string; points: number; max: number }[] | null; answer: string | null; to_check: string[] | null; answered_at: string | null; lead_id: number | null; earlier: number | null; too_few: number | null };
 type State = { page: Paged<Small>; counts: Record<string, number>; indiamart: { ready: boolean; status: string | null; synced_at: string | null }; form: boolean };
 
 const SOURCE = { indiamart: 'IndiaMART', website: 'Contact form', hand: 'Added by hand' };
@@ -84,6 +84,7 @@ function One({ e }: { e: Full }) {
                         <Rows>
                             {e.company && e.name && <Line title="Name" text={e.name} />}
                             <Line title="Contact" text={contact.length ? <span className="flex flex-col gap-1 [overflow-wrap:anywhere]">{contact.map((c, i) => <span key={i}>{c}</span>)}</span> : 'Not given'} />
+                            {e.too_few !== null && <Line title="Asks for less than your smallest order" text={`Your smallest order is ${number(e.too_few)} pieces. The draft says so.`} />}
                             {e.earlier !== null && <Line title={e.earlier ? many(e.earlier, 'earlier enquiry', 'earlier enquiries') : 'First enquiry'} />}
                         </Rows>
                         {e.lead_id ? <Button to={`/leads/${e.lead_id}`}>Open in the Lead Finder</Button> : edit && <Button busy={now === `${path}/lead`} onClick={() => send({ path: `${path}/lead`, then: (r) => { toast('Moved to the Lead Finder'); go(`/leads/${r.lead_id}`); } })}>Move to the Lead Finder</Button>}

@@ -4,6 +4,7 @@ namespace App\Channels;
 
 use App\Catalog\ProductPages;
 use App\Contacts\GroupMails;
+use App\Contacts\MailHealth;
 use App\Growth\Ads;
 use App\Growth\SearchWords;
 use App\Jobs\SyncChannel;
@@ -117,6 +118,9 @@ class Channels
                 return;
             }
             $rows = array_map(fn ($r) => ['tenant_id' => $account->tenant_id, 'channel_account_id' => $account->id, 'source' => $r['source'], 'campaign_name' => mb_substr($r['campaign_name'], 0, 250), 'figures' => json_encode($r['figures']), 'created_at' => $now, 'updated_at' => $now], $channel->metrics($account));
+            if ($channel instanceof ShowsResults) {
+                rescue(fn () => app(Social::class)->figures($account, $channel)); // An extra: publishing works without it.
+            }
             if ($channel instanceof GoogleChannel && ! empty($account->selected['analytics'])) {
                 ProductPages::visits($channel->pages($account));
                 rescue(fn () => $account->update(['funnel' => $channel->funnel($account)])); // An extra: the other figures count without it.
@@ -145,6 +149,9 @@ class Channels
                 $channel instanceof AmazonAdsChannel && $this->instead($rows);
                 $account->update(['synced_at' => now(), 'reports' => null]);
             });
+            if ($channel instanceof SendsToGroups) {
+                rescue(fn () => MailHealth::warn());
+            }
             if ($channel instanceof Talks) {
                 app(Social::class)->read($account, $channel);
             }

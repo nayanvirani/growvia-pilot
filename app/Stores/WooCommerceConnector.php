@@ -11,7 +11,7 @@ use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
 use Illuminate\Http\Request;
 
-class WooCommerceConnector implements Connector, PriceWriter, ReadsReviews
+class WooCommerceConnector implements Connector, ReadsReviews, VariantPrices
 {
     private const PER_PAGE = 50;
 
@@ -77,11 +77,32 @@ class WooCommerceConnector implements Connector, PriceWriter, ReadsReviews
         if (! in_array($p['type'] ?? 'simple', ['simple', 'external'], true)) {
             throw new ConnectorException('This product has variants with their own prices. Change them in your shop.', 'validation');
         }
+
+        return self::regular($p);
+    }
+
+    private static function regular(array $p): float
+    {
         if (($p['sale_price'] ?? '') !== '') {
             throw new ConnectorException('This product has a sale price. Change it in your shop, so that the sale stays right.', 'validation');
         }
 
         return (float) ($p['regular_price'] ?? $p['price'] ?? 0);
+    }
+
+    public function readVariantPrice(Integration $integration, Product $product, string $variant): float
+    {
+        return self::regular($this->request($integration, 'get', self::variant($product, $variant), ['_fields' => 'id,price,regular_price,sale_price'])->json());
+    }
+
+    public function writeVariantPrice(Integration $integration, Product $product, string $variant, string $price): void
+    {
+        $this->request($integration, 'put', self::variant($product, $variant), ['regular_price' => $price]);
+    }
+
+    private static function variant(Product $product, string $variant): string
+    {
+        return 'products/'.rawurlencode($product->external_id).'/variations/'.(int) $variant;
     }
 
     public function writePrice(Integration $integration, Product $product, string $price): void
@@ -185,6 +206,7 @@ class WooCommerceConnector implements Connector, PriceWriter, ReadsReviews
         }
         $rows = $this->request($integration, 'get', 'products/'.(int) $p['id'].'/variations', ['per_page' => 100])->json();
         $options = array_map(fn ($v) => [
+            'id' => (string) $v['id'],
             'title' => implode(' / ', array_filter(array_column($v['attributes'] ?? [], 'option'))) ?: "Variant {$v['id']}",
             'sku' => ($v['sku'] ?? '') ?: null, 'price' => is_numeric($v['price'] ?? null) ? $v['price'] : null, 'stock' => $v['stock_quantity'] ?? null,
         ], $rows);
@@ -203,6 +225,8 @@ class WooCommerceConnector implements Connector, PriceWriter, ReadsReviews
             'currency' => $o['currency'] ?? 'INR',
             'status' => $o['status'] ?? 'unknown',
             'placed_at' => isset($o['date_created_gmt']) ? $o['date_created_gmt'].'Z' : null,
+            // A shop marks an order as completed when it leaves.
+            'sent_at' => ($o['status'] ?? '') === 'completed' && ! empty($o['date_completed_gmt']) ? $o['date_completed_gmt'].'Z' : null,
             'email' => $o['billing']['email'] ?? null,
             'country' => ($o['shipping']['country'] ?? '') ?: ($o['billing']['country'] ?? null),
             'lines' => array_map(fn ($l) => ['product_ref' => empty($l['product_id']) ? null : (string) $l['product_id'], 'title' => ($l['parent_name'] ?? null) ?: ($l['name'] ?? 'Product'), 'quantity' => (int) ($l['quantity'] ?? 1), 'total' => $l['total'] ?? 0], $o['line_items'] ?? []),

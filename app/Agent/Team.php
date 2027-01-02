@@ -23,7 +23,7 @@ class Team
 {
     /** steps: of an agent run. tasks: as they are counted in AiUsage. waits: approvals that come from this one. */
     private const MEMBERS = [
-        'strategist' => ['Strategist', 'Plans your week, campaigns and reports', ['plan', 'results', 'campaigns', 'automations'], ['week_plan', 'goal', 'weekly_report', 'campaigns', 'experiments', 'automation'], [], '/week'],
+        'strategist' => ['Strategist', 'Plans your week, campaigns and reports', ['plan', 'results', 'campaigns', 'automations'], ['week_plan', 'goal', 'weekly_report', 'briefing', 'campaigns', 'experiments', 'automation'], [], '/week'],
         'researcher' => ['Market researcher', 'Learns your shop, finds countries, buyer words and similar shops', ['business', 'brand', 'market', 'keywords', 'competitors', 'research'], ['understand', 'research', 'search', 'facts'], [], '/research'],
         'watcher' => ['Competitor watcher', 'Tells you what similar shops change', [], [], [], '/research/shops'],
         'google' => ['Google specialist', 'Checks titles, descriptions and whether pages can be found', [], [], [], '/research/google'],

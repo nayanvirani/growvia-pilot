@@ -60,7 +60,7 @@ class MailchimpChannel implements Channel, SendsToGroups
     {
         $reports = $this->api($account, 'get', '/reports', ['count' => 200, 'since_send_time' => now()->subDays(30)->toIso8601String()])['reports'] ?? [];
 
-        return array_map(fn ($r) => ['source' => 'mailchimp', 'campaign_name' => $r['campaign_title'] ?? $r['subject_line'] ?? 'Untitled', 'figures' => ['sent' => (int) $r['emails_sent'], 'opens' => (int) ($r['opens']['unique_opens'] ?? 0), 'clicks' => (int) ($r['clicks']['unique_clicks'] ?? 0), 'unsubscribed' => (int) ($r['unsubscribed'] ?? 0)]], $reports);
+        return array_map(fn ($r) => ['source' => 'mailchimp', 'campaign_name' => $r['campaign_title'] ?? $r['subject_line'] ?? 'Untitled', 'figures' => ['sent' => (int) $r['emails_sent'], 'opens' => (int) ($r['opens']['unique_opens'] ?? 0), 'clicks' => (int) ($r['clicks']['unique_clicks'] ?? 0), 'unsubscribed' => (int) ($r['unsubscribed'] ?? 0), 'bounced' => (int) array_sum(array_intersect_key($r['bounces'] ?? [], ['hard_bounces' => 1, 'soft_bounces' => 1, 'syntax_errors' => 1])), 'complaints' => (int) ($r['abuse_reports'] ?? 0)]], $reports);
     }
 
     public function group(ChannelAccount $account, string $audience, string $name, array $people): string

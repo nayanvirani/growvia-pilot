@@ -6,7 +6,7 @@ use App\Models\ChannelAccount;
 use App\Stores\ApiCalls;
 use App\Stores\ConnectorException;
 
-class PinterestChannel implements Channel
+class PinterestChannel implements Channel, ShowsResults
 {
     use ApiCalls;
 
@@ -47,6 +47,30 @@ class PinterestChannel implements Channel
         ])));
 
         return "https://www.pinterest.com/pin/{$json['id']}/";
+    }
+
+    /** Pinterest gives the figures of one Pin at a time, so only the newest are read. */
+    public function figures(ChannelAccount $account, array $posts): array
+    {
+        $list = [];
+        foreach (array_slice($posts, 0, 20) as $p) {
+            if (! preg_match('#/pin/(\d+)/?$#D', $p['url'], $m)) {
+                continue;
+            }
+            try {
+                $all = $this->call('Pinterest', fn ($http) => $http->withToken($this->accessToken($account))->get($this->url("/pins/{$m[1]}/analytics"), ['start_date' => now()->utc()->subDays(89)->toDateString(), 'end_date' => now()->utc()->toDateString(), 'metric_types' => 'IMPRESSION,SAVE,TOTAL_COMMENTS,TOTAL_REACTIONS']))['all'] ?? [];
+            } catch (ConnectorException $e) {
+                if ($e->type !== 'validation') {
+                    throw $e;
+                }
+
+                continue; // Deleted on Pinterest. The others still count.
+            }
+            $n = ($all['lifetime_metrics'] ?? []) + ($all['summary_metrics'] ?? []);
+            $list[$p['url']] = ['likes' => (int) ($n['TOTAL_REACTIONS'] ?? 0), 'comments' => (int) ($n['TOTAL_COMMENTS'] ?? 0), 'shares' => (int) ($n['SAVE'] ?? 0), 'reach' => isset($n['IMPRESSION']) ? (int) $n['IMPRESSION'] : null];
+        }
+
+        return $list;
     }
 
     public function metrics(ChannelAccount $account): array

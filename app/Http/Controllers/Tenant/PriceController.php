@@ -46,9 +46,9 @@ class PriceController extends Controller
 
     public function change(Request $request, Approvals $approvals, Product $product)
     {
-        $price = $request->validate(['price' => 'required|numeric|between:0.01,99999999'])['price'];
+        $data = $request->validate(['price' => 'required|numeric|between:0.01,99999999', 'variant' => 'nullable|string|max:190']);
 
-        return response()->json($approvals->price($product, (float) $price, $request->user()->id)->only(['id']), 201);
+        return response()->json($approvals->price($product, (float) $data['price'], $request->user()->id, variant: $data['variant'] ?? null)->only(['id']), 201);
     }
 
     public function costs(Request $request)

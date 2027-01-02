@@ -5,7 +5,8 @@ import { Button, Card, Field, Grid, Mut, Row, Select, Table } from '../lib/ui';
 import { Score } from './shared';
 
 type Line = { currency: string; orders: number; total: number; earlier: number; earlier_orders: number; points: number[] };
-export type SalesData = { comparable: boolean; days: number; step: number; dates: string[]; currencies: Line[]; from: string; to: string; refunds: { currency: string; total: number; cases: number }[] | null; best: { id: number | null; title: string; score: number | null; units: number; total: number; currency: string }[] };
+type Together = { currency: string; choices: string[]; day: string; orders: number; total: number; earlier: number; points: number[]; left_out: string[] };
+export type SalesData = { together?: Together | null; comparable: boolean; days: number; step: number; dates: string[]; currencies: Line[]; from: string; to: string; refunds: { currency: string; total: number; cases: number }[] | null; best: { id: number | null; title: string; score: number | null; units: number; total: number; currency: string }[] };
 export type Change = { id: number; title: string; changed_at: string; days: number; before: number | null; after: number };
 
 const today = () => new Date().toLocaleDateString('en-CA');
@@ -71,10 +72,20 @@ function Filters({ sales, brands, stores }: { sales: SalesData } & Choice) {
 
 export function SalesCards({ sales, changes, ...choice }: { sales: SalesData; changes: Change[] } & Choice) {
     const branded = sales.refunds === null;
+    const [params, setParams] = useSearchParams();
+    const all = sales.together;
     return (
         <>
             <Card title="Sales">
                 <Filters key={`${sales.from}${sales.to}`} sales={sales} {...choice} />
+                {all && (
+                    <div className="border-line flex flex-col gap-3 rounded-xl border p-4">
+                        <div><b>All currencies together</b><p><span className="text-[32px] leading-tight font-bold">About {money(all.total, all.currency)}</span></p><p>{many(all.orders, 'order')}. {sales.comparable ? compare(all.total, all.earlier) : 'Your orders do not go back far enough to compare yet'}.</p></div>
+                        {all.orders > 0 && <Columns key={`${sales.from}${sales.to}${all.currency}`} dates={sales.dates} points={all.points} step={sales.step} currency={all.currency} />}
+                        <Grid min={200}><Select label="Add up in" value={all.currency} onValue={(v) => { const p = new URLSearchParams(params); p.set('in', v); setParams(p); }} options={all.choices.map((c): [string, string] => [c, c])} /></Grid>
+                        <Mut small>Worked out with the rates of the European Central Bank from {day(all.day)}, also for older orders. Your bank uses other rates.{all.left_out.length > 0 && ` Without ${all.left_out.join(', ')}, because there is no rate for it.`}</Mut>
+                    </div>
+                )}
                 {sales.currencies.filter((c) => c.orders || c.earlier_orders).map((c) => (
                     <div key={c.currency} className="flex flex-col gap-3">
                         <div><span className="text-[32px] leading-tight font-bold">{money(c.total, c.currency)}</span><p>{many(c.orders, 'order')}. {sales.comparable ? compare(c.total, c.earlier) : 'Your orders do not go back far enough to compare yet'}.</p></div>

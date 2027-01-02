@@ -11,7 +11,7 @@ use Illuminate\Http\Client\Response;
 use Illuminate\Support\Sleep;
 
 /** Posts on a company Page in LinkedIn. */
-class LinkedInChannel implements Channel
+class LinkedInChannel implements Channel, ShowsResults
 {
     use ApiCalls;
 
@@ -72,6 +72,28 @@ class LinkedInChannel implements Channel
         $this->accessToken($account); // So that a connection that ended is noticed.
 
         return [];
+    }
+
+    public function figures(ChannelAccount $account, array $posts): array
+    {
+        $list = $pages = [];
+        foreach ($posts as $p) {
+            if (preg_match('#/feed/update/(urn:li:share:\d+)/?$#D', $p['url'], $m) && str_starts_with($p['target'], 'urn:li:organization:')) {
+                $pages[$p['target']][$m[1]] = $p['url'];
+            }
+        }
+        $token = $this->accessToken($account);
+        foreach ($pages as $page => $shares) {
+            // The brackets and commas of this address must stay as they are.
+            $query = 'q=organizationalEntity&organizationalEntity='.rawurlencode($page).'&shares=List('.implode(',', array_map(rawurlencode(...), array_keys($shares))).')';
+            $rows = array_column($this->call('LinkedIn', fn ($http) => $this->headers($http, $token)->get(self::API.'/organizationalEntityShareStatistics?'.$query))['elements'] ?? [], 'totalShareStatistics', 'share');
+            foreach ($shares as $urn => $url) {
+                $s = $rows[$urn] ?? []; // LinkedIn leaves out posts that nobody saw yet.
+                $list[$url] = ['likes' => max(0, (int) ($s['likeCount'] ?? 0)), 'comments' => (int) ($s['commentCount'] ?? 0), 'shares' => (int) ($s['shareCount'] ?? 0), 'reach' => (int) ($s['uniqueImpressionsCount'] ?? $s['impressionCount'] ?? 0)];
+            }
+        }
+
+        return $list;
     }
 
     /** LinkedIn reads some signs as commands. Hashtags have a form of their own. */

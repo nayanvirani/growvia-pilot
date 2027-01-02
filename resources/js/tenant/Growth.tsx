@@ -64,7 +64,7 @@ function Briefing({ today, plan }: { today: Said; plan: boolean }) {
     const q = useGet<Said>(days === 1 ? null : `/growth/briefing?days=${days}`);
     const rows = (list: Said) => <Rows>{list.map((b) => <Line key={b.label} title={b.label} text={b.text}>{b.link && (b.link[1] !== '/week' || plan) && <Button to={b.link[1]} label={`${b.link[0]}: ${b.label}`}>{b.link[0]}</Button>}</Line>)}</Rows>;
     return (
-        <Card title="Your briefing">
+        <Card title="What stands out">
             <Row>{([[1, 'Today'], [7, 'Last 7 days'], [30, 'Last 30 days']] as [number, string][]).map(([n, name]) => <Button key={n} kind={n === days ? 'main' : 'plain'} onClick={() => setDays(n)}>{name}</Button>)}</Row>
             {days === 1 ? rows(today) : <Load q={q}>{rows}</Load>}
             <Mut small>Counted from your figures. No AI credits are used for it.</Mut>

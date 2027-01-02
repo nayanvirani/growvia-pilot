@@ -7,6 +7,7 @@ use App\Ai\Prompts;
 use App\Ai\Writer;
 use App\Catalog\Matches;
 use App\Models\Enquiry;
+use App\Models\Icp;
 use App\Models\Lead;
 use App\Models\Product;
 use App\Stores\Stores;
@@ -111,17 +112,26 @@ class Enquiries
         };
     }
 
+    /** Our smallest order, when this buyer asks for less. With several ideal customers the smallest of them counts. */
+    public static function tooFew(Enquiry $e): ?int
+    {
+        $pieces = self::pieces($e->text);
+        $least = $pieces ? (int) Icp::min('min_order') : 0;
+
+        return $pieces < $least ? $least : null;
+    }
+
     /** A draft to copy. The AI never sees who asked: names, addresses and numbers are taken out first. */
     public function answer(Enquiry $e): Enquiry
     {
         $products = $this->matching($e);
         $known = json_encode([$products, $e->text], JSON_UNESCAPED_UNICODE);
-        $request = $this->prompts->enquiry(['asked' => $this->hidden($e), 'product' => $e->product, 'country' => $e->country, 'city' => $e->city], $products, self::label($e) === 'unclear');
+        $request = $this->prompts->enquiry(['asked' => $this->hidden($e), 'product' => $e->product, 'country' => $e->country, 'city' => $e->city], $products, self::label($e) === 'unclear', self::tooFew($e));
         $body = trim($this->ai->run($request)->data['body']);
         $facts = $known.$request->prompt;
-        $check = array_values(array_filter(Writer::numbers($facts, $body), fn ($w) => str_contains($w, 'is not in')));
+        $check = Writer::invented($facts, $body);
         $body = str_replace('[name]', $e->name ?: ($e->company ?: 'Sir or Madam'), $body);
-        $e->update(['answer' => $body, 'to_check' => array_map(fn ($w) => preg_replace('/ is not in the original text$/', ' is not in your facts or in the enquiry', $w), $check) ?: null]);
+        $e->update(['answer' => $body, 'to_check' => array_map(fn ($n) => "The number {$n} is not in your facts or in the enquiry", array_slice($check, 0, 5)) ?: null]);
 
         return $e;
     }

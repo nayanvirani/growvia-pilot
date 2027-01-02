@@ -73,7 +73,7 @@ class OAuthController extends Controller
         if ($tenant?->status !== 'active') {
             throw new UserError('You no longer have access to that workspace.');
         }
-        $this->context->set($tenant, $tenant->pivot->role);
+        $this->context->set($tenant, $tenant->pivot->role, $tenant->pivot->abilities);
         if (! $this->context->can('stores.manage')) {
             throw new UserError('Your role does not allow connecting accounts.');
         }

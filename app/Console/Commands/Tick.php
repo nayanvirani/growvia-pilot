@@ -15,6 +15,7 @@ use App\Jobs\RepeatResearch;
 use App\Jobs\RunAgent;
 use App\Jobs\RunWorkflow;
 use App\Jobs\SendAutoMails;
+use App\Jobs\SendDailyBriefing;
 use App\Jobs\SendWeeklyReport;
 use App\Jobs\SyncChannel;
 use App\Jobs\WatchCompetitor;
@@ -42,7 +43,9 @@ use App\Notifications\ApprovalsWaiting;
 use App\Platform\Providers;
 use App\Platform\Trouble;
 use App\Platform\Watch;
+use App\Reports\Briefing;
 use App\Reports\Progress;
+use App\Reports\Rates;
 use App\Reports\Unusual;
 use App\Stores\Stores;
 use App\Support\UserError;
@@ -137,6 +140,15 @@ class Tick extends Command
 
         if ($this->option('sync')) {
             rescue(fn () => Watch::mail());
+            rescue(fn () => Rates::refresh(), report: false);
+            foreach ((clone $usable)->whereNotNull('onboarded_at')->where('daily_brief', '!=', 'off')->select('*')->with('plan', 'parent.plan')->lazyById(200) as $tenant) {
+                rescue(function () use ($tenant) {
+                    if (Briefing::due($tenant)) {
+                        $tenant->update(['briefing' => ['day' => now($tenant->timezone)->toDateString()]]); // First, so a failure is not repeated every hour.
+                        SendDailyBriefing::dispatch($tenant->id);
+                    }
+                });
+            }
             rescue(fn () => $this->reminders($context, clone $usable));
             foreach ((clone $usable)->whereIn('id', Trouble::due())->select('*')->with('plan', 'parent.plan')->get() as $tenant) {
                 rescue(fn () => $context->run($tenant, fn () => Trouble::mail($tenant)));

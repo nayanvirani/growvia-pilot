@@ -188,6 +188,8 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['message', '
         Route::get('/visibility', 'visibility')->middleware('feature:visibility');
         Route::middleware('feature:stockreturns')->prefix('returns')->group(function () {
             Route::get('/', 'returns');
+            Route::get('/sending', 'sending');
+            Route::put('/sending', 'saveSending')->middleware('can.do:content.write');
             Route::get('/export', 'exportReturns')->middleware('can.do:data.export');
         });
         Route::middleware('feature:reviews')->prefix('reviews')->group(function () {
@@ -368,6 +370,7 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['message', '
     Route::controller(ReturningController::class)->middleware('can.do:content.write')->group(function () {
         Route::middleware('feature:returning')->prefix('returning')->group(function () {
             Route::get('/', 'index');
+            Route::get('/arrive', 'arrive');
             Route::post('/prepare', 'prepare')->middleware('throttle:ai');
             Route::post('/orders', 'orders')->middleware('can.do:stores.manage');
         });
@@ -493,6 +496,7 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['message', '
             Route::delete('/invitations/{invitation}', 'cancelInvite');
             Route::patch('/members/{user}', 'updateMember');
             Route::put('/members/{user}/credits', 'memberLimit');
+            Route::put('/members/{user}/abilities', 'memberAbilities');
             Route::delete('/members/{user}', 'removeMember');
         });
     });

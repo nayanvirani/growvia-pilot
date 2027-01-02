@@ -81,15 +81,15 @@ export function SocialPosts() {
     const [page, setPage] = useState(1);
     const q = useGet<Posts>(`/social/posts${search({ page })}`);
     return (
-        <Page title="How your posts did" lead="Likes, comments and reach of the posts you published from here.">
+        <Page title="How your posts did" lead="Likes, comments and views of the posts you published from here.">
             <AreaTabs area="campaigns" open="/campaigns/posts" />
             <Load q={q}>
-                {(d) => !d.page.data.length ? <Card><Mut>There are no figures yet. They appear some hours after a post went out on Facebook or Instagram.</Mut>{can('content.write') && <Button kind="main" to="/studio/new?type=social_caption">Write a post</Button>}</Card> : (
+                {(d) => !d.page.data.length ? <Card><Mut>There are no figures yet. They appear some hours after a post went out on Facebook, Instagram, YouTube, Pinterest or LinkedIn.</Mut>{can('content.write') && <Button kind="main" to="/studio/new?type=social_caption">Write a post</Button>}</Card> : (
                     <>
                         <Grid min={180}><Tile name="Posts in 30 days" value={number(d.total.posts)} text="Published from here" /><Tile name="Likes" value={number(d.total.likes)} text="On these posts" /><Tile name="Comments" value={number(d.total.comments)} text="On these posts" /><Tile name="Seen by" value={d.total.reach === null ? 'Not known' : number(d.total.reach)} text="Added up. One person can count for several posts" /></Grid>
                         <Card title="Your posts"><Table head={['Post', 'Where', 'Day', 'Seen by', 'Likes', 'Comments', 'Shared', '']} keys={d.page.data.map((p) => p.id)} rows={d.page.data.map((p) => [p.title, p.place, day(p.published_at), p.results.reach === null ? 'Not known' : number(p.results.reach), number(p.results.likes), number(p.results.comments), number(p.results.shares), p.external_url && <Out to={p.external_url}>See it</Out>])} /></Card>
                         <Pager page={d.page} go={setPage} />
-                        <Mut small>Counted by Facebook and Instagram. Instagram does not say how often a post was shared, so it shows 0. “Seen by” is read for the first 30 days.</Mut>
+                        <Mut small>Counted by each network in its own way: YouTube and Pinterest count how often a post was seen, the others count people. Instagram and YouTube do not say how often it was shared, so they show 0. On Pinterest, “Shared” means saved. All figures are read for the first 30 days.</Mut>
                     </>
                 )}
             </Load>

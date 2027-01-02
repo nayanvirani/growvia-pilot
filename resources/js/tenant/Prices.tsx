@@ -82,7 +82,7 @@ export function Prices() {
                             </form>
                             <Costs key={`${show}-${params.get('page')}-${params.get('search')}`} list={d.page.data} rules={d.rules} write={write} />
                             <Pager page={d.page} go={(n) => set({ page: String(n) })} />
-                            <Mut small>Variants with their own price are checked with the main price of the product. Rent, wages and advertising are not included. Your costs are never sent to an AI.</Mut>
+                            <Mut small>Variants with their own price are checked with the main price of the product. Open a product to change the price of one variant. Rent, wages and advertising are not included. Your costs are never sent to an AI.</Mut>
                         </Card>
                     </>
                 )}
@@ -92,11 +92,15 @@ export function Prices() {
 }
 
 /** A new price for one product. It goes to approval, and the limits of the owner count. */
-function NewPrice({ id, start, currency }: { id: number; start: string; currency: string | null }) {
+type Variant = { id?: string; title: string; price: string | number | null };
+function NewPrice({ id, start, currency, variants }: { id: number; start: string; currency: string | null; variants?: Variant[] | null }) {
     const { send, busy, errors } = useSend();
-    const [price, setPrice] = useState(start);
+    const [variant, setVariant] = useState(variants?.[0]?.id ?? '');
+    const [price, setPrice] = useState(variants ? String(variants[0]?.price ?? '') : start);
+    const pick = (v: string) => { setVariant(v); setPrice(String(variants?.find((x) => x.id === v)?.price ?? '')); };
     return (
-        <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); send({ path: `/prices/${id}`, body: { price }, say: 'Sent. It waits under Approvals.' }); }}>
+        <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); send({ path: `/prices/${id}`, body: { price, ...(variants && { variant }) }, say: 'Sent. It waits under Approvals.' }); }}>
+            {variants && <Select label="Variant" value={variant} onValue={pick} hint="Counted with the cost you entered for the product" options={variants.map((v) => [v.id ?? '', `${v.title}, ${money(v.price, currency)}`])} />}
             <Field label={`New price${currency ? `, ${currency}` : ''}`} type="number" min={0.01} step="any" value={price} onValue={setPrice} error={errors.price} hint="Goes to your shop after approval" required />
             <Button submit busy={busy}>Ask for approval</Button>
         </form>
@@ -104,14 +108,16 @@ function NewPrice({ id, start, currency }: { id: number; start: string; currency
 }
 
 /** On the page of one product. */
-export function PriceCard({ p }: { p: { id: number; variants?: number | null; price_goes?: boolean; price: string | null; currency: string | null; unit_cost: string | null; prices: { ready: boolean; rules: Rules; check: PriceCheck | null } } }) {
+export function PriceCard({ p }: { p: { id: number; variants?: number | null; options?: Variant[] | null; variant_prices?: boolean; price_goes?: boolean; price: string | null; currency: string | null; unit_cost: string | null; prices: { ready: boolean; rules: Rules; check: PriceCheck | null } } }) {
     const { ready, rules, check: c } = p.prices;
     const { can, has } = useMe();
-    const change = can('content.write') && has('prices') && p.price_goes && !(Number(p.variants) > 1) && Number(p.price) > 0;
+    const many = Number(p.variants) > 1 || !!p.options?.length;
+    const change = can('content.write') && has('prices') && p.price_goes && (!many || p.variant_prices) && Number(p.price) > 0;
+    const variants = many ? p.options : null;
     const m = (v: number | null) => (v === null ? 'Not possible' : money(v, p.currency));
     if (!ready || !c) {
         const why = !ready ? 'Enter your fees and what this product costs you to see what stays for you.' : p.currency !== rules.currency ? `Your fees are in ${rules.currency}, so this product cannot be checked.` : Number(p.price) > 0 ? 'Enter what this product costs you.' : 'This product has no price.';
-        return <Card title="Price check"><Mut>{why}</Mut><Button to="/products/prices">Open the price check</Button>{change && <NewPrice key={p.price} id={p.id} start={p.price ?? ''} currency={p.currency} />}</Card>;
+        return <Card title="Price check"><Mut>{why}</Mut><Button to="/products/prices">Open the price check</Button>{change && <NewPrice key={p.price} id={p.id} start={p.price ?? ''} currency={p.currency} variants={variants} />}</Card>;
     }
     return (
         <Card title="Price check" action={verdict(c, rules)}>
@@ -120,7 +126,7 @@ export function PriceCard({ p }: { p: { id: number; variants?: number | null; pr
             <b>If you give a discount</b>
             <Bullets items={c.discounts.map((d) => `${d.percent}% off, ${money(d.price, p.currency)}: ${d.left < 0 ? `you lose ${m(-d.left)} a piece.` : d.more === null ? 'nothing stays.' : `${m(d.left)} stays. You must sell ${number(d.more)}% more pieces to earn the same.`}`)} />
             <Mut small>This is arithmetic, not a forecast.</Mut>
-            {change ? <NewPrice key={p.price} id={p.id} start={String(c.wanted !== null && c.margin < rules.margin ? c.wanted : p.price)} currency={p.currency} /> : <Mut small>Change the price in your shop if you agree.</Mut>}
+            {change ? <NewPrice key={p.price} id={p.id} start={String(c.wanted !== null && c.margin < rules.margin ? c.wanted : p.price)} currency={p.currency} variants={variants} /> : <Mut small>Change the price in your shop if you agree.</Mut>}
             <Row><Button to="/products/prices">Costs and fees</Button>{has('profit') && <Button to={`/analytics/what-if?product=${p.id}`}>What if?</Button>}</Row>
         </Card>
     );

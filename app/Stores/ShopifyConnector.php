@@ -11,7 +11,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 
-class ShopifyConnector implements Connector, PriceWriter
+class ShopifyConnector implements Connector, VariantPrices
 {
     private int $pageSize = 50;
 
@@ -87,7 +87,8 @@ class ShopifyConnector implements Connector, PriceWriter
               orders(first: $first, after: $after, query: $query) {
                 pageInfo { hasNextPage endCursor }
                 nodes { id customAttributes { key value } #customer
-                  createdAt displayFinancialStatus currentTotalPriceSet { shopMoney { amount currencyCode } }
+                  createdAt cancelledAt fulfillments(first: 10) { status createdAt deliveredAt estimatedDeliveryAt }
+                  displayFinancialStatus currentTotalPriceSet { shopMoney { amount currencyCode } }
                   lineItems(first: 50) { nodes { title quantity currentQuantity product { id } discountedTotalSet { shopMoney { amount } } } } }
               }
             }
@@ -99,6 +100,8 @@ class ShopifyConnector implements Connector, PriceWriter
             'currency' => $o['currentTotalPriceSet']['shopMoney']['currencyCode'],
             'status' => strtolower($o['displayFinancialStatus'] ?? 'unknown'),
             'placed_at' => $o['createdAt'],
+            'cancelled_at' => $o['cancelledAt'] ?? null,
+            ...self::sending(array_filter($o['fulfillments'] ?? [], fn ($f) => ! in_array($f['status'] ?? '', ['CANCELLED', 'ERROR', 'FAILURE'], true))),
             'visit' => collect($o['customAttributes'] ?? [])->firstWhere('key', '_cp_visit')['value'] ?? null,
             ...(array_key_exists('customer', $o) ? self::person($o['customer']) : []),
             // The sum still includes returned pieces, so only the part that was kept counts.
@@ -171,8 +174,20 @@ class ShopifyConnector implements Connector, PriceWriter
 
     public function writePrice(Integration $integration, Product $product, string $price): void
     {
+        $this->writeVariantPrice($integration, $product, $this->onlyVariant($integration, $product)['id'], $price);
+    }
+
+    public function readVariantPrice(Integration $integration, Product $product, string $variant): float
+    {
+        $v = $this->graphql($integration, 'query($id: ID!) { productVariant(id: $id) { price product { id } } }', ['id' => $variant])['productVariant'] ?? null;
+
+        return ($v['product']['id'] ?? null) === $product->external_id ? (float) $v['price'] : throw new ConnectorException('This variant is no longer in your store.', 'validation');
+    }
+
+    public function writeVariantPrice(Integration $integration, Product $product, string $variant, string $price): void
+    {
         $result = $this->graphql($integration, 'mutation($productId: ID!, $variants: [ProductVariantsBulkInput!]!) { productVariantsBulkUpdate(productId: $productId, variants: $variants) { userErrors { field message } } }',
-            ['productId' => $product->external_id, 'variants' => [['id' => $this->onlyVariant($integration, $product)['id'], 'price' => $price]]]);
+            ['productId' => $product->external_id, 'variants' => [['id' => $variant, 'price' => $price]]]);
         $this->assertNoUserErrors($result['productVariantsBulkUpdate']);
     }
 
@@ -249,7 +264,7 @@ class ShopifyConnector implements Connector, PriceWriter
             'images' => array_values(array_filter(array_map(fn ($m) => $m['preview']['image']['url'] ?? null, $p['media']['nodes']))),
             'variants' => count($variants),
             // A product without choices has one variant called "Default Title".
-            'options' => count($variants) > 1 ? array_map(fn ($v) => ['title' => $v['title'], 'sku' => $v['sku'] ?: null, 'price' => $v['price'], 'stock' => ($p['tracksInventory'] ?? false) ? $v['inventoryQuantity'] : null], $variants) : null,
+            'options' => count($variants) > 1 ? array_map(fn ($v) => ['id' => $v['id'], 'title' => $v['title'], 'sku' => $v['sku'] ?: null, 'price' => $v['price'], 'stock' => ($p['tracksInventory'] ?? false) ? $v['inventoryQuantity'] : null], $variants) : null,
             'specs' => array_values(array_filter([['name' => 'Vendor', 'value' => $p['vendor'] ?? ''], ['name' => 'Type', 'value' => $p['productType'] ?? '']], fn ($a) => $a['value'] !== '')),
         ];
     }
@@ -347,5 +362,14 @@ class ShopifyConnector implements Connector, PriceWriter
         if ($payload['userErrors'] ?? []) {
             throw new ConnectorException('Shopify: '.$payload['userErrors'][0]['message'], 'validation');
         }
+    }
+
+    /** An order can leave in several parcels. It is sent with the first and has arrived with the last. */
+    private static function sending(array $parcels): array
+    {
+        $days = fn (string $key) => array_values(array_filter(array_column($parcels, $key)));
+        $arrived = $days('deliveredAt');
+
+        return ['sent_at' => $parcels ? min($days('createdAt') ?: [null]) : null, 'arrive_by' => $days('estimatedDeliveryAt') ? max($days('estimatedDeliveryAt')) : null, 'arrived_at' => $arrived && count($arrived) === count($parcels) ? max($arrived) : null];
     }
 }

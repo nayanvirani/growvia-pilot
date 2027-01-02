@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Sleep;
 
 /** Uploads a finished video to a YouTube channel. */
-class YouTubeChannel implements Channel
+class YouTubeChannel implements Channel, ShowsResults
 {
     use ApiCalls;
 
@@ -71,6 +71,27 @@ class YouTubeChannel implements Channel
         $id = $this->upload($place, $token, $path, $size, $video['mime'])['id'] ?? null;
 
         return $id ? 'https://www.youtube.com/watch?v='.rawurlencode($id) : null;
+    }
+
+    public function figures(ChannelAccount $account, array $posts): array
+    {
+        $ids = [];
+        foreach ($posts as $p) {
+            if (preg_match('#^https://www\.youtube\.com/watch\?v=([\w-]{6,20})$#D', $p['url'], $m)) {
+                $ids[$m[1]] = $p['url'];
+            }
+        }
+        $items = $ids ? $this->call('YouTube', fn ($http) => $http->withToken($this->accessToken($account))->get(self::API.'/youtube/v3/videos', ['part' => 'statistics', 'id' => implode(',', array_keys($ids))]))['items'] ?? [] : [];
+        $list = [];
+        foreach ($items as $v) {
+            $s = $v['statistics'] ?? [];
+            if (isset($ids[$v['id']])) {
+                // A channel can hide its likes or close the comments. YouTube then sends no number.
+                $list[$ids[$v['id']]] = ['likes' => (int) ($s['likeCount'] ?? 0), 'comments' => (int) ($s['commentCount'] ?? 0), 'shares' => 0, 'reach' => isset($s['viewCount']) ? (int) $s['viewCount'] : null];
+            }
+        }
+
+        return $list;
     }
 
     /** Sends the file in parts. After a broken part YouTube is asked how far it came, so nothing starts over. */

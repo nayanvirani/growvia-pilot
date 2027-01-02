@@ -261,11 +261,12 @@ class Prompts
     public function outreach(Lead $lead, string $offer): AiRequest
     {
         $name = $this->context->tenant()->name;
+        $least = $lead->icp?->min_order;
 
-        return $this->make('outreach', 'Write a short, honest first message from our business to this company, under 130 words, in the language of its country with an English version below it when that language is not English. Mention only what the evidence shows about them. Include a simple way to say no.',
-            ['our_business' => $name, 'offer' => $offer, 'company' => $lead->only(['company', 'country', 'business_type', 'description']), 'evidence' => $lead->sources->map(fn ($s) => ['url' => $s->source_url, 'evidence' => array_intersect_key($s->evidence ?? [], array_flip(['title', 'description', 'excerpt']))])->all()],
+        return $this->make('outreach', 'Write a short, honest first message from our business to this company, under 130 words, in the language of its country with an English version below it when that language is not English. Mention only what the evidence shows about them. Include a simple way to say no.'.($least ? ' Say once, in a friendly way, that our smallest order is smallest_order pieces.' : ''),
+            ['our_business' => $name, 'offer' => $offer, 'company' => $lead->only(['company', 'country', 'business_type', 'description']), 'evidence' => $lead->sources->map(fn ($s) => ['url' => $s->source_url, 'evidence' => array_intersect_key($s->evidence ?? [], array_flip(['title', 'description', 'excerpt']))])->all()] + ($least ? ['smallest_order' => $least] : []),
             ['subject' => 'string', 'body' => 'string'],
-            fn () => ['subject' => "{$name} and {$lead->company}", 'body' => "Hello {$lead->company} team,\n\nI am writing from {$name}. {$offer}\n\nWould a short conversation be useful? If this is not relevant, reply \"no\" and we will not contact you again.\n\nRegards,\n{$name}"],
+            fn () => ['subject' => "{$name} and {$lead->company}", 'body' => "Hello {$lead->company} team,\n\nI am writing from {$name}. {$offer}".($least ? " Our smallest order is {$least} pieces." : '')."\n\nWould a short conversation be useful? If this is not relevant, reply \"no\" and we will not contact you again.\n\nRegards,\n{$name}"],
             personal: true);
     }
 
@@ -282,14 +283,14 @@ class Prompts
     }
 
     /** An answer to somebody who asked for a price. Who that is, is never part of it. */
-    public function enquiry(array $asked, array $products, bool $unclear): AiRequest
+    public function enquiry(array $asked, array $products, bool $unclear, ?int $least = null): AiRequest
     {
         $name = $this->context->tenant()->name;
 
-        return $this->make('enquiry', 'Write our answer to this enquiry, under 110 words, in the language of the enquiry. Start with a greeting to [name], written exactly like that. Answer only from shop_facts and our_products. Never invent a price for a quantity, a delivery time, a discount or a stock. When something is missing, ask for it or say that we will confirm it. '.($unclear ? 'The enquiry is unclear, so ask at most three short questions about product, quantity and place.' : 'End with one simple next step.'),
-            ['our_business' => $name, 'enquiry' => $asked, 'our_products' => $products],
+        return $this->make('enquiry', 'Write our answer to this enquiry, under 110 words, in the language of the enquiry. Start with a greeting to [name], written exactly like that. Answer only from shop_facts and our_products. Never invent a price for a quantity, a delivery time, a discount or a stock. When something is missing, ask for it or say that we will confirm it. '.($least ? 'They ask for fewer pieces than our smallest_order. Say that number politely and ask if they could take that many. ' : '').($unclear ? 'The enquiry is unclear, so ask at most three short questions about product, quantity and place.' : 'End with one simple next step.'),
+            ['our_business' => $name, 'enquiry' => $asked, 'our_products' => $products] + ($least ? ['smallest_order' => $least] : []),
             ['body' => 'string'],
-            fn () => ['body' => "Hello [name],\n\nThank you for your enquiry".(! empty($asked['product']) ? " about {$asked['product']}" : '').'. '.($unclear || ! $products ? 'So that we can give you the right price, please tell us which product you need, how many pieces, and where we should deliver.' : 'We can offer you: '.implode(', ', array_column($products, 'title')).'. Please tell us where we should deliver, and we will send you our price for your quantity.')."\n\nRegards,\n{$name}"],
+            fn () => ['body' => "Hello [name],\n\nThank you for your enquiry".(! empty($asked['product']) ? " about {$asked['product']}" : '').'. '.($unclear || ! $products ? 'So that we can give you the right price, please tell us which product you need, how many pieces, and where we should deliver.' : 'We can offer you: '.implode(', ', array_column($products, 'title')).'. Please tell us where we should deliver, and we will send you our price for your quantity.').($least ? " Our smallest order is {$least} pieces. Could you take that many?" : '')."\n\nRegards,\n{$name}"],
             personal: true);
     }
 
@@ -384,6 +385,18 @@ class Prompts
             ['sentence' => $sentence, 'triggers' => $triggers, 'actions' => $actions, 'fields' => $fields],
             ['name' => 'string', 'trigger' => 'string', 'frequency' => 'string', 'time' => 'string', 'weekday' => 'integer', 'condition_field' => 'string', 'condition_operator' => 'string', 'condition_value' => 'string', 'actions' => [['action' => 'string', 'text' => 'string']]],
             fn () => ['name' => Str::limit($sentence, 60, ''), 'trigger' => str_contains(mb_strtolower($sentence), 'stock') ? 'product.low_stock' : (str_contains(mb_strtolower($sentence), 'order') ? 'order.created' : 'product.created'), 'frequency' => '', 'time' => '', 'weekday' => 1, 'condition_field' => '', 'condition_operator' => 'eq', 'condition_value' => '', 'actions' => [['action' => 'create_task', 'text' => $sentence]]]);
+    }
+
+    /** @param array{orders: int, sales: list<string>, usual: ?int} $orders */
+    public function briefing(array $orders, array $todo): AiRequest
+    {
+        return $this->make('briefing', 'Write the morning note for the shop owner in two or three short sentences: first how yesterday went, then what to do first today and why. Use only what is in yesterday and today. Copy every figure exactly, calculate nothing, guess no cause and promise nothing. usual is the number of orders on a usual day, or null when it is not known.',
+            ['yesterday' => $orders, 'today' => $todo], ['headline' => 'string'],
+            fn () => ['headline' => trim(match (true) {
+                $orders['orders'] > 0 => "Yesterday: {$orders['orders']} ".($orders['orders'] === 1 ? 'order' : 'orders').', '.implode(' and ', $orders['sales']).'.'.($orders['usual'] ? " A usual day has about {$orders['usual']}." : ''),
+                $orders['usual'] > 0 => "No order yesterday. A usual day has about {$orders['usual']}.",
+                default => '',
+            }.($todo ? ' '.(count($todo) === 1 ? 'One thing needs' : 'These things need').' you today.' : ' Nothing needs you today.'))]);
     }
 
     public function weekly(array $metrics): AiRequest

@@ -13,7 +13,7 @@ type Source = { id: number; type: string; source_url: string; collected_at: stri
 type Lead = { id: number; company: string; country: string | null; business_type: string | null; fit_score: number; status: string; follow_up_on: string | null; sources: Source[]; value: number | null; currency: string | null; owner_id: number | null };
 type Event = { id: number; type: string; text: string | null; created_at: string; user: { name: string } | null };
 type FullLead = Lead & { crm: { url: string; at: string } | null; crm_ready: boolean; crm_waits: boolean; website: string | null; contact_channel: string | null; description: string | null; notes: string | null; icp_id: number | null; icp: { name: string } | null; score_reasons: { label: string; points: number; max: number }[] | null; events: Event[]; message: { id: number; title: string; body: string; status: string; warnings: string[] | null } | null };
-type Icp = { id: number; name: string; product_category: string; company_size: string | null; use_case: string | null; keywords: string[] | null; countries: string[] | null; business_types: string[] | null; exclusions: string[] | null };
+type Icp = { id: number; name: string; product_category: string; company_size: string | null; min_order: number | null; use_case: string | null; keywords: string[] | null; countries: string[] | null; business_types: string[] | null; exclusions: string[] | null };
 
 const SOURCE: Record<string, string> = { manual: 'Added by hand', import: 'From a file', directory: 'OpenStreetMap', website: 'Its own website', enquiry: 'It wrote to you' };
 const useIcps = () => useGet<Icp[]>('/icps').data ?? [];
@@ -317,12 +317,12 @@ function IcpForm({ icp, close }: { icp?: Icp; close?: () => void }) {
     const { can } = useMe();
     const { send, now, errors } = useSend();
     const list = (v?: string[] | null) => (v ?? []).join(', ');
-    const f = useForm({ name: icp?.name ?? '', product_category: icp?.product_category ?? '', company_size: icp?.company_size ?? '', use_case: icp?.use_case ?? '', keywords: list(icp?.keywords), countries: list(icp?.countries), business_types: list(icp?.business_types), exclusions: list(icp?.exclusions) }, errors);
+    const f = useForm({ name: icp?.name ?? '', product_category: icp?.product_category ?? '', company_size: icp?.company_size ?? '', min_order: String(icp?.min_order ?? ''), use_case: icp?.use_case ?? '', keywords: list(icp?.keywords), countries: list(icp?.countries), business_types: list(icp?.business_types), exclusions: list(icp?.exclusions) }, errors);
     const path = icp ? `/icps/${icp.id}` : '/icps';
     const remove = async () => { if ((await ask({ title: `Delete “${icp!.name}”?`, text: 'Companies scored against it stay in your list.', action: 'Delete', danger: true })) !== null) send({ method: 'DELETE', path, say: 'Deleted' }); };
     return (
         <Card title={icp?.name ?? 'New ideal customer'}>
-            <form className="flex flex-col gap-4" onSubmit={f.submit((v) => send({ method: icp ? 'PUT' : 'POST', path, body: { ...v, keywords: lines(v.keywords), countries: lines(v.countries), business_types: lines(v.business_types), exclusions: lines(v.exclusions) }, say: 'Saved. The scores were worked out again.', then: close }))}>
+            <form className="flex flex-col gap-4" onSubmit={f.submit((v) => send({ method: icp ? 'PUT' : 'POST', path, body: { ...v, min_order: v.min_order === '' ? null : Number(v.min_order), keywords: lines(v.keywords), countries: lines(v.countries), business_types: lines(v.business_types), exclusions: lines(v.exclusions) }, say: 'Saved. The scores were worked out again.', then: close }))}>
                 <fieldset className="flex flex-col gap-4" disabled={!can('content.write')}>
                     <Grid min={240}>
                         <Field label="Name" {...f.at('name')} placeholder="German home stores" required />
@@ -330,6 +330,7 @@ function IcpForm({ icp, close }: { icp?: Icp; close?: () => void }) {
                         <Field label="Countries" {...f.at('countries')} hint="Separate with commas" />
                         <Field label="Kinds of business" {...f.at('business_types')} hint="For example: Gift shops, Interior decoration" />
                         <Field label="Company size" {...f.at('company_size')} />
+                        <Field label="Your smallest order, in pieces" type="number" min={1} {...f.at('min_order')} hint="The agent says it in messages, so that small buyers know" />
                         <Field label="How will they use it?" {...f.at('use_case')} />
                     </Grid>
                     <Field label="Words that show a fit" {...f.at('keywords')} hint="The app looks for these on the company’s own website" />

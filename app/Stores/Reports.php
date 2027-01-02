@@ -44,6 +44,10 @@ class Reports
             'fee' => ['Marketplace fee', 0, ['total marketplace fee', 'marketplace fee', 'commission', 'commission fee', 'selling fees', 'referral fee', 'platform fee', 'fees', 'fee']],
             'delivery' => ['Delivery charged to you', 0, ['shipping fee', 'shipping charge', 'forward shipping fee', 'delivery charge', 'delivery fee', 'logistics fee', 'fba fees', 'shipping cost']],
             'date' => ['Day of the order', 1, ['order date', 'purchase date', 'ordered on', 'order created on', 'order created date', 'created on', 'created at', 'sale date', 'payments date', 'date']],
+            'send_by' => ['Must be sent by', 0, ['ship by date', 'latest ship date', 'dispatch by date', 'dispatch by', 'sla', 'expected ship date', 'must ship by']],
+            'sent_at' => ['Sent on', 0, ['dispatched date', 'dispatch date', 'shipped date', 'shipped on', 'ship date', 'shipment date', 'dispatched on', 'date shipped']],
+            'arrive_by' => ['Must arrive by', 0, ['latest delivery date', 'deliver by date', 'promised delivery date', 'estimated delivery date', 'expected delivery date']],
+            'arrived_at' => ['Arrived on', 0, ['delivered date', 'delivered on', 'actual delivery date', 'delivery date', 'date delivered']],
             'status' => ['State of the order', 0, ['order status', 'order item status', 'item status', 'order state', 'sub order status', 'reason for credit entry', 'status']],
             'reason' => ['Reason for return', 0, ['return reason', 'reason for return', 'return sub reason', 'return type']],
         ]],
@@ -299,6 +303,12 @@ class Reports
                 return 'No stars and no text';
             }
         }
+        foreach (['send_by', 'sent_at', 'arrive_by', 'arrived_at'] as $key) {
+            if (isset($row[$key])) {
+                // Without a time the whole last day counts. An empty or strange one is no reason to refuse the order.
+                $row[$key] = self::day($row[$key], $american, $tz)?->add(str_ends_with($key, '_by') && ! preg_match('/\d:\d\d/', $row[$key]) ? '86399 seconds' : '0 seconds');
+            }
+        }
         if (isset($row['date'])) {
             $day = self::day($row['date'], $american, $tz);
             if (! $day && in_array($kind, ['orders', 'returns', 'ads'], true)) {
@@ -393,6 +403,12 @@ class Reports
             $gone = $back || preg_match('/cancel|void|failed|reject|undeliver/', $status);
             $pieces = max(0, (int) ($row['quantity'] ?? 1));
             $order = $orders[$number] ?? ['external_id' => $number, 'currency' => $store->currency, 'placed_at' => $row['date'], 'total' => 0.0, 'status' => null, 'fee' => null, 'delivery' => null, 'lines' => []];
+            foreach (['send_by' => false, 'sent_at' => false, 'arrive_by' => true, 'arrived_at' => true] as $key => $last) {
+                if ($at = $row[$key] ?? null) {
+                    $old = $order[$key] ?? $at;
+                    $order[$key] = $last ? $at->max($old) : $at->min($old);
+                }
+            }
             foreach (['fee', 'delivery'] as $cost) {
                 if (isset($row[$cost])) {
                     $order[$cost] = ($order[$cost] ?? 0) + $row[$cost];

@@ -119,7 +119,7 @@ class AmazonConnector implements Connector, PriceWriter
         $this->of($integration);
         $at = $cursor ? json_decode($cursor, true) : ['from' => ($since ?? CarbonImmutable::now()->subDays(90))->toIso8601ZuluString(), 'token' => null];
         try {
-            $json = $this->api($integration, 'get', '/orders/2026-01-01/orders', array_filter(['marketplaceIds' => $this->m['id'], 'lastUpdatedAfter' => $at['from'], 'maxResultsPerPage' => 100, 'includedData' => 'PROCEEDS', 'paginationToken' => $at['token']]));
+            $json = $this->api($integration, 'get', '/orders/2026-01-01/orders', array_filter(['marketplaceIds' => $this->m['id'], 'lastUpdatedAfter' => $at['from'], 'maxResultsPerPage' => 100, 'includedData' => 'PROCEEDS,FULFILLMENT,PACKAGES', 'paginationToken' => $at['token']]));
         } catch (ConnectorException $e) {
             throw $e->type === 'rate_limit' ? new ConnectorException($e->getMessage(), 'rate_limit', 200) : $e; // Amazon gives one page every three minutes once the first 20 are used.
         }
@@ -138,6 +138,8 @@ class AmazonConnector implements Connector, PriceWriter
 
         return [
             'external_id' => (string) $o['orderId'], 'total' => $total['amount'] ?? 0, 'currency' => $total['currencyCode'] ?? $this->m['currency'], 'status' => mb_strtolower($status), 'placed_at' => $o['createdTime'],
+            // What Amazon sends from its own warehouse is not in the hands of the seller.
+            'send_by' => ($o['fulfillment']['fulfilledBy'] ?? '') === 'AMAZON' ? null : $o['fulfillment']['shipByWindow']['latestDateTime'] ?? null, 'sent_at' => min(array_filter(array_column($o['packages'] ?? [], 'shipTime')) ?: [null]),
             'lines' => array_map(fn ($i) => ['product_ref' => $i['product']['sellerSku'] ?? null, 'title' => $i['product']['title'] ?? 'Product', 'quantity' => (int) ($i['quantityOrdered'] ?? 0), 'total' => $i['proceeds']['proceedsTotal']['amount'] ?? (float) ($i['product']['price']['unitPrice']['amount'] ?? 0) * (int) ($i['quantityOrdered'] ?? 0)], $o['orderItems'] ?? []),
         ];
     }

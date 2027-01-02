@@ -11,7 +11,7 @@ class Tenant extends Model
 {
     protected function casts(): array
     {
-        return ['profile' => 'array', 'branding' => 'array', 'agent' => 'array', 'pricing' => 'array', 'progress' => 'array', 'unusual' => 'array', 'features' => 'array', 'goals' => 'array', 'sells' => 'array', 'lead_weights' => 'array', 'page_check' => 'array', 'ads' => 'array', 'stopped_at' => 'datetime', 'script_seen_at' => 'datetime', 'weekly_report' => 'boolean', 'approval_reminder' => 'boolean', 'approvals_reminded_at' => 'datetime', 'last_report_on' => 'date', 'agent_next_at' => 'datetime', 'onboarded_at' => 'datetime'];
+        return ['profile' => 'array', 'branding' => 'array', 'agent' => 'array', 'pricing' => 'array', 'progress' => 'array', 'unusual' => 'array', 'features' => 'array', 'goals' => 'array', 'sells' => 'array', 'lead_weights' => 'array', 'page_check' => 'array', 'ads' => 'array', 'stopped_at' => 'datetime', 'script_seen_at' => 'datetime', 'weekly_report' => 'boolean', 'daily_brief_mail' => 'boolean', 'briefing' => 'array', 'approval_reminder' => 'boolean', 'approvals_reminded_at' => 'datetime', 'last_report_on' => 'date', 'agent_next_at' => 'datetime', 'onboarded_at' => 'datetime'];
     }
 
     public function plan(): BelongsTo
@@ -49,7 +49,7 @@ class Tenant extends Model
 
     public function users(): BelongsToMany
     {
-        return $this->belongsToMany(User::class)->withPivot('role', 'credit_limit')->withTimestamps();
+        return $this->belongsToMany(User::class)->using(Membership::class)->withPivot('role', 'credit_limit', 'abilities')->withTimestamps();
     }
 
     /** People who decide: they get reports, notices and approval requests. */
@@ -61,6 +61,7 @@ class Tenant extends Model
     /** Everybody who may approve. */
     public function reviewers(): BelongsToMany
     {
-        return $this->users()->wherePivotIn('role', ['owner', 'admin', 'approver']);
+        return $this->users()->where(fn ($q) => $q->where('tenant_user.role', 'owner')
+            ->orWhere(fn ($w) => $w->whereNull('tenant_user.abilities')->whereIn('tenant_user.role', ['admin', 'approver']))->orWhereJsonContains('tenant_user.abilities', 'approvals.review'));
     }
 }

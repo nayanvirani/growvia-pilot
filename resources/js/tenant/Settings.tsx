@@ -19,7 +19,7 @@ export function SettingsFrame({ lead, actions, children }: { lead: string; actio
     return <Page title="Settings" lead={lead} actions={actions}><Tabs items={tabs} />{children}</Page>;
 }
 
-type WorkspaceData = { id: number; name: string; timezone: string; kind: string | null; profile: { products?: string; countries?: string[]; language?: string } | null; weekly_report: boolean; approval_reminder: boolean; kept: Record<string, number> };
+type WorkspaceData = { id: number; name: string; timezone: string; kind: string | null; profile: { products?: string; countries?: string[]; language?: string } | null; weekly_report: boolean; daily_brief: string; daily_brief_mail: boolean; approval_reminder: boolean; kept: Record<string, number> };
 export function Workspace() {
     const q = useGet<WorkspaceData>('/workspace');
     return <SettingsFrame lead="Business details used in every draft and report."><Load q={q}>{(w) => <WorkspaceForm key={w.id} w={w} />}</Load></SettingsFrame>;
@@ -35,9 +35,9 @@ const kept = (k: Record<string, number>) => {
 const ZONES = Intl.supportedValuesOf('timeZone');
 
 function WorkspaceForm({ w }: { w: WorkspaceData }) {
-    const { can, workspace, user } = useMe();
+    const { can, has, workspace, user } = useMe();
     const { send, busy, errors } = useSend();
-    const f = useForm({ name: w.name, timezone: w.timezone, kind: w.kind ?? '', products: w.profile?.products ?? '', countries: (w.profile?.countries ?? []).join(', '), language: w.profile?.language ?? '', weekly_report: w.weekly_report, approval_reminder: w.approval_reminder }, errors);
+    const f = useForm({ name: w.name, timezone: w.timezone, kind: w.kind ?? '', products: w.profile?.products ?? '', countries: (w.profile?.countries ?? []).join(', '), language: w.profile?.language ?? '', weekly_report: w.weekly_report, daily_brief: w.daily_brief, daily_brief_mail: w.daily_brief_mail, approval_reminder: w.approval_reminder }, errors);
     const edit = can('workspace.manage');
     const remove = async () => {
         const name = await ask({ title: `Delete ${w.name} for good?`, text: 'Products, leads, texts, reports and connections are deleted. This cannot be undone.', input: 'Type the workspace name to confirm', action: 'Continue', danger: true });
@@ -47,7 +47,7 @@ function WorkspaceForm({ w }: { w: WorkspaceData }) {
     };
     return (
         <>
-            <form className="flex flex-col gap-5" onSubmit={f.submit((v) => send({ method: 'PATCH', path: '/workspace', body: { name: v.name, timezone: v.timezone, kind: v.kind || null, weekly_report: v.weekly_report, approval_reminder: v.approval_reminder, profile: { language: v.language || null, products: v.products || null, countries: lines(v.countries) } }, say: 'Saved' }))}>
+            <form className="flex flex-col gap-5" onSubmit={f.submit((v) => send({ method: 'PATCH', path: '/workspace', body: { name: v.name, timezone: v.timezone, kind: v.kind || null, weekly_report: v.weekly_report, daily_brief: v.daily_brief, daily_brief_mail: v.daily_brief_mail, approval_reminder: v.approval_reminder, profile: { language: v.language || null, products: v.products || null, countries: lines(v.countries) } }, say: 'Saved' }))}>
                 <Card title="Business">
                     <fieldset disabled={!edit} className="flex flex-col gap-4">
                         <Grid min={260}>
@@ -58,6 +58,12 @@ function WorkspaceForm({ w }: { w: WorkspaceData }) {
                             <Select label="Kind of business" {...f.at('kind')} options={KINDS} hint="It decides what the agent does first" />
                             <Select label="Language of your texts" {...f.at('language')} options={[['', 'The AI decides'], ...[...new Set([...LANGUAGES, ...(w.profile?.language ? [w.profile.language] : [])])].map((l): [string, string] => [l, l])]} hint="For new posts, e-mails and ads" />
                         </Grid>
+                        {has('brief') && (
+                            <>
+                                <Grid min={260}><Select label="Note for the day" {...f.at('daily_brief')} options={[['home', 'Counted figures, no AI credits'], ['ai', 'Written by the AI agent, 1 credit a day'], ['off', 'No note']]} hint="Every morning on your home page: how yesterday went and what needs you" /></Grid>
+                                {f.values.daily_brief !== 'off' && <Check label="E-mail the note to owners and admins too" value={f.values.daily_brief_mail} onValue={(v) => f.set('daily_brief_mail', v)} />}
+                            </>
+                        )}
                         <Check label="E-mail the weekly report to owners and admins" hint="Mondays. Uses 1 AI credit." value={f.values.weekly_report} onValue={(v) => f.set('weekly_report', v)} />
                         <Check label="Remind owners and admins when approvals wait" hint="By e-mail after one day, at most every three days." value={f.values.approval_reminder} onValue={(v) => f.set('approval_reminder', v)} />
                     </fieldset>
@@ -76,17 +82,18 @@ function WorkspaceForm({ w }: { w: WorkspaceData }) {
     );
 }
 
-const CAN: [string, string][] = [['content.write', 'Write texts'], ['approvals.review', 'Approve'], ['stores.manage', 'Connect accounts'], ['members.manage', 'Manage team'], ['data.export', 'Export'], ['workspace.manage', 'See payments']];
-const ABILITIES: Record<string, string[]> = { owner: CAN.map(([k]) => k), admin: CAN.map(([k]) => k), approver: ['approvals.review'], marketer: ['content.write', 'data.export'], analyst: ['data.export'], readonly: [] };
+const CAN: [string, string][] = [['content.write', 'Write texts'], ['approvals.review', 'Approve'], ['stores.manage', 'Connect accounts'], ['workflows.manage', 'Make automations'], ['members.manage', 'Manage team'], ['data.export', 'Export'], ['audit.view', 'See the activity'], ['workspace.manage', 'Settings and payments']];
+const ABILITIES: Record<string, string[]> = { owner: CAN.map(([k]) => k), admin: CAN.map(([k]) => k), approver: ['approvals.review'], marketer: ['content.write', 'workflows.manage', 'data.export'], analyst: ['data.export'], readonly: [] };
 
 export function Team() {
     const { can, user, workspace } = useMe();
     const edit = can('members.manage');
-    const q = useGet<{ members: { id: number; name: string; email: string; role: string; two_factor: boolean; credit_limit: number | null; credits: number }[]; invitations: { id: number; email: string; role: string; expires_at: string }[] }>(edit ? '/workspace/members' : null);
+    const q = useGet<{ members: { id: number; name: string; email: string; role: string; two_factor: boolean; credit_limit: number | null; credits: number; own: boolean; abilities: string[] }[]; invitations: { id: number; email: string; role: string; expires_at: string }[] }>(edit ? '/workspace/members' : null);
     const { send, busy } = useSend();
     const people = useGet<{ id: number; name: string; manager: boolean }[]>(edit ? null : '/people');
     const [inviting, setInviting] = useState(false);
     const [limiting, setLimiting] = useState<number | null>(null);
+    const [allowing, setAllowing] = useState<number | null>(null);
     const roles = Object.entries(ROLES).filter(([k]) => k !== 'owner' || workspace.role === 'owner');
     const remove = async (id: number, name: string) => { if ((await ask({ title: `Remove ${name}?`, text: `They can no longer open this workspace${workspace.client ? '' : ' or its client workspaces'}. Their work stays.`, action: 'Remove', danger: true })) !== null) send({ method: 'DELETE', path: `/workspace/members/${id}`, say: 'Removed' }); };
     return (
@@ -97,16 +104,18 @@ export function Team() {
                     {(d) => (
                         <>
                             <Card title="People">
-                                <Table head={['Name', 'Role', 'AI credits this month', 'Two-step sign-in', '']} keys={d.members.map((x) => x.id)} rows={d.members.map((m) => {
+                                <Table head={['Name', 'Role', 'May do', 'AI credits this month', 'Two-step sign-in', '']} keys={d.members.map((x) => x.id)} rows={d.members.map((m) => {
                                     const locked = m.role === 'owner' && workspace.role !== 'owner';
                                     return [
                                         <>{m.name}{m.id === user.id && ' (you)'}<span className="text-mut block text-sm font-normal">{m.email}</span></>,
                                         locked ? ROLES[m.role] : <select aria-label={`Role of ${m.name}`} className="field" value={m.role} disabled={busy} onChange={(e) => send({ method: 'PATCH', path: `/workspace/members/${m.id}`, body: { role: e.target.value }, say: 'Role changed' })}>{roles.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>,
-                                        <span className="inline-flex flex-wrap items-center gap-3">{number(m.credits)}{m.credit_limit !== null && ` of ${number(m.credit_limit)}`}{!locked && <Button onClick={() => setLimiting(limiting === m.id ? null : m.id)} label={`AI credits of ${m.name}`}>Limit</Button>}</span>,
+                                        <span className="inline-flex flex-wrap items-center gap-3">{m.own ? <Pill tone="info">{`Own choice, ${m.abilities.length} of ${CAN.length}`}</Pill> : 'As the role'}{m.role !== 'owner' && m.id !== user.id && <Button onClick={() => { setLimiting(null); setAllowing(allowing === m.id ? null : m.id); }} label={`What ${m.name} may do`}>Choose</Button>}</span>,
+                                        <span className="inline-flex flex-wrap items-center gap-3">{number(m.credits)}{m.credit_limit !== null && ` of ${number(m.credit_limit)}`}{!locked && <Button onClick={() => { setAllowing(null); setLimiting(limiting === m.id ? null : m.id); }} label={`AI credits of ${m.name}`}>Limit</Button>}</span>,
                                         <Pill tone={m.two_factor ? 'ok' : 'wait'}>{m.two_factor ? 'On' : 'Off'}</Pill>, !locked && m.id !== user.id && <Button kind="danger" onClick={() => void remove(m.id, m.name)} label={`Remove ${m.name}`}>Remove</Button>,
                                     ];
                                 })} />
                                 {d.members.filter((m) => m.id === limiting).map((m) => <CreditLimit key={m.id} m={m} done={() => setLimiting(null)} />)}
+                                {d.members.filter((m) => m.id === allowing).map((m) => <May key={m.id} m={m} done={() => setAllowing(null)} />)}
                             </Card>
                             {d.invitations.length > 0 && <Card title="Invited"><Rows>{d.invitations.map((i) => <Line key={i.id} title={i.email} text={`${ROLES[i.role]}, link works until ${day(i.expires_at)}`}><Button disabled={busy} onClick={() => send({ method: 'DELETE', path: `/workspace/invitations/${i.id}`, say: 'Invitation cancelled' })}>Cancel invitation</Button></Line>)}</Rows></Card>}
                         </>
@@ -115,6 +124,23 @@ export function Team() {
             ) : <Card title="Who manages the team"><p>Your role is <b>{ROLES[workspace.role]}</b>. To change it or to add somebody, ask one of these people:</p><Load q={people}>{(d) => <Bullets items={d.filter((p) => p.manager).map((p) => p.name)} />}</Load></Card>}
             <Card title="What each role can do"><Table head={['Role', ...CAN.map(([, t]) => t)]} rows={Object.entries(ABILITIES).map(([r, a]) => [ROLES[r], ...CAN.map(([k]) => (a.includes(k) ? 'Yes' : <span className="text-mut">No</span>))])} /></Card>
         </SettingsFrame>
+    );
+}
+
+/** One person can have other permissions than the role. Nobody can give what they may not do themselves. */
+function May({ m, done }: { m: { id: number; name: string; role: string; own: boolean; abilities: string[] }; done: () => void }) {
+    const { can } = useMe();
+    const { send, busy, errors } = useSend();
+    const [list, setList] = useState(m.abilities);
+    const save = (abilities: string[] | null) => send({ method: 'PUT', path: `/workspace/members/${m.id}/abilities`, body: { abilities }, say: 'Saved', then: done });
+    return (
+        <form className="border-line flex flex-col gap-3.5 rounded-xl border p-4" onSubmit={(e) => { e.preventDefault(); save(list); }}>
+            <b>What {m.name} may do</b>
+            <Grid min={220}>{CAN.filter(([k]) => can(k) || list.includes(k)).map(([k, t]) => <Check key={k} label={t} value={list.includes(k)} onValue={(v) => setList(v ? [...list, k] : list.filter((x) => x !== k))} />)}</Grid>
+            <Mut small>Everybody in the workspace can look at products, companies and figures. This counts only here, not in client workspaces. A new role resets it.</Mut>
+            {Object.values(errors)[0] && <Note tone="bad">{Object.values(errors)[0]}</Note>}
+            <Row><Button submit kind="main" busy={busy}>Save</Button>{m.own && <Button disabled={busy} onClick={() => save(null)}>Use the role {ROLES[m.role]} again</Button>}<Button onClick={done}>Cancel</Button></Row>
+        </form>
     );
 }
 

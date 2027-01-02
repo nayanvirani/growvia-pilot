@@ -24,7 +24,7 @@ class User extends Authenticatable implements MustVerifyEmail
 
     public function tenants(): BelongsToMany
     {
-        return $this->belongsToMany(Tenant::class)->withPivot('role')->withTimestamps()->orderBy('tenants.id');
+        return $this->belongsToMany(Tenant::class)->using(Membership::class)->withPivot('role', 'abilities')->withTimestamps()->orderBy('tenants.id');
     }
 
     public function sendEmailVerificationNotification(): void

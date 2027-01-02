@@ -152,21 +152,25 @@ class Stores
     }
 
     /** The price the shop asks right now. */
-    public function price(Product $product): float
+    public function price(Product $product, ?string $variant = null): float
     {
-        return $this->priced($product)->readPrice($product->store->integration, $product);
+        $shop = $this->priced($product, $variant);
+
+        return $variant === null ? $shop->readPrice($product->store->integration, $product) : $shop->readVariantPrice($product->store->integration, $product, $variant);
     }
 
-    public function setPrice(Product $product, float $price): void
+    public function setPrice(Product $product, float $price, ?string $variant = null): void
     {
-        $this->priced($product)->writePrice($product->store->integration, $product, number_format($price, 2, '.', ''));
+        $shop = $this->priced($product, $variant);
+        $price = number_format($price, 2, '.', '');
+        $variant === null ? $shop->writePrice($product->store->integration, $product, $price) : $shop->writeVariantPrice($product->store->integration, $product, $variant, $price);
     }
 
-    private function priced(Product $product): PriceWriter
+    private function priced(Product $product, ?string $variant): PriceWriter
     {
         $connector = $this->writable($product);
 
-        return $connector instanceof PriceWriter ? $connector : throw new ConnectorException('Prices of this shop cannot be changed from here.', 'validation');
+        return $connector instanceof ($variant === null ? PriceWriter::class : VariantPrices::class) ? $connector : throw new ConnectorException('Prices of this shop cannot be changed from here.', 'validation');
     }
 
     /** Puts back a text that was read with original(). */

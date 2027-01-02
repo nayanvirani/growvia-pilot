@@ -46,13 +46,13 @@ class WorkspaceController extends Controller
 
     public function show()
     {
-        return $this->context->tenant()->only(['id', 'name', 'timezone', 'profile', 'shop_url', 'onboarded_at', 'weekly_report', 'approval_reminder', 'kind']) + ['kept' => config('growvia.retention')];
+        return $this->context->tenant()->only(['id', 'name', 'timezone', 'profile', 'shop_url', 'onboarded_at', 'weekly_report', 'daily_brief', 'daily_brief_mail', 'approval_reminder', 'kind']) + ['kept' => config('growvia.retention')];
     }
 
     public function update(Request $request)
     {
         $data = $request->validate([
-            'name' => 'sometimes|required|string|max:120', 'timezone' => 'sometimes|required|timezone', 'weekly_report' => 'boolean', 'approval_reminder' => 'boolean', 'billing_details' => 'nullable|string|max:1000', 'onboarded' => 'boolean', 'kind' => 'sometimes|nullable|in:shop,export,marketplace,agency',
+            'name' => 'sometimes|required|string|max:120', 'timezone' => 'sometimes|required|timezone', 'weekly_report' => 'boolean', 'daily_brief' => 'sometimes|required|in:off,home,ai', 'daily_brief_mail' => 'boolean', 'approval_reminder' => 'boolean', 'billing_details' => 'nullable|string|max:1000', 'onboarded' => 'boolean', 'kind' => 'sometimes|nullable|in:shop,export,marketplace,agency',
             'profile' => 'sometimes|array:products,countries,language', 'profile.products' => 'nullable|string|max:1000', 'profile.language' => 'nullable|string|max:60', 'profile.countries' => 'array|max:50', 'profile.countries.*' => 'string|max:80',
         ]);
         $tenant = $this->context->tenant();
@@ -82,7 +82,7 @@ class WorkspaceController extends Controller
     public function members(PlanLimits $limits)
     {
         return [
-            'members' => $this->context->tenant()->users()->orderBy('name')->get()->map(fn ($u) => $u->only(['id', 'name', 'email']) + ['role' => $u->pivot->role, 'two_factor' => $u->hasTwoFactor(), 'credit_limit' => $u->pivot->credit_limit, 'credits' => $limits->personCredits($u->id)]),
+            'members' => $this->context->tenant()->users()->orderBy('name')->get()->map(fn ($u) => $u->only(['id', 'name', 'email']) + ['role' => $u->pivot->role, 'two_factor' => $u->hasTwoFactor(), 'credit_limit' => $u->pivot->credit_limit, 'own' => $u->pivot->role !== 'owner' && $u->pivot->abilities !== null, 'abilities' => TenantContext::abilities($u->pivot->role, $u->pivot->abilities), 'credits' => $limits->personCredits($u->id)]),
             'invitations' => Invitation::whereNull('accepted_at')->where('expires_at', '>', now())->latest('id')->get(['id', 'email', 'role', 'expires_at']),
         ];
     }
@@ -90,6 +90,7 @@ class WorkspaceController extends Controller
     public function invite(Request $request, PlanLimits $limits)
     {
         $data = $request->validate(['email' => 'required|email|max:190', 'role' => ['required', Rule::in(['admin', 'approver', 'marketer', 'analyst', 'readonly'])]]);
+        $this->assertMine(config('growvia.roles')[$data['role']]);
         $data['email'] = mb_strtolower($data['email']);
         $tenant = $this->context->tenant();
         if ($tenant->users()->where('email', $data['email'])->exists()) {
@@ -119,12 +120,38 @@ class WorkspaceController extends Controller
         $data = $request->validate(['role' => ['required', Rule::in(array_keys(config('growvia.roles')))]]);
         DB::transaction(function () use ($user, $data, $workspaces) {
             $member = $this->member($user, $data['role']);
-            $this->context->tenant()->users()->updateExistingPivot($user, $data);
+            $data['role'] === 'owner' || $this->assertMine(config('growvia.roles')[$data['role']]);
+            $this->context->tenant()->users()->updateExistingPivot($user, $data + ['abilities' => null]);
             Audit::log('member.role_changed', $member->email, $data);
             $workspaces->follow($this->context->tenant(), $member, $data['role']);
         });
 
         return response()->noContent();
+    }
+
+    /** What one person may do, whatever the role says. Empty: as the role. */
+    public function memberAbilities(Request $request, int $user)
+    {
+        $this->context->tenant()->users()->findOrFail($user);
+        $data = $request->validate(['abilities' => 'present|nullable|array', 'abilities.*' => ['distinct', Rule::in(config('growvia.roles')['admin'])]]);
+        abort_if($user === $request->user()->id, 403, 'You cannot change your own permissions.');
+        DB::transaction(function () use ($user, $data) {
+            $member = $this->member($user, null, stays: true);
+            if ($member->pivot->role === 'owner') {
+                throw new UserError('An owner can do everything. Choose another role first.');
+            }
+            $this->assertMine($data['abilities'] ?? config('growvia.roles')[$member->pivot->role]);
+            $this->context->tenant()->users()->updateExistingPivot($user, ['abilities' => $data['abilities'] === null ? null : array_values($data['abilities'])]);
+            Audit::log('member.permissions_changed', $member->email, ['abilities' => $data['abilities'] === null ? 'as the role' : implode(', ', $data['abilities'])]);
+        });
+
+        return response()->noContent();
+    }
+
+    /** Nobody can give away, or take from somebody, what they may not do themselves. */
+    private function assertMine(array $abilities): void
+    {
+        abort_unless(array_all($abilities, fn ($a) => $a === '*' ? $this->context->role() === 'owner' : $this->context->can($a)), 403, 'You can only give and change permissions that you have yourself.');
     }
 
     /** How many AI credits this person may use in a month. Empty: as many as the plan has. */
@@ -153,7 +180,7 @@ class WorkspaceController extends Controller
     }
 
     /** Only owners change owners, and one owner always stays. */
-    private function member(int $id, ?string $newRole)
+    private function member(int $id, ?string $newRole, bool $stays = false)
     {
         // One change at a time, so two owners cannot remove each other.
         Tenant::whereKey($this->context->id())->lockForUpdate()->first(['id']);
@@ -161,7 +188,8 @@ class WorkspaceController extends Controller
         $member = $users()->findOrFail($id);
         $isOwner = $member->pivot->role === 'owner';
         abort_if(($isOwner || $newRole === 'owner') && $this->context->role() !== 'owner', 403, 'Only an owner can change owners.');
-        if ($isOwner && $newRole !== 'owner' && $users()->wherePivot('role', 'owner')->count() < 2) {
+        $isOwner || $this->assertMine(TenantContext::abilities($member->pivot->role, $member->pivot->abilities));
+        if (! $stays && $isOwner && $newRole !== 'owner' && $users()->wherePivot('role', 'owner')->count() < 2) {
             throw new UserError('A workspace needs at least one owner.');
         }
 

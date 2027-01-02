@@ -15,6 +15,7 @@ import { FIGURES, PROVIDERS, type Question, type Run, type Usage } from './types
 
 /* ---------- Command Center ---------- */
 type Overview = {
+    brief: { headline: string; todo: { text: string; link: string }[]; ai: boolean } | null;
     unusual: { key: string; good: boolean; text: string; link: string }[]; ask_feedback: boolean;
     products: { total: number; weak: number }; leads: { total: number; qualified: number }; content: { open: number; scheduled: number }; runs: { total: number; failed: number }; tasks: { open: number; due: number }; pending: number;
     approvals: { id: number; title: string; action_type: string }[]; weakest: { id: number; title: string; score: number }[]; connections: { name: string; status: string; kind: string; at: string | null }[]; usage: Usage; agent: Run | null;
@@ -45,6 +46,13 @@ export function Home() {
                     : { text: 'Everything is checked. Tell the agent what you want next, in your own words.', action: 'Tell the agent', to: '/agent' };
                 return (
                     <Page title={hello} lead="What needs you today, and how your shop is doing." agent={can('content.write') ? agent : null}>
+                        {d.brief && (
+                            <Card title="Your day" action={can('workspace.manage') && <Link className="link" to="/settings">Change</Link>}>
+                                <p className="text-[17px]">{d.brief.headline}</p>
+                                {d.brief.todo.length > 0 && <Rows>{d.brief.todo.map((t) => <Line key={t.text} title={t.text}><Button to={t.link} label={`Open: ${t.text}`}>Open</Button></Line>)}</Rows>}
+                                <Mut small>{d.brief.ai ? 'Written by the AI agent this morning from counted figures.' : 'Counted this morning. Sales are those of yesterday.'}</Mut>
+                            </Card>
+                        )}
                         <GrowthCards />
                         {d.unusual.length > 0 && (
                             <Card title="Different than usual">
@@ -377,7 +385,7 @@ type Metric = { id: number; source: string; campaign_name: string; figures: Reco
 type Report = { id: number; period_start: string; period_end: string; metrics: { compare: Record<string, [number, number]>; revenue: Money[]; pending: number }; summary: { headline: string; next_actions: string[] } | null };
 type Money = { currency: string; total: number; orders: number };
 
-const INSIDE = ['currency', 'results', 'week_spend', 'week_sales', 'budget_lost', 'ref', 'on', 'budget'];
+const INSIDE = ['from', 'to', 'currency', 'results', 'week_spend', 'week_sales', 'budget_lost', 'ref', 'on', 'budget'];
 export const figures = (f: Metric['figures']) => Object.entries(f).filter(([k, v]) => !INSIDE.includes(k) && v !== null).map(([k, v]) => `${sentence(k)} ${k === 'spend' || k === 'revenue' || k === 'sales' ? money(v, f.currency as string) : number(v)}`).join(', ');
 
 type FunnelData = { steps: { key: string; name: string; people: number | null; share: number | null; share_before: number | null }[]; fell: string | null; tips: Record<string, string[]>; read_at: string };
@@ -402,7 +410,7 @@ function Funnel({ f }: { f: FunnelData | null }) {
 export function Analytics() {
     const { can } = useMe();
     const [params] = useSearchParams();
-    const q = useGet<{ scores: { good: number; fair: number; weak: number }; channels: Metric[]; sales: SalesData; brands: string[]; stores: { id: number; name: string }[]; funnel: FunnelData | null; listings: Change[]; has_orders: boolean; reports: Report[] }>(`/analytics${search({ days: params.get('days'), from: params.get('from'), to: params.get('to'), brand: params.get('brand'), store: params.get('store') })}`);
+    const q = useGet<{ scores: { good: number; fair: number; weak: number }; channels: Metric[]; sales: SalesData; brands: string[]; stores: { id: number; name: string }[]; funnel: FunnelData | null; listings: Change[]; has_orders: boolean; reports: Report[] }>(`/analytics${search({ days: params.get('days'), from: params.get('from'), to: params.get('to'), brand: params.get('brand'), store: params.get('store'), in: params.get('in') })}`);
     const { send, busy } = useSend();
     const goal = useGoal();
     const [open, setOpen] = useState<number | null>(null);
