@@ -13,6 +13,7 @@ use App\Growth\AdStart;
 use App\Guard\Rules;
 use App\Jobs\ExecuteApproval;
 use App\Leads\Crm;
+use App\Leads\Mailbox;
 use App\Models\Approval;
 use App\Models\ChannelAccount;
 use App\Models\ContentItem;
@@ -54,7 +55,7 @@ class Approvals
         $manual = ($item->destination['manual'] ?? false) || isset($item->meta['auto']);
         [$action, $title, $needs, $payload] = match (true) {
             $item->type === 'outreach' => ['send_outreach', 'Message to '.($item->lead->company ?? 'a buyer').": {$item->title}", null,
-                ['lead_id' => $item->lead_id, 'subject' => $item->title, 'body' => $item->body]],
+                ['lead_id' => $item->lead_id, 'subject' => $item->title, 'body' => $item->body, 'mail' => $item->lead ? app(Mailbox::class)->plan($item->lead, (string) $item->body) : null]],
             $item->type === 'listing' && $item->product && (Markets::takes($item->product->store, 'texts') || $item->product->store->platform === 'web') => ['publish_product', "Change the store listing: {$item->product->title}", 'store', [
                 'product_id' => $item->product_id, 'before' => $item->product->only(['title', 'description', 'meta_title', 'meta_description']),
                 'changes' => ['title' => $item->title, 'description' => self::withFaqs($item), 'meta_title' => $item->meta['meta_title'] ?? null, 'meta_description' => $item->meta['meta_description'] ?? null],
@@ -643,12 +644,18 @@ class Approvals
         return true;
     }
 
-    /** Messages to companies are never sent by the platform: approval creates a task for a person. */
+    /** Goes out from the own mailbox when the reviewer saw that it would. Otherwise it becomes a task for a person. */
     private function prepareOutreach(Approval $approval): void
     {
         $lead = Lead::find($approval->payload['lead_id']) ?? throw new UserError('The company was removed.');
         if ($lead->status === 'suppressed' || Suppression::where('dedupe_key', $lead->dedupe_key)->exists()) {
             throw new UserError('This company is on the do-not-contact list.');
+        }
+        $p = $approval->payload;
+        if (! empty($p['mail']) && app(Mailbox::class)->lineUp($lead, $approval->contentItem, $p['subject'], $p['mail'])) {
+            $approval->contentItem?->update(['status' => 'approved']);
+
+            return;
         }
         DB::transaction(function () use ($approval, $lead) {
             Task::create(['type' => 'outreach', 'lead_id' => $lead->id, 'title' => mb_substr("Send your message to {$lead->company}", 0, 250), 'link' => "/leads/{$lead->id}", 'due_on' => now()->addDays(2), 'details' => ($lead->contact_channel ? "Contact: {$lead->contact_channel}\n\n" : '')."{$approval->payload['subject']}\n\n{$approval->payload['body']}"]);

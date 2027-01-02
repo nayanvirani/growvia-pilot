@@ -9,10 +9,10 @@ import { Places } from './Catalogue';
 import { Undo } from './Home';
 import { useMe } from './me';
 import { PriceCard, type PriceCheck, type Rules } from './Prices';
-import { AreaTabs, Score, Status, useGoal } from './shared';
+import { AreaTabs, Score, Status, TagCard, TagList, useGoal } from './shared';
 import { LIST_EXAMPLE, LIST_HINT, PROVIDERS, TYPES } from './types';
 
-type Product = { id: number; title: string; sku: string | null; price: string | null; currency: string | null; stock: number | null; score: number; images: string[] | null; store: { id: number; name: string; platform: string; status?: string } };
+type Product = { tags: string[] | null; id: number; title: string; sku: string | null; price: string | null; currency: string | null; stock: number | null; score: number; images: string[] | null; store: { id: number; name: string; platform: string; status?: string } };
 type Full = Product & { missing_words: string[]; unit_cost: string | null; prices: { ready: boolean; rules: Rules; check: PriceCheck | null }; facts: string[] | null; not_true: string[] | null; description: string | null; meta_title: string | null; meta_description: string | null; url: string | null; specs: { name?: string; value?: string }[] | null; variants: number; variant_prices: boolean; options: { id?: string; title: string; sku: string | null; price: string | number | null; stock: number | null }[] | null; updated_at: string; checks: { label: string; passed: boolean; points: number }[]; drafts: { id: number; type: string; title: string; status: string; meta: { positioning?: string } | null; created_at: string }[]; last_change: { id: number; executed_at: string; can_undo: boolean; reviewer: { name: string } | null } | null };
 
 /** As many as one request to the agent may hold. */
@@ -58,7 +58,7 @@ export function Products() {
     const go = useNavigate();
     const { send, busy } = useSend<{ id: number }>();
     const edit = can('content.write');
-    const q = useGet<{ stores: { id: number; name: string }[]; collections: string[]; page: Paged<Product>; low_stock: number }>(`/products${search(f)}`);
+    const q = useGet<{ stores: { id: number; name: string }[]; collections: string[]; tags: string[]; page: Paged<Product>; low_stock: number }>(`/products${search(f)}`);
     const soon = useGet<Soon>('/products/restock').data;
     const set = (key: string, value: string) => setParams(Object.fromEntries(Object.entries({ ...f, page: '', [key]: value }).filter(([, v]) => v)), { replace: true });
     return (
@@ -77,6 +77,7 @@ export function Products() {
                         <Select label="Score" value={f.score} onValue={(v) => set('score', v)} options={[['', 'Any score'], ['weak', 'Below 50'], ['fair', '50 to 79'], ['good', '80 or more']]} />
                         {!!q.data?.collections.length && <Select label="Collection" value={f.collection} onValue={(v) => set('collection', v)} options={[['', 'All collections'], ...q.data.collections.map((c): [string, string] => [c, c])]} />}
                         <Select label="Stock" value={f.low_stock} onValue={(v) => set('low_stock', v)} options={[['', 'Any stock'], ['1', 'Low stock']]} />
+                        {(!!q.data?.tags.length || f.tag) && <Select label="Tag" value={f.tag} onValue={(v) => set('tag', v)} options={[['', 'Any tag'], ...[...new Set([...(q.data?.tags ?? []), ...(f.tag ? [f.tag] : [])])].map((t): [string, string] => [t, t])]} />}
                     </Grid>
                 </form>
                 <Load q={q}>
@@ -91,7 +92,7 @@ export function Products() {
                             {picked.length >= MOST && <Mut small>{`The agent takes up to ${MOST} products at a time.`}</Mut>}
                             <Table head={['Product', 'Store', 'Price', 'Stock', 'Score', '']} empty={Object.keys(f).length ? 'No product matches. Change the filters.' : <>No products yet. <Link className="link" to="/connect">Connect your store or upload a file</Link></>}
                                 keys={d.page.data.map((x) => x.id)} rows={d.page.data.map((p) => [
-                                    <label className="flex items-center gap-3">{edit && <input type="checkbox" aria-label={`Choose ${p.title}`} checked={picked.includes(p.id)} disabled={picked.length >= MOST && !picked.includes(p.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, p.id] : picked.filter((x) => x !== p.id))} className="accent-blue size-5 flex-none" />}<Photo src={p.images?.[0]} /><span className="min-w-0">{p.title}</span></label>, p.store.name, money(p.price, p.currency),
+                                    <label className="flex items-center gap-3">{edit && <input type="checkbox" aria-label={`Choose ${p.title}`} checked={picked.includes(p.id)} disabled={picked.length >= MOST && !picked.includes(p.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, p.id] : picked.filter((x) => x !== p.id))} className="accent-blue size-5 flex-none" />}<Photo src={p.images?.[0]} /><span className="min-w-0">{p.title}<TagList tags={p.tags} /></span></label>, p.store.name, money(p.price, p.currency),
                                     p.stock === null ? '' : <span className="whitespace-nowrap">{number(p.stock)} {p.stock <= d.low_stock && <Pill tone="wait">Low</Pill>}</span>, <Score n={p.score} />, <Button to={`/products/${p.id}`} label={`Open ${p.title}`}>Open</Button>,
                                 ])} />
                             <Pager page={d.page} go={(n) => setParams({ ...f, page: String(n) })} />
@@ -210,6 +211,7 @@ export function Product() {
                                 </Card>
                                 {p.missing_words.length > 0 && <Card title="Words buyers use"><Mut>These fit the product but are not in its listing yet. “Write a better listing” uses them where they are true.</Mut><Bullets items={p.missing_words} /><Link className="link" to="/research/keywords">All keywords</Link></Card>}
                                 <PriceCard p={p} />
+                                {(can('content.write') || p.tags) && <TagCard tags={p.tags} path={`/products/${p.id}/tags`} edit={can('content.write')} />}
                                 <Card title="Texts for this product">
                                     {p.drafts.length ? <Rows>{p.drafts.map((d) => <Line key={d.id} title={<Link className="link" to={`/studio/${d.id}`}>{d.title}</Link>} text={`${TYPES[d.type]}, ${when(d.created_at)}`}><Status of={d.status} /></Line>)}</Rows> : <Mut>None yet.</Mut>}
                                     {can('content.write') && <Button to={`/studio/new?product=${p.id}`}>Make a post about it</Button>}

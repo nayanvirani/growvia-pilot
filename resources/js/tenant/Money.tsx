@@ -96,8 +96,8 @@ export function ByChannel() {
 
 /* ---------- what if ---------- */
 type Case = { price: number; cost: number | null; units: number };
-type Month = { sales: number; tax: number; goods: number; fees: number; profit: number };
-type Plan = { product: { id: number; title: string; currency: string }; ready: boolean; same_currency: boolean; can_change: boolean; now: Case; new: Case; result: { now: Month; new: Month; need: number | null; loses: boolean } | null };
+type Month = { sales: number; tax: number; goods: number; fees: number; ads: number; profit: number };
+type Plan = { product: { id: number; title: string; currency: string }; ready: boolean; same_currency: boolean; can_change: boolean; now: Case; new: Case & { full: number; discount: number; ads: number; stock: number | null }; result: { now: Month; new: Month; need: number | null; loses: boolean; stock: { days: number | null; missing: number; left: number; tied: number } | null } | null };
 type Forecast = { why: string | null; currency?: string; weeks?: number; orders?: number; low: number | null; likely: number | null; high: number | null };
 
 export function WhatIf() {
@@ -133,7 +133,7 @@ export function WhatIf() {
 function Try({ p, go }: { p: Plan; go: (v: Record<string, string>) => void }) {
     const { can, has } = useMe();
     const { send, busy, errors } = useSend();
-    const f = useForm({ price: String(p.new.price || ''), cost: p.new.cost === null ? '' : String(p.new.cost), units: String(p.new.units) });
+    const f = useForm({ price: String(p.new.full || ''), discount: p.new.discount ? String(p.new.discount) : '', ads: p.new.ads ? String(p.new.ads) : '', stock: p.new.stock === null ? '' : String(p.new.stock), cost: p.new.cost === null ? '' : String(p.new.cost), units: String(p.new.units) });
     const c = p.product.currency;
     if (!p.ready) return <Card title={p.product.title}><Mut>Enter your fees once. Then you can calculate with every product.</Mut><Button kind="main" to="/products/prices">Enter your fees</Button></Card>;
     if (!p.same_currency) return <Card title={p.product.title}><Mut>Your fees are in another currency than this product, so it cannot be calculated.</Mut></Card>;
@@ -142,10 +142,13 @@ function Try({ p, go }: { p: Plan; go: (v: Record<string, string>) => void }) {
     return (
         <Split side={
             <Card title={p.product.title}>
-                <form className="flex flex-col gap-3.5" onSubmit={f.submit((v) => go({ price: v.price, cost: v.cost, units: v.units }))}>
+                <form className="flex flex-col gap-3.5" onSubmit={f.submit((v) => go({ price: v.price, cost: v.cost, units: v.units, ...(v.discount ? { discount: v.discount } : {}), ...(v.ads ? { ads: v.ads } : {}), ...(v.stock ? { stock: v.stock } : {}) }))}>
                     <Field label={`Price, ${c}`} type="number" min={0.01} step="any" hint={`Now ${money(p.now.price, c)}`} {...f.at('price')} required />
+                    <Field label="Discount, % (optional)" type="number" min={0} max={95} step="any" hint={p.new.discount ? `Buyers pay ${money(p.new.price, c)}` : 'A coupon or an offer'} {...f.at('discount')} />
                     <Field label={`Your cost of one piece, ${c}`} type="number" min={0} step="any" {...f.at('cost')} required />
                     <Field label="Pieces sold in a month" type="number" min={0} step="1" hint={`${many(p.now.units, 'piece')} in the last 30 days`} {...f.at('units')} required />
+                    <Field label={`Extra money for ads in a month, ${c} (optional)`} type="number" min={0} step="any" hint="On top of what you spend today" {...f.at('ads')} />
+                    <Field label="Pieces in stock (optional)" type="number" min={0} step="1" {...f.at('stock')} />
                     <Button submit kind="main">Calculate</Button>
                 </form>
             </Card>
@@ -153,11 +156,12 @@ function Try({ p, go }: { p: Plan; go: (v: Record<string, string>) => void }) {
             <Card title="What it means in a month">
                 {r ? (
                     <>
-                        <Table head={['', 'Now', 'With your change']} rows={([['Sales', 'sales'], ['Tax', 'tax'], ['Cost of products', 'goods'], ['Delivery and fees', 'fees'], ['Profit', 'profit']] as [string, keyof Month][]).filter(([, k]) => k !== 'tax' || r.now.tax || r.new.tax).map(([name, k]) => [name, signed(r.now[k], c), k === 'profit' ? <b>{signed(r.new[k], c)}</b> : signed(r.new[k], c)])} />
-                        {r.loses ? <Note tone="bad">You would lose money with every piece.</Note> : r.need !== null && p.new.price !== p.now.price && (more < 0 ? <Note tone="ok">You could sell up to <b>{many(-more, 'piece')} fewer</b> and still earn as much as today.</Note> : more > 0 ? <Note tone="wait">You must sell <b>{many(more, 'piece')} more</b> to earn as much as today.</Note> : <Note>About the same number of pieces brings what you earn today.</Note>)}
+                        <Table head={['', 'Now', 'With your change']} rows={([['Sales', 'sales'], ['Tax', 'tax'], ['Cost of products', 'goods'], ['Delivery and fees', 'fees'], ['Extra ads', 'ads'], ['Profit', 'profit']] as [string, keyof Month][]).filter(([, k]) => (k !== 'tax' && k !== 'ads') || r.now[k] || r.new[k]).map(([name, k]) => [name, signed(r.now[k], c), k === 'profit' ? <b>{signed(r.new[k], c)}</b> : signed(r.new[k], c)])} />
+                        {r.loses ? <Note tone="bad">You would lose money with every piece.</Note> : r.need !== null && (p.new.price !== p.now.price || p.new.ads > 0) && (more < 0 ? <Note tone="ok">You could sell up to <b>{many(-more, 'piece')} fewer</b> and still earn as much as today.</Note> : more > 0 ? <Note tone="wait">You must sell <b>{many(more, 'piece')} more</b> to earn as much as today.</Note> : <Note>About the same number of pieces brings what you earn today.</Note>)}
+                        {r.stock && (r.stock.missing ? <Note tone="wait">Your stock lasts about <b>{many(r.stock.days ?? 0, 'day')}</b>. For this plan you need <b>{many(r.stock.missing, 'piece')} more</b>, or you sell less than shown here.</Note> : <p>Your stock is enough{r.stock.days !== null && ` for about ${many(r.stock.days, 'day')}`}. After a month {many(r.stock.left, 'piece')} are left, which cost you {money(r.stock.tied, c)}.</p>)}
                         {!p.now.units && <Mut>Nothing was sold in the last 30 days. Enter how many pieces you expect.</Mut>}
-                        {can('content.write') && has('prices') && p.can_change && p.new.price !== p.now.price && !r.loses && <Row><Button kind="main" busy={busy} onClick={() => send({ path: `/prices/${p.product.id}`, body: { price: p.new.price }, say: 'Sent. It waits under Approvals.' })}>Ask for approval of {money(p.new.price, c)}</Button>{errors.price && <span className="text-bad text-sm">{errors.price}</span>}</Row>}
-                        <Mut small>This is arithmetic. Nobody knows how buyers react to a new price. Ads are not included.</Mut>
+                        {can('content.write') && has('prices') && p.can_change && !p.new.discount && p.new.price !== p.now.price && !r.loses && <Row><Button kind="main" busy={busy} onClick={() => send({ path: `/prices/${p.product.id}`, body: { price: p.new.price }, say: 'Sent. It waits under Approvals.' })}>Ask for approval of {money(p.new.price, c)}</Button>{errors.price && <span className="text-bad text-sm">{errors.price}</span>}</Row>}
+                        <Mut small>This is arithmetic. Nobody knows how buyers react to a new price or an ad. What you spend on ads today is not included.</Mut>
                     </>
                 ) : <Mut>Enter what one piece costs you and press Calculate.</Mut>}
             </Card>

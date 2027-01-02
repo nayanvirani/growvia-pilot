@@ -11,17 +11,20 @@ class Providers
 
     public const CHANNELS = ['meta', 'google', 'pinterest', 'mailchimp', 'klaviyo', 'linkedin', 'youtube', 'hubspot', 'amazonads'];
 
+    /** Connected with a key or password of the customer, and read by a job of its own. */
+    public const OWN_KEY = ['indiamart', 'mailbox'];
+
     /** Connected by signing in at the other website. */
     public const SIGN_IN = ['shopify', 'etsy', 'alibaba', 'amazon', 'flipkart', 'ebay', ...self::CHANNELS];
 
-    private const NAMES = ['shopify' => 'Shopify', 'woocommerce' => 'WooCommerce', 'etsy' => 'Etsy', 'alibaba' => 'Alibaba.com', 'amazon' => 'Amazon', 'amazonads' => 'Amazon ads', 'flipkart' => 'Flipkart', 'ebay' => 'eBay', 'indiamart' => 'IndiaMART', 'meta' => 'Facebook', 'google' => 'Google', 'pinterest' => 'Pinterest', 'mailchimp' => 'Mailchimp', 'klaviyo' => 'Klaviyo', 'linkedin' => 'LinkedIn', 'youtube' => 'YouTube', 'hubspot' => 'HubSpot', 'directory' => 'The business directory'];
+    private const NAMES = ['shopify' => 'Shopify', 'woocommerce' => 'WooCommerce', 'etsy' => 'Etsy', 'alibaba' => 'Alibaba.com', 'amazon' => 'Amazon', 'amazonads' => 'Amazon ads', 'flipkart' => 'Flipkart', 'ebay' => 'eBay', 'indiamart' => 'IndiaMART', 'mailbox' => 'Your mailbox', 'meta' => 'Facebook', 'google' => 'Google', 'pinterest' => 'Pinterest', 'mailchimp' => 'Mailchimp', 'klaviyo' => 'Klaviyo', 'linkedin' => 'LinkedIn', 'youtube' => 'YouTube', 'hubspot' => 'HubSpot', 'directory' => 'The business directory'];
 
     public static function configured(string $provider): bool
     {
         $config = config("growvia.{$provider}");
 
         return match ($provider) {
-            'woocommerce', 'indiamart' => true, // Each customer brings their own key.
+            'woocommerce', 'indiamart', 'mailbox' => true, // Each customer brings their own key.
             'amazon' => $config['app_id'] && $config['client_id'] && $config['client_secret'],
             'ebay' => $config['ru_name'] && $config['client_id'] && $config['client_secret'],
             'directory' => (bool) $config['endpoint'],

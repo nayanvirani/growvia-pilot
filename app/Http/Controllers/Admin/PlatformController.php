@@ -161,7 +161,7 @@ class PlatformController extends Controller
 
     public function settings()
     {
-        $names = [...Providers::STORES, ...Providers::CHANNELS, 'indiamart', 'directory'];
+        $names = [...Providers::STORES, ...Providers::CHANNELS, ...Providers::OWN_KEY, 'directory'];
 
         return [
             'values' => Settings::show(), 'address' => rtrim(config('app.url'), '/'), 'search_ready' => WebSearch::ready(),

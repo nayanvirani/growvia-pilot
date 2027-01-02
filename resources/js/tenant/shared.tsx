@@ -1,12 +1,28 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { search, useGet, useSend } from '../lib/api';
-import { Button, Field, Line, Load, Mut, Pill, Rows, Tabs, type Paged } from '../lib/ui';
+import { Button, Card, Field, Line, Load, Mut, Pill, Row, Rows, Tabs, type Paged } from '../lib/ui';
 import { useMe } from './me';
 import { scoreTone, STATUS } from './types';
 
 export const Status = ({ of }: { of: string }) => { const [text, tone] = STATUS[of] ?? [of, 'off' as const]; return <Pill tone={tone}>{text}</Pill>; };
 export const Score = ({ n }: { n: number }) => <Pill tone={scoreTone(n)}>{n}</Pill>;
+
+export const TagList = ({ tags }: { tags: string[] | null }) => (tags?.length ? <span className="mt-1 flex flex-wrap gap-1.5">{tags.map((t) => <Pill key={t} tone="off">{t}</Pill>)}</span> : null);
+
+/** Tags of a company or a product. They are saved one by one. */
+export function TagCard({ tags, path, edit }: { tags: string[] | null; path: string; edit: boolean }) {
+    const [word, setWord] = useState('');
+    const { send, busy, errors } = useSend();
+    const list = tags ?? [];
+    const save = (next: string[]) => send({ method: 'PUT', path, body: { tags: next }, say: 'Saved', then: () => setWord('') });
+    return (
+        <Card title="Tags">
+            {list.length ? (edit ? <Row>{list.map((t) => <Button key={t} disabled={busy} label={`Remove the tag ${t}`} onClick={() => save(list.filter((x) => x !== t))}>{t} ×</Button>)}</Row> : <TagList tags={list} />) : <Mut>None yet. A tag is a word of your own, for example “Trade fair”. Only your team sees it.</Mut>}
+            {edit && <form className="flex flex-col gap-3.5" onSubmit={(e) => { e.preventDefault(); if (word.trim()) save([...list, word.trim()]); }}><Field label="New tag" value={word} onValue={setWord} maxLength={40} error={errors.tags ?? errors[`tags.${list.length}`]} /><Row><Button submit busy={busy}>Add the tag</Button></Row></form>}
+        </Card>
+    );
+}
 
 /** Hands a goal to the AI agent and opens the plan it makes. */
 export function useGoal() {

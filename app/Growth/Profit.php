@@ -149,13 +149,15 @@ class Profit
         return $list;
     }
 
-    /** One product now and with another price, cost or number of pieces. */
-    public function whatIf(Product $p, Tenant $tenant, ?float $price, ?float $cost, ?int $units): array
+    /** One product now and with another price, discount, cost, number of pieces, ad money or stock. */
+    public function whatIf(Product $p, Tenant $tenant, ?float $price, ?float $cost, ?int $units, float $discount = 0, float $ads = 0, ?int $stock = null): array
     {
         $r = Prices::rules($tenant);
         $sold = (int) OrderItem::sold()->where('orders.store_id', $p->store_id)->where('product_ref', $p->external_id)->where('placed_at', '>=', now()->subDays(self::DAYS))->sum('quantity');
         $now = ['price' => (float) $p->price, 'cost' => $p->unit_cost === null ? null : (float) $p->unit_cost, 'units' => $sold];
-        $new = ['price' => $price ?? $now['price'], 'cost' => $cost ?? $now['cost'], 'units' => $units ?? $sold];
+        $stock ??= $p->stock === null ? null : max(0, $p->stock);
+        $full = $price ?? $now['price'];
+        $new = ['full' => $full, 'discount' => $discount, 'ads' => $ads, 'stock' => $stock, 'price' => round($full * (1 - $discount / 100), 2), 'cost' => $cost ?? $now['cost'], 'units' => $units ?? $sold];
         $out = ['product' => $p->only(['id', 'title', 'currency']), 'ready' => $tenant->pricing !== null, 'same_currency' => $p->currency === $r['currency'], 'now' => $now, 'new' => $new];
         if (! $out['ready'] || ! $out['same_currency'] || $now['price'] <= 0 || $new['cost'] === null) {
             return $out + ['result' => null];
@@ -165,10 +167,15 @@ class Profit
         $month = fn (array $x) => ['sales' => round($x['price'] * $x['units'], 2), 'tax' => round(($x['price'] - $x['price'] / (1 + $r['tax'] / 100)) * $x['units'], 2), 'goods' => round($x['cost'] * $x['units'], 2),
             'fees' => round(($x['price'] * $r['fee_percent'] / 100 + $r['fee_fixed'] + $r['shipping']) * $x['units'], 2), 'profit' => round(Prices::left($x['price'], $x['cost'], $r) * $x['units'], 2)];
         [$before, $after] = [$month($now), $month($new)];
+        // What is spent on ads today is not known for one product, so this counts as new money.
+        $after = ['ads' => round($ads, 2), 'profit' => round($after['profit'] - $ads, 2)] + $after;
+        $before['ads'] = 0;
         $left = Prices::left($new['price'], $new['cost'], $r);
 
         // How many pieces at the new price bring the profit of today.
-        return ['now' => $now] + $out + ['result' => ['now' => $before, 'new' => $after, 'need' => $left > 0 && $before['profit'] > 0 ? (int) ceil(round($before['profit'] / $left, 6)) : null, 'loses' => $left <= 0]];
+        return ['now' => $now] + $out + ['result' => ['now' => $before, 'new' => $after, 'need' => $left > 0 && $before['profit'] + $ads > 0 ? (int) ceil(round((max(0, $before['profit']) + $ads) / $left, 6)) : null, 'loses' => $left <= 0,
+            // How long the stock lasts at this speed, and the money that is still on the shelf after a month.
+            'stock' => $stock === null ? null : ['days' => $new['units'] > 0 ? (int) floor($stock / $new['units'] * self::DAYS) : null, 'missing' => max(0, $new['units'] - $stock), 'left' => max(0, $stock - $new['units']), 'tied' => round(max(0, $stock - $new['units']) * $new['cost'], 2)]]];
     }
 
     /** The next 30 days if nothing changes, as a range. Null figures come with the reason. */

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Tenant;
 
 use App\Agent\Agent;
+use App\Ai\Alike;
 use App\Ai\Prompts;
 use App\Ai\Writer;
 use App\Approvals\Approvals;
@@ -182,7 +183,7 @@ class StudioController extends Controller
         $item->destination = match (true) {
             ! $place => null, $place['manual'] ?? false => ['manual' => true], default => $channels->destination($item, $place),
         };
-        $item->warnings = Prompts::warnings("{$item->title} {$item->body} ".json_encode($meta, JSON_UNESCAPED_UNICODE), BrandProfile::first());
+        $item->warnings = [...Prompts::warnings("{$item->title} {$item->body} ".json_encode($meta, JSON_UNESCAPED_UNICODE), BrandProfile::first()), ...array_filter([Alike::warning($item)])];
         $item->save();
         Versions::keep($item, $before, 'edit');
         $this->pictures->mark($item);
@@ -233,7 +234,7 @@ class StudioController extends Controller
         $old = ContentVersion::where('content_item_id', $item->id)->findOrFail($version);
         $this->approvals->withdraw($item);
         Versions::restore($item, $old);
-        $item->update(['warnings' => Prompts::warnings("{$item->title} {$item->body} ".json_encode($item->meta, JSON_UNESCAPED_UNICODE), BrandProfile::first())]);
+        $item->update(['warnings' => [...Prompts::warnings("{$item->title} {$item->body} ".json_encode($item->meta, JSON_UNESCAPED_UNICODE), BrandProfile::first()), ...array_filter([Alike::warning($item)])]]);
         $this->pictures->mark($item);
 
         return $this->show($item);

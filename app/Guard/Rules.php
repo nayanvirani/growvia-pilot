@@ -27,7 +27,7 @@ class Rules
 
     public const DEFAULTS = ['research' => 'do', 'drafts' => 'do', 'posts' => 'ask', 'emails' => 'ask', 'listings' => 'ask', 'prices' => 'ask', 'ads' => 'ask', 'crm' => 'ask', 'messages' => 'ask'];
 
-    public const LIMITS = ['price_change' => 15, 'margin' => 10, 'ads_up' => 20, 'posts_day' => 5, 'emails_week' => 2, 'quiet_from' => null, 'quiet_to' => null];
+    public const LIMITS = ['price_change' => 15, 'margin' => 10, 'ads_up' => 20, 'posts_day' => 5, 'emails_week' => 2, 'stock_min' => 0, 'quiet_from' => null, 'quiet_to' => null];
 
     public function __construct(private TenantContext $context) {}
 
@@ -99,6 +99,12 @@ class Rules
         return $this->afterQuiet($now, $this->limits())->gt($now);
     }
 
+    /** The same moment, or the end of the quiet hours it lies in. */
+    public function afterQuietHours(CarbonImmutable $at): CarbonImmutable
+    {
+        return $this->afterQuiet($at, $this->limits());
+    }
+
     public function emailsAWeek(): int
     {
         return max(1, (int) $this->limits()['emails_week']);
@@ -125,6 +131,26 @@ class Rules
     {
         if ($problem = $this->price($product, (float) $product->price, $new)['problem']) {
             throw new UserError($problem);
+        }
+    }
+
+    /** Why a product should not be advertised right now: sold out, or fewer pieces than the owner wants. */
+    public function stock(?Product $product): ?string
+    {
+        $least = (int) $this->limits()['stock_min'];
+
+        return match (true) {
+            $product?->stock === null => null,
+            $product->stock <= 0 => 'This product is sold out.',
+            $product->stock < $least => "Only {$product->stock} of this product are in stock. Your limit is {$least}.",
+            default => null,
+        };
+    }
+
+    public function assertStock(?Product $product): void
+    {
+        if ($problem = $this->stock($product)) {
+            throw new UserError("{$problem} An ad for it would only cost money.");
         }
     }
 
@@ -181,6 +207,10 @@ class Rules
         if ($kind === 'posts' || $kind === 'emails') {
             $quiet = $limits['quiet_from'] && $limits['quiet_to'] ? " Nothing goes out between {$limits['quiet_from']} and {$limits['quiet_to']}." : '';
 
+            if ($problem = $this->stock($approval->contentItem?->product)) {
+                return ['inside' => false, 'text' => "{$problem} Think about waiting until there is more."];
+            }
+
             return ['inside' => true, 'text' => ($kind === 'posts' ? "You allow {$limits['posts_day']} posts a day. More wait for the next day." : "You allow {$limits['emails_week']} e-mails a week to the same people. More wait.").$quiet];
         }
 
@@ -191,6 +221,9 @@ class Rules
     public function alone(Approval $approval, ?ContentItem $item = null): bool
     {
         $ready = $approval->action_type !== 'publish_channel' || ! empty($approval->payload['account_id']);
+
+        // An e-mail to a company that did not ask for it is always decided by a person.
+        $ready = $ready && ! ($approval->action_type === 'send_outreach' && ! empty($approval->payload['mail']));
 
         return $ready && $approval->action_type !== 'start_ad' && $this->may(self::kind($approval)) === 'do' && ! $item?->warnings && ! $item?->openQuestions() && ($this->note($approval)['inside'] ?? true);
     }

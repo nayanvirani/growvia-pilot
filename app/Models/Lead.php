@@ -13,7 +13,7 @@ class Lead extends Model
 
     protected function casts(): array
     {
-        return ['score_reasons' => 'array', 'crm' => 'array', 'value' => 'float', 'stage_at' => 'datetime'];
+        return ['score_reasons' => 'array', 'tags' => 'array', 'crm' => 'array', 'value' => 'float', 'stage_at' => 'datetime'];
     }
 
     public function icp(): BelongsTo

@@ -34,16 +34,7 @@ class SafeHttp
         if (! in_array($port, [80, 443], true)) {
             throw new UserError('Only standard web ports are allowed.');
         }
-        $ips = filter_var($host, FILTER_VALIDATE_IP) ? [$host] : (self::$resolver ? (self::$resolver)($host) : self::resolve($host));
-        if ($ips === []) {
-            throw new UserError("Could not find {$host}. Check the spelling.");
-        }
-        foreach ($ips as $ip) {
-            if (! filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_GLOBAL_RANGE) || self::wrapped($ip)) {
-                throw new UserError('That address points to a private network and cannot be used.');
-            }
-        }
-        $ip = str_contains($ips[0], ':') ? "[{$ips[0]}]" : $ips[0];
+        $ip = self::address($host);
 
         return Http::withOptions([
             'allow_redirects' => false,
@@ -56,6 +47,22 @@ class SafeHttp
                 }
             },
         ])->withResponseMiddleware(fn (ResponseInterface $r) => self::unpack($r, $maxBytes))->timeout($timeout)->connectTimeout(8)->withUserAgent('CommercePilot/1.0');
+    }
+
+    /** The public address of a server, ready for a connection. Private networks are refused. */
+    public static function address(string $host): string
+    {
+        $ips = filter_var($host, FILTER_VALIDATE_IP) ? [$host] : (self::$resolver ? (self::$resolver)($host) : self::resolve($host));
+        if ($ips === []) {
+            throw new UserError("Could not find {$host}. Check the spelling.");
+        }
+        foreach ($ips as $ip) {
+            if (! filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_GLOBAL_RANGE) || self::wrapped($ip)) {
+                throw new UserError('That address points to a private network and cannot be used.');
+            }
+        }
+
+        return str_contains($ips[0], ':') ? "[{$ips[0]}]" : $ips[0];
     }
 
     /** Unpacks a compressed answer, but never beyond the limit: a few kilobytes can hide gigabytes. */

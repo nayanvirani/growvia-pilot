@@ -144,9 +144,9 @@ class AdStart
 
     private function assertProduct(Product $p): void
     {
+        $this->rules->assertStock($p);
         match (true) {
             ! str_starts_with((string) $p->url, 'https://') => throw new UserError('This product has no page of your own shop, so an ad could not lead anywhere. Choose a product of your connected shop.'),
-            $p->stock !== null && $p->stock <= 0 => throw new UserError('This product is sold out. An ad for it would only cost money.'),
             $p->status !== 'active' => throw new UserError('This product is not for sale in your shop right now.'),
             default => null,
         };
@@ -276,6 +276,32 @@ class AdStart
             return $work();
         } catch (ConnectorException $e) {
             throw $e->type === 'revoked' ? $e : new UserError($e->getMessage());
+        }
+    }
+
+    /** The product of a campaign that was started from here. Null for one made in the ad account. */
+    public static function product(string $source, string $campaign): ?Product
+    {
+        $id = self::find($source, $campaign)?->payload['product_id'] ?? null;
+
+        return $id ? Product::find($id) : null;
+    }
+
+    /** Asks to switch off running campaigns whose product is nearly gone. Once a week for each, also after a no. */
+    public function watchStock(): void
+    {
+        foreach ($this->recent(['executed']) as $a) {
+            $p = $a->payload;
+            $why = empty($p['campaign']) ? null : $this->rules->stock(Product::find($p['product_id']));
+            $asked = fn () => Approval::where('action_type', 'change_ad')->where('created_at', '>', now()->subDays(7))->where('payload->source', $p['source'])->where('payload->campaign', $p['campaign'])->where('payload->what', 'off')->exists();
+            if (! $why || $asked()) {
+                continue;
+            }
+            try {
+                $this->changes->request($p['source'], $p['campaign'], 'off', reason: "{$why} The ad still costs money every day.");
+            } catch (UserError) {
+                // It is off already, or the account cannot be changed from here.
+            }
         }
     }
 

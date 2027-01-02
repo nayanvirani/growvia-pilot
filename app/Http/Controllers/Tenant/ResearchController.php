@@ -36,12 +36,10 @@ class ResearchController extends Controller
         return $project;
     }
 
-    public function store(Request $request, Specialists $specialists, TenantContext $context)
+    public function store(Request $request, Specialists $specialists)
     {
         $data = $request->validate(['question' => 'required|string|min:5|max:500', 'category' => 'nullable|string|max:120', 'country' => 'nullable|string|max:80', 'urls' => 'nullable|array|max:5', 'urls.*' => 'url:http,https|max:500']);
-        $profile = $context->tenant()->profile ?? [];
-        $project = ResearchProject::create(['title' => Str::limit($data['question'], 200), 'question' => $data['question'], 'category' => ($data['category'] ?? null) ?: ($profile['category'] ?? 'Products'), 'country' => ($data['country'] ?? null) ?: ($profile['countries'][0] ?? 'India'), 'source_urls' => $data['urls'] ?? null, 'status' => 'running']);
-        $specialists->investigate($project, [trim("{$project->category} {$project->country} {$project->question}")]);
+        $project = $specialists->ask($data['question'], $data['category'] ?? null, $data['country'] ?? null, $data['urls'] ?? null);
 
         return response()->json($project->only(['id']), 201);
     }

@@ -198,7 +198,8 @@ function What({ a, after = 'After approval' }: { a: Approval; after?: string }) 
     return (
         <>
             {(p.subject || p.title) && <b>{p.subject || p.title}</b>}
-            <Text>{p.body || 'No text'}</Text>
+            <Text>{(a.action_type === 'send_outreach' && p.mail?.text) || p.body || 'No text'}</Text>
+            {a.action_type === 'send_outreach' && p.mail && <Mut small>From {p.mail.name}, {p.mail.from}. To {p.mail.to}. It goes out after approval, outside your quiet hours and inside your limit for a day.</Mut>}
             {p.video && <Mut small>Video: {p.video.name}, {SEEN[p.video.privacy]}. {p.video.kids ? 'Made for children' : 'Not made for children'}.</Mut>}
             {a.action_type === 'publish_channel' && (
                 <Mut small>
@@ -222,10 +223,10 @@ function Decision({ a }: { a: Approval }) {
     const open = (item?.questions ?? []).filter((x) => x.answer !== 'yes');
     const [sure, setSure] = useState<Record<number, boolean>>({});
     const ready = open.every((_, i) => sure[i]);
-    const decide = (approve: boolean) => send({ path: `/approvals/${a.id}`, body: { approve, note: note || null, confirmed: approve && open.length > 0 }, say: approve ? (a.action_type === 'send_outreach' ? 'Approved. The message is under Tasks.' : 'Approved') : 'Rejected' });
+    const decide = (approve: boolean) => send({ path: `/approvals/${a.id}`, body: { approve, note: note || null, confirmed: approve && open.length > 0 }, say: approve ? (a.action_type === 'send_outreach' ? (a.payload.mail ? 'Approved. It goes out from your mailbox.' : 'Approved. The message is under Tasks.') : 'Approved') : 'Rejected' });
     return (
         <Card title={a.title} action={<Pill tone={RISK[a.risk]?.[1]}>{RISK[a.risk]?.[0]}</Pill>}>
-            <Mut small>{item?.agent_run_id || (['change_price', 'change_ad', 'update_crm'].includes(a.action_type) && !a.requester) ? 'Prepared by your AI agent' : a.requester ? `Asked by ${a.requester.name}` : 'Prepared by an automation'}, {when(a.created_at)}. {ACTION[a.action_type]}.</Mut>
+            <Mut small>{item?.agent_run_id || (['change_price', 'change_ad', 'update_crm'].includes(a.action_type) && !a.requester) ? 'Prepared by your AI agent' : a.requester ? `Asked by ${a.requester.name}` : 'Prepared by an automation'}, {when(a.created_at)}. {a.payload.mail ? 'Goes out by e-mail from your mailbox' : ACTION[a.action_type]}.</Mut>
             <What a={a} />
             {a.reason && <p><b>Why:</b> {a.reason}</p>}
             {a.asked_at && <Proof a={a} />}

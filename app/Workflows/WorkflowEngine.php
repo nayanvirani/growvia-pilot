@@ -2,6 +2,7 @@
 
 namespace App\Workflows;
 
+use App\Agent\Specialists;
 use App\Ai\AiException;
 use App\Ai\Prompts;
 use App\Ai\Writer;
@@ -25,6 +26,7 @@ use App\Models\WorkflowRun;
 use App\Reports\Metrics;
 use App\Reports\Unusual;
 use App\Support\Audit;
+use App\Support\Tags;
 use App\Support\UserError;
 use App\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
@@ -36,13 +38,13 @@ class WorkflowEngine
     public const TRIGGERS = ['manual', 'schedule', 'product.created', 'product.updated', 'product.low_stock', 'order.created', 'lead.status_changed', 'campaign.status_changed', 'lead.replied', 'campaign.ended', 'sales.dropped', 'hook'];
 
     /** None of these reach outside the workspace: ask_approval only queues a decision for a person. */
-    public const ACTIONS = ['create_task', 'notify', 'draft_listing', 'draft_content', 'ask_approval', 'create_report', 'pause_posts', 'update_crm'];
+    public const ACTIONS = ['create_task', 'notify', 'draft_listing', 'draft_content', 'ask_approval', 'create_report', 'pause_posts', 'update_crm', 'start_research', 'add_tag'];
 
     public const OPERATORS = ['eq', 'neq', 'gt', 'lt', 'contains'];
 
-    public const FIELDS = ['score', 'stock', 'price', 'title', 'total', 'status', 'company', 'country', 'sold_30', 'margin', 'change', 'category', 'group', 'consent', 'hour', 'weekday'];
+    public const FIELDS = ['score', 'stock', 'price', 'title', 'total', 'status', 'company', 'country', 'sold_30', 'margin', 'change', 'category', 'group', 'consent', 'hour', 'weekday', 'tag'];
 
-    private const NAMES = ['sold_30' => 'Sold in 30 days', 'margin' => 'Margin', 'change' => 'Drop in percent', 'total' => 'Order total', 'category' => 'Category', 'group' => 'Customer group', 'consent' => 'Agreed to e-mails', 'hour' => 'Hour of the day', 'weekday' => 'Day of the week'];
+    private const NAMES = ['tag' => 'Tags', 'sold_30' => 'Sold in 30 days', 'margin' => 'Margin', 'change' => 'Drop in percent', 'total' => 'Order total', 'category' => 'Category', 'group' => 'Customer group', 'consent' => 'Agreed to e-mails', 'hour' => 'Hour of the day', 'weekday' => 'Day of the week'];
 
     /** Minutes until a step that broke down is tried again. After the last one a person is told. */
     private const AGAIN = [1, 5, 15];
@@ -261,12 +263,32 @@ class WorkflowEngine
                 return ['done', match (true) {
                     ! $approval => 'HubSpot already knows this company', $approval->status === 'pending' => 'Approval requested', default => 'Sent to HubSpot by your rules',
                 }, []];
+            case 'start_research':
+                $this->assertMay('research');
+                if (mb_strlen($text) < 5) {
+                    throw new UserError('Write down what should be found out.');
+                }
+                $research = app(Specialists::class)->ask($text);
+
+                return ['done', "Research done: {$research->title}", []];
+            case 'add_tag':
+                $to = $this->tagged($context) ?? throw new UserError('This step needs a company or a product, but there is none.');
+                if ($text === '') {
+                    throw new UserError('Write down the tag.');
+                }
+
+                return ['done', Tags::add($to, $text) ? "Tag added: {$text}" : 'The tag was there already, or there are too many', []];
             case 'create_report':
                 app(Metrics::class)->weekly();
 
                 return ['done', 'Report created', []];
         }
         throw new UserError('This step is not known.');
+    }
+
+    private function tagged(array $context): Lead|Product|null
+    {
+        return isset($context['lead_id']) ? Lead::find($context['lead_id']) : Product::find($context['product_id'] ?? 0);
     }
 
     private function assertMay(string $kind): void
@@ -289,6 +311,12 @@ class WorkflowEngine
     {
         $actual = $this->value($step['field'], $context);
         $wanted = (string) $step['value'];
+        if ($step['field'] === 'tag' && $actual !== null && in_array($step['operator'], ['eq', 'neq'], true)) {
+            // One of several tags is enough.
+            $has = in_array(mb_strtolower(trim($wanted)), array_map(mb_strtolower(...), explode(', ', $actual)), true);
+            $actual = $has ? $wanted : ($actual === '' ? 'none' : $actual);
+            $wanted = $has ? $wanted : trim($wanted);
+        }
         $pass = $actual !== null && match ($step['operator']) {
             'eq' => is_numeric($actual) && is_numeric($wanted) ? (float) $actual === (float) $wanted : mb_strtolower((string) $actual) === mb_strtolower($wanted),
             'neq' => is_numeric($actual) && is_numeric($wanted) ? (float) $actual !== (float) $wanted : mb_strtolower((string) $actual) !== mb_strtolower($wanted),
@@ -315,6 +343,9 @@ class WorkflowEngine
             return match (true) {
                 ! $buyer => null, $field === 'group' => app(Returning::class)->groupOf($buyer), default => Contact::where('buyer', $buyer)->where('status', 'subscribed')->exists() ? 'yes' : 'no',
             };
+        }
+        if ($field === 'tag') {
+            return ($on = $this->tagged($context)) ? implode(', ', $on->tags ?? []) : null;
         }
         if ($field === 'category' && isset($context['order_id'])) {
             $o = Order::find($context['order_id'], ['id', 'store_id']);
@@ -413,6 +444,10 @@ class WorkflowEngine
                     'notify' => ['done', 'Would show a notice'.($say ?: ': "An automation ran"')],
                     'draft_listing' => isset($context['product_id']) ? ['done', "Would write a better listing for {$context['title']}. Uses 1 AI credit"] : ['failed', 'This step needs a product, but there is none'],
                     'draft_content' => ['done', 'Would write a text'.($say ?: (isset($context['title']) ? " about {$context['title']}" : '')).'. Uses '.(($n = Prompts::CREDITS[$step['content_type'] ?? ''] ?? 1) === 1 ? '1 AI credit' : "{$n} AI credits")],
+                    'start_research' => $text === '' ? ['failed', 'Write down what should be found out'] : ['done', "Would research: \"{$text}\". Uses 1 AI credit"],
+                    'add_tag' => match (true) {
+                        ! isset($context['lead_id']) && ! isset($context['product_id']) => ['failed', 'This step needs a company or a product, but there is none'], $text === '' => ['failed', 'Write down the tag'], default => ['done', "Would add the tag \"{$text}\""],
+                    },
                     'pause_posts' => isset($context['product_id']) ? ['done', "Would ask you to pause planned posts about {$context['title']}"] : ['failed', 'This step needs a product, but there is none'],
                     'ask_approval' => $drafted ? ['done', 'Would ask you for approval'] : ['failed', 'There is no draft to approve. Add a step that writes one first'],
                     'update_crm' => isset($context['lead_id']) ? ['done', "Would ask to send {$context['company']} to HubSpot"] : ['failed', 'This step needs a company, but there is none'],

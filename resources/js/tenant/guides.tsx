@@ -48,6 +48,11 @@ export const GUIDES: Record<string, Guide> = {
         name: 'IndiaMART', kind: 'crm', about: 'Enquiries from buyers arrive here. Uses a key.', lead: 'About 3 minutes. Your enquiries then arrive every 15 minutes, the best ones first.', need: ['A paid package at IndiaMART. Free accounts have no key', 'The phone number of your IndiaMART account'], after: '',
         may: ['Read your enquiries', 'Never answer or change anything at IndiaMART'], fix: ['**The key is not accepted:** IndiaMART ends a key that was not used for 7 days. Make a new one.', '**Asked too often:** use each key in one program only, and wait five minutes between two tries.'],
     },
+    mailbox: {
+        name: 'Your mailbox', kind: 'crm', about: 'Send approved messages to companies and find their answers.', lead: 'About 5 minutes. Messages to companies then go out from your own address, one by one, and only after you approved each one.', need: ['A mailbox of your business, for example hello@your-shop.com', 'Its password. Gmail, Yahoo and Zoho want an app password'], after: '',
+        may: ['Send a message to a company, only after a person approved it', 'Look at sender and subject of new e-mails to find answers to these messages', 'Open only e-mails that answer them or say that a message came back', 'Never delete, move or mark an e-mail, and never give one to an AI'],
+        fix: ['**The password is refused:** use an app password, not your usual one.', '**No answer on port 465:** choose 587.', '**Messages land in spam:** send fewer a day, and let your e-mail service check your domain (SPF and DKIM).'],
+    },
     csv: {
         name: 'CSV file', kind: 'store', about: 'For any other platform.', lead: 'For any platform that can export products.', need: ['A CSV file with one product per row'], after: '', may: ['Store the products from your file'],
         fix: ['**Strange characters:** save the file as CSV UTF-8.', '**Changes do not reach your shop:** export the approved texts and import them there.'],

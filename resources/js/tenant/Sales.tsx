@@ -6,7 +6,7 @@ import { Score } from './shared';
 
 type Line = { currency: string; orders: number; total: number; earlier: number; earlier_orders: number; points: number[] };
 type Together = { currency: string; choices: string[]; day: string; orders: number; total: number; earlier: number; points: number[]; left_out: string[] };
-export type SalesData = { together?: Together | null; comparable: boolean; days: number; step: number; dates: string[]; currencies: Line[]; from: string; to: string; refunds: { currency: string; total: number; cases: number }[] | null; best: { id: number | null; title: string; score: number | null; units: number; total: number; currency: string }[] };
+export type SalesData = { together?: Together | null; comparable: boolean; days: number; step: number; dates: string[]; currencies: Line[]; from: string; to: string; refunds: { currency: string; total: number; cases: number }[] | null; discounts: { currency: string; total: number; orders: number; part: number; unknown: number }[] | null; best: { id: number | null; title: string; score: number | null; units: number; total: number; currency: string }[] };
 export type Change = { id: number; title: string; changed_at: string; days: number; before: number | null; after: number };
 
 const today = () => new Date().toLocaleDateString('en-CA');
@@ -94,6 +94,7 @@ export function SalesCards({ sales, changes, ...choice }: { sales: SalesData; ch
                 ))}
                 {!sales.currencies.some((c) => c.orders || c.earlier_orders) && <Mut>No orders in this time.</Mut>}
                 {branded ? <Mut small>Only the products of this brand are counted, not the delivery. Brands come from your shop.</Mut> : sales.refunds!.map((r) => <p key={r.currency}><b>Given back:</b> {money(r.total, r.currency)} in {many(r.cases, 'case')}</p>)}
+                {sales.discounts?.map((x) => <div key={x.currency}><p><b>Discounts given:</b> {money(x.total, x.currency)} in {many(x.orders, 'order')}{x.orders > 0 && `, ${number(x.part)}% of the full price`}</p><Mut small>Coupons and discounts only, not prices you lowered.{x.unknown > 0 && ` For ${many(x.unknown, 'order')} the shop did not tell us.`}</Mut></div>)}
             </Card>
             {sales.best.length > 0 && (
                 <Card title="Sold most often">

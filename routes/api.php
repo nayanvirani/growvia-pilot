@@ -20,6 +20,7 @@ use App\Http\Controllers\Tenant\GuardController;
 use App\Http\Controllers\Tenant\HomeController;
 use App\Http\Controllers\Tenant\KeywordController;
 use App\Http\Controllers\Tenant\LeadController;
+use App\Http\Controllers\Tenant\MailboxController;
 use App\Http\Controllers\Tenant\MarketController;
 use App\Http\Controllers\Tenant\MoneyController;
 use App\Http\Controllers\Tenant\PriceController;
@@ -219,6 +220,7 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['message', '
         Route::get('/still', 'still');
         Route::get('/{product}', 'show');
         Route::put('/{product}/facts', 'facts')->middleware('can.do:content.write');
+        Route::put('/{product}/tags', 'tags')->middleware('can.do:content.write');
         Route::post('/improve', 'improveMany')->middleware(['can.do:content.write', 'throttle:ai']);
         Route::post('/{product}/improve', 'improve')->middleware(['can.do:content.write', 'throttle:ai']);
     });
@@ -258,6 +260,11 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['message', '
             Route::post('/channels/{account}/refresh', 'refreshChannel');
             Route::delete('/channels/{account}', 'disconnectChannel');
         });
+    });
+    Route::controller(MailboxController::class)->prefix('mailbox')->middleware('can.do:stores.manage')->group(function () {
+        Route::post('/', 'save')->middleware('throttle:10,5');
+        Route::put('/', 'change');
+        Route::post('/read', 'read')->middleware('throttle:10,1');
     });
     Route::controller(SalesReportController::class)->prefix('markets')->group(function () {
         Route::get('/', 'index');
@@ -327,6 +334,7 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['message', '
         });
     });
     Route::controller(LeadController::class)->group(function () {
+        Route::get('/leads/tags', 'usedTags');
         Route::get('/leads/board', 'board');
         Route::get('/leads/weights', 'weights');
         Route::put('/leads/weights', 'saveWeights')->middleware('can.do:content.write');
@@ -343,12 +351,14 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['message', '
             Route::post('/leads/save', 'save');
             Route::post('/leads/many', 'many');
             Route::patch('/leads/{lead}', 'update');
+            Route::put('/leads/{lead}/tags', 'tags');
             Route::post('/leads/{lead}/check', 'check');
             Route::post('/leads/{lead}/events', 'event');
             Route::put('/leads/{lead}/follow-up', 'followUp');
             Route::post('/leads/{lead}/crm', 'crm')->middleware(['feature:crm', 'throttle:20,1']);
             Route::post('/leads/{lead}/message', 'message')->middleware('throttle:ai');
             Route::post('/leads/{lead}/suppress', 'suppress');
+            Route::delete('/leads/{lead}/mail', [MailboxController::class, 'cancel']);
             Route::post('/icps', 'saveIcp');
             Route::put('/icps/{icp}', 'saveIcp');
             Route::delete('/icps/{icp}', 'deleteIcp');

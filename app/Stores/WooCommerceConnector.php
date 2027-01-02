@@ -222,6 +222,7 @@ class WooCommerceConnector implements Connector, ReadsReviews, VariantPrices
         return [
             'external_id' => (string) $o['id'],
             'total' => $o['total'] ?? 0,
+            'discount' => $o['discount_total'] ?? null,
             'currency' => $o['currency'] ?? 'INR',
             'status' => $o['status'] ?? 'unknown',
             'placed_at' => isset($o['date_created_gmt']) ? $o['date_created_gmt'].'Z' : null,

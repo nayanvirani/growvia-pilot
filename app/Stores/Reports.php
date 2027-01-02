@@ -41,6 +41,7 @@ class Reports
             'title' => ['Product name', 'a', ['product name', 'product title', 'item name', 'item title', 'title', 'product', 'product description', 'item description', 'description']],
             'quantity' => ['Pieces', 0, ['quantity', 'qty', 'item quantity', 'quantity purchased', 'quantity shipped', 'units', 'units sold', 'pieces']],
             'total' => ['Amount paid', 1, ['final sale amount', 'item price', 'selling price', 'sale amount', 'order amount', 'invoice amount', 'final invoice amount', 'order value', 'total price', 'sold for', 'gmv', 'total amount', 'total', 'amount', 'price', 'supplier discounted price', 'supplier listed price', 'mrp']],
+            'discount' => ['Discount you gave', 0, ['seller discount', 'seller discount amount', 'item promotion discount', 'promotion discount', 'discount amount', 'total discount', 'discount', 'coupon amount', 'item discount']],
             'fee' => ['Marketplace fee', 0, ['total marketplace fee', 'marketplace fee', 'commission', 'commission fee', 'selling fees', 'referral fee', 'platform fee', 'fees', 'fee']],
             'delivery' => ['Delivery charged to you', 0, ['shipping fee', 'shipping charge', 'forward shipping fee', 'delivery charge', 'delivery fee', 'logistics fee', 'fba fees', 'shipping cost']],
             'date' => ['Day of the order', 1, ['order date', 'purchase date', 'ordered on', 'order created on', 'order created date', 'created on', 'created at', 'sale date', 'payments date', 'date']],
@@ -279,7 +280,7 @@ class Reports
         if (isset($row['campaign']) && in_array(mb_strtolower($row['campaign']), ['', 'total', 'grand total'], true)) {
             return 'No campaign';
         }
-        foreach (['spend', 'sales', 'total', 'fee', 'delivery', 'price', 'amount', 'quantity', 'stock', 'shown', 'opened', 'bought', 'stars'] as $key) {
+        foreach (['spend', 'sales', 'total', 'discount', 'fee', 'delivery', 'price', 'amount', 'quantity', 'stock', 'shown', 'opened', 'bought', 'stars'] as $key) {
             if (! isset($row[$key])) {
                 continue;
             }
@@ -402,7 +403,7 @@ class Reports
             $back = ($row['reason'] ?? '') !== '' || preg_match('/return|refund|\brto\b/', $status);
             $gone = $back || preg_match('/cancel|void|failed|reject|undeliver/', $status);
             $pieces = max(0, (int) ($row['quantity'] ?? 1));
-            $order = $orders[$number] ?? ['external_id' => $number, 'currency' => $store->currency, 'placed_at' => $row['date'], 'total' => 0.0, 'status' => null, 'fee' => null, 'delivery' => null, 'lines' => []];
+            $order = $orders[$number] ?? ['external_id' => $number, 'currency' => $store->currency, 'placed_at' => $row['date'], 'total' => 0.0, 'status' => null, 'discount' => null, 'fee' => null, 'delivery' => null, 'lines' => []];
             foreach (['send_by' => false, 'sent_at' => false, 'arrive_by' => true, 'arrived_at' => true] as $key => $last) {
                 if ($at = $row[$key] ?? null) {
                     $old = $order[$key] ?? $at;
@@ -416,6 +417,9 @@ class Reports
             }
             if (! $gone) {
                 $order['total'] += $row['total'];
+                if (isset($row['discount'])) {
+                    $order['discount'] = ($order['discount'] ?? 0) + $row['discount'];
+                }
                 $order['status'] = mb_substr($status ?: 'completed', 0, 30);
                 $order['lines'][] = ['product_ref' => $code, 'title' => $title, 'quantity' => $pieces, 'total' => $row['total']];
             }

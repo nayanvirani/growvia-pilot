@@ -74,6 +74,7 @@ return [
     'flipkart' => ['enabled' => false, 'client_id' => null, 'client_secret' => null],
     'ebay' => ['enabled' => false, 'client_id' => null, 'client_secret' => null, 'ru_name' => null],
     'indiamart' => ['enabled' => false],
+    'mailbox' => ['enabled' => true],
     // How far the application at each marketplace is: not_started, waiting, accepted or refused
     'access' => ['amazon' => 'not_started', 'flipkart' => 'not_started', 'ebay' => 'not_started', 'meesho' => 'not_started', 'myntra' => 'not_started'],
     'meta' => ['enabled' => false, 'client_id' => null, 'client_secret' => null, 'version' => 'v27.0', 'ads_write' => false, 'instagram' => false, 'inbox' => false],

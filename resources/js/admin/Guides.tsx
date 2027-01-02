@@ -57,6 +57,10 @@ const GUIDES: Record<string, Guide> = {
         where: 'App ID and Cert ID are on the page **Application Keys**.', id: 'App ID (Client ID)', secret: 'Cert ID (Client secret)', test: 'Connect your own eBay account first.', rules: ['eBay limits calls a day. Ask for more under **Application growth check** when you have many customers.'],
         fix: ['**The page shows “invalid request”:** the RuName is wrong or belongs to the sandbox.', '**invalid_client:** the keys are for the sandbox. Use the Production keys.'], tenant: 'ebay',
     },
+    mailbox: {
+        name: 'Mailboxes of customers', about: 'For messages to companies', lead: 'Nothing to register. Each customer connects the own mailbox with a password of it.', before: [['Check your server', ['It must be able to open connections to the ports **465**, **587** and **993**. Many hosting companies block them, and some open them only in a larger plan.', 'This is separate from **E-mail**, where the e-mails of the app itself go out.']]], test: 'Connect your own mailbox in a workspace first, and write to a second address of yours. Answer it and wait 15 minutes.',
+        rules: ['Every message is approved by a person. The agent cannot send one alone.', 'A customer can send at most 50 a day. When you switch this off, approved messages become tasks again.'], fix: ['**No customer can connect:** your server blocks the ports. Ask your hosting company.', '**One customer cannot connect:** most services want an app password. Microsoft usually refuses this kind of sign-in.'], tenant: 'mailbox',
+    },
     indiamart: {
         name: 'IndiaMART', about: 'No key needed from you', lead: 'Nothing to register. Each customer with a paid package makes a key at IndiaMART.', before: [['Check your server', ['It must be able to reach **mapi.indiamart.com** over HTTPS.']]], test: 'Test it with one real customer first.',
         rules: [], fix: ['**A customer cannot connect:** free IndiaMART accounts have no key. Send them the steps on the customer side.'], tenant: 'indiamart',
@@ -147,7 +151,7 @@ export function Providers() {
                             <Card title="Pictures, with automatic switching">{pool(image.data?.providers)}<Button to="/providers/image" kind="main">Manage picture providers</Button></Card>
                             <Card title="Films, with automatic switching">{pool(film.data?.providers)}<Button to="/providers/video" kind="main">Manage film providers</Button></Card>
                             <Card title="E-mail, with automatic switching">{pool(mail.data?.providers)}<Button to="/providers/mail" kind="main">Manage e-mail providers</Button></Card>
-                            <Card title="AI agent and leads"><Rows><Line title="AI agent" text="Sets up each workspace">{d.values.agent['growvia.agent.enabled'] ? d.search_ready ? <Pill tone="ok">On</Pill> : <Pill tone="wait">No web search</Pill> : <Pill>Off</Pill>}<Button to="/providers/agent">Manage</Button></Line>{line('directory')}{line('hubspot')}</Rows></Card>
+                            <Card title="AI agent and leads"><Rows><Line title="AI agent" text="Sets up each workspace">{d.values.agent['growvia.agent.enabled'] ? d.search_ready ? <Pill tone="ok">On</Pill> : <Pill tone="wait">No web search</Pill> : <Pill>Off</Pill>}<Button to="/providers/agent">Manage</Button></Line>{line('directory')}{line('hubspot')}{line('mailbox')}</Rows></Card>
                             <Card title="Stores"><Rows>{['shopify', 'woocommerce', 'etsy', 'alibaba', 'webhooks'].map(line)}</Rows></Card>
                             <Card title="Marketplaces"><Rows>{['amazon', 'flipkart', 'ebay', 'indiamart'].map(line)}</Rows><Button to="/providers/access">Where your applications stand</Button></Card>
                             <Card title="Marketing channels"><Rows>{['meta', 'google', 'amazonads', 'pinterest', 'mailchimp', 'klaviyo', 'linkedin', 'youtube'].map(line)}</Rows></Card>

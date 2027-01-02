@@ -107,6 +107,7 @@ class Settings
             'amazonads' => $app('amazonads'),
             'flipkart' => $app('flipkart'),
             'ebay' => $app('ebay') + ['growvia.ebay.ru_name' => ['type' => 'text', 'label' => 'RuName']],
+            'mailbox' => ['growvia.mailbox.enabled' => ['type' => 'bool', 'label' => 'Available to workspaces']],
             'indiamart' => ['growvia.indiamart.enabled' => ['type' => 'bool', 'label' => 'Available to workspaces']],
             'access' => array_combine(array_map(fn ($k) => "growvia.access.{$k}", array_keys(config('growvia.access'))), array_map(fn ($k) => ['type' => 'choice', 'label' => Providers::name($k), 'options' => ['not_started', 'waiting', 'accepted', 'refused']], array_keys(config('growvia.access')))),
             'webhooks' => ['growvia.webhook_base_url' => ['type' => 'url', 'label' => 'Public HTTPS address']],

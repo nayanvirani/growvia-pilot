@@ -20,6 +20,6 @@ class Order extends Model
 
     protected function casts(): array
     {
-        return ['placed_at' => 'datetime', 'send_by' => 'datetime', 'sent_at' => 'datetime', 'arrive_by' => 'datetime', 'arrived_at' => 'datetime', 'cancelled_at' => 'datetime', 'total' => 'decimal:2'];
+        return ['placed_at' => 'datetime', 'send_by' => 'datetime', 'sent_at' => 'datetime', 'arrive_by' => 'datetime', 'arrived_at' => 'datetime', 'cancelled_at' => 'datetime', 'total' => 'decimal:2', 'discount' => 'decimal:2'];
     }
 }

@@ -9,18 +9,22 @@ use App\Billing\PlanLimits;
 use App\Campaigns\Campaigns;
 use App\Campaigns\SplitTests;
 use App\Catalog\Stock;
+use App\Growth\AdStart;
 use App\Jobs\ExecuteApproval;
 use App\Jobs\ReadEnquiries;
+use App\Jobs\ReadMailbox;
 use App\Jobs\RepeatResearch;
 use App\Jobs\RunAgent;
 use App\Jobs\RunWorkflow;
 use App\Jobs\SendAutoMails;
 use App\Jobs\SendDailyBriefing;
+use App\Jobs\SendLeadMails;
 use App\Jobs\SendWeeklyReport;
 use App\Jobs\SyncChannel;
 use App\Jobs\WatchCompetitor;
 use App\Leads\IndiaMart;
 use App\Leads\Leads;
+use App\Leads\Mailbox;
 use App\Models\AgentRun;
 use App\Models\AiUsage;
 use App\Models\Approval;
@@ -30,6 +34,7 @@ use App\Models\ChannelAccount;
 use App\Models\Competitor;
 use App\Models\ContentItem;
 use App\Models\Icp;
+use App\Models\LeadMail;
 use App\Models\Order;
 use App\Models\ResearchProject;
 use App\Models\SplitTest;
@@ -136,6 +141,19 @@ class Tick extends Command
             }
         }
 
+        foreach ($on(LeadMail::class)->where(fn ($q) => $q->where('status', 'waiting')->where('send_at', '<=', now())->orWhere(fn ($w) => $w->where('status', 'sending')->where('updated_at', '<', now()->subMinutes(15))))->distinct()->pluck('tenant_id') as $id) {
+            if ($this->first("leadmails:{$id}", 55)) {
+                SendLeadMails::dispatch($id, $id);
+            }
+        }
+        if (Providers::ready(Mailbox::PROVIDER)) {
+            foreach ($in(ChannelAccount::class)->where('provider', Mailbox::PROVIDER)->where('status', 'connected')->where(fn ($q) => $q->whereNull('synced_at')->orWhere('synced_at', '<=', now()->subMinutes(Mailbox::EVERY_MINUTES)))->get(['id', 'tenant_id']) as $account) {
+                if ($this->first("mailbox:{$account->id}")) {
+                    ReadMailbox::dispatch($account->id, $account->tenant_id);
+                }
+            }
+        }
+
         $this->reports(clone $moving);
 
         if ($this->option('sync')) {
@@ -173,6 +191,9 @@ class Tick extends Command
             foreach ($on(AutoMail::class)->where('active', true)->distinct()->pluck('tenant_id') as $id) {
                 SendAutoMails::dispatch($id);
             }
+            foreach (Tenant::whereIn('id', $on(Approval::class)->where('action_type', 'start_ad')->where('status', 'executed')->where('created_at', '>=', now()->subDays(AdStart::DAYS + 30))->select('tenant_id'))->with('plan')->get() as $tenant) {
+                rescue(fn () => $context->run($tenant, fn () => app(AdStart::class)->watchStock()));
+            }
             if ($days = (int) config('growvia.approval_days')) {
                 foreach (Tenant::whereIn('id', $in(Approval::class)->open()->where('created_at', '<', now()->subDays($days))->select('tenant_id'))->with('plan')->get() as $tenant) {
                     rescue(fn () => $context->run($tenant, fn () => app(Approvals::class)->expire()));
@@ -185,7 +206,7 @@ class Tick extends Command
                     Unusual::daily($tenant);
                 }));
             }
-            foreach ($in(ChannelAccount::class)->where('status', 'connected')->where('provider', '!=', IndiaMart::PROVIDER)->where(fn ($q) => $q->whereNull('synced_at')->orWhere('synced_at', '<', now()->subHours(6)))->get(['id', 'tenant_id']) as $account) {
+            foreach ($in(ChannelAccount::class)->where('status', 'connected')->whereNotIn('provider', Providers::OWN_KEY)->where(fn ($q) => $q->whereNull('synced_at')->orWhere('synced_at', '<', now()->subHours(6)))->get(['id', 'tenant_id']) as $account) {
                 SyncChannel::dispatch($account->id, $account->tenant_id);
             }
             foreach ($in(Store::class)->with('tenant')->where('status', 'connected')->where('mode', 'live')->get() as $store) {
@@ -257,8 +278,8 @@ class Tick extends Command
     }
 
     /** This command runs every minute. Work that still waits in line is not queued again at once. */
-    private function first(string $what): bool
+    private function first(string $what, int $seconds = 300): bool
     {
-        return Cache::add("tick:{$what}", 1, 300);
+        return Cache::add("tick:{$what}", 1, $seconds);
     }
 }

@@ -42,13 +42,13 @@ class MoneyController extends Controller
 
     public function whatIf(Request $request, Profit $profit)
     {
-        $f = $request->validate(['product' => 'nullable|integer', 'price' => 'nullable|numeric|between:0.01,99999999', 'cost' => 'nullable|numeric|between:0,99999999', 'units' => 'nullable|integer|between:0,1000000']);
+        $f = $request->validate(['product' => 'nullable|integer', 'price' => 'nullable|numeric|between:0.01,99999999', 'cost' => 'nullable|numeric|between:0,99999999', 'units' => 'nullable|integer|between:0,1000000', 'discount' => 'nullable|numeric|between:0,95', 'ads' => 'nullable|numeric|between:0,99999999', 'stock' => 'nullable|integer|between:0,10000000']);
         $number = fn (string $key) => isset($f[$key]) ? (float) $f[$key] : null;
         $product = isset($f['product']) ? Product::with('store:id,platform,mode')->findOrFail($f['product']) : null;
 
         return [
             'forecast' => $profit->forecast($this->context->tenant()),
-            'plan' => $product ? $profit->whatIf($product, $this->context->tenant(), $number('price'), $number('cost'), isset($f['units']) ? (int) $f['units'] : null) + ['can_change' => Markets::takes($product->store, 'prices') && $product->variants <= 1] : null,
+            'plan' => $product ? $profit->whatIf($product, $this->context->tenant(), $number('price'), $number('cost'), isset($f['units']) ? (int) $f['units'] : null, $number('discount') ?? 0, $number('ads') ?? 0, isset($f['stock']) ? (int) $f['stock'] : null) + ['can_change' => Markets::takes($product->store, 'prices') && $product->variants <= 1] : null,
         ];
     }
 

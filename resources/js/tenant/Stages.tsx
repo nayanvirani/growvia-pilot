@@ -25,7 +25,7 @@ export function Stages() {
     const { send, busy } = useSend();
     return (
         <Page title="Stages" lead="Every company from found to won, and what the open orders are worth." back={['Lead Finder', '/leads']}>
-            <How steps={['Each card is one stage. The most valuable companies come first.', 'Change the stage below a company when something happens. The app does not read your mailbox.', 'Open a company to enter what the order could be worth and who takes care of it.']} />
+            <How steps={['Each card is one stage. The most valuable companies come first.', 'Change the stage below a company when something happens. With your mailbox connected, a company that answers moves by itself.', 'Open a company to enter what the order could be worth and who takes care of it.']} />
             <Tabs items={leadTabs(useMe().has)} />
             {people.length > 1 && <div className="max-w-60"><Select label="Whose companies?" value={owner} onValue={setOwner} options={[['', 'Everyone'], ...people.map((p): [number, string] => [p.id, p.name])]} /></div>}
             <Load q={q}>

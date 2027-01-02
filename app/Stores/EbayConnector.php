@@ -113,7 +113,7 @@ class EbayConnector implements Connector, PriceWriter
             $fee = $o['totalMarketplaceFee'] ?? null;
 
             return [
-                'external_id' => (string) $o['orderId'], 'total' => $total['value'] ?? 0, 'currency' => $total['currency'] ?? 'USD', 'placed_at' => $o['creationDate'],
+                'external_id' => (string) $o['orderId'], 'total' => $total['value'] ?? 0, 'discount' => abs((float) ($o['pricingSummary']['priceDiscount']['value'] ?? 0)), 'currency' => $total['currency'] ?? 'USD', 'placed_at' => $o['creationDate'],
                 'status' => match (true) {
                     ($o['cancelStatus']['cancelState'] ?? '') === 'CANCELED' => 'cancelled',
                     ($o['orderPaymentStatus'] ?? '') === 'FULLY_REFUNDED' => 'refunded',

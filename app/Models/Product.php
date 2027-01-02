@@ -12,7 +12,7 @@ class Product extends Model
 
     protected function casts(): array
     {
-        return ['images' => 'array', 'collections' => 'array', 'specs' => 'array', 'options' => 'array', 'facts' => 'array', 'not_true' => 'array', 'price' => 'decimal:2', 'unit_cost' => 'decimal:2', 'stock_warned_at' => 'datetime'];
+        return ['images' => 'array', 'tags' => 'array', 'collections' => 'array', 'specs' => 'array', 'options' => 'array', 'facts' => 'array', 'not_true' => 'array', 'price' => 'decimal:2', 'unit_cost' => 'decimal:2', 'stock_warned_at' => 'datetime'];
     }
 
     /** The brand is one of the facts a shop sends. It gets its own place, so that figures can be filtered by it. */

@@ -32,7 +32,7 @@ class EnquiryController extends Controller
             'page' => $page->through(fn ($e) => $this->row($e)),
             'counts' => Enquiry::groupBy('status')->selectRaw('status, COUNT(*) as n')->toBase()->pluck('n', 'status'),
             'indiamart' => ['ready' => Providers::ready(IndiaMart::PROVIDER), 'status' => $account?->status, 'synced_at' => $account?->synced_at],
-            'form' => $this->context->tenant()->form_key !== null,
+            'form' => $this->context->tenant()->form_key !== null, 'speed' => $this->enquiries->speed(),
         ];
     }
 

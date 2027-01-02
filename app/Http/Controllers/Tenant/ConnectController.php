@@ -7,7 +7,6 @@ use App\Catalog\OwnList;
 use App\Channels\Channels;
 use App\Http\Controllers\Controller;
 use App\Jobs\SyncChannel;
-use App\Leads\IndiaMart;
 use App\Models\Approval;
 use App\Models\ChannelAccount;
 use App\Models\Integration;
@@ -158,7 +157,7 @@ class ConnectController extends Controller
 
     public function refreshChannel(ChannelAccount $account, Channels $channels, Approvals $approvals)
     {
-        abort_if($account->provider === IndiaMart::PROVIDER, 404); // It has its own button.
+        abort_if(in_array($account->provider, Providers::OWN_KEY, true), 404); // It has its own button.
         $broken = $account->status !== 'connected';
         if ($channels->refresh($account) && $broken) {
             $approvals->release($account->provider);

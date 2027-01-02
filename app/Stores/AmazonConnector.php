@@ -138,10 +138,19 @@ class AmazonConnector implements Connector, PriceWriter
 
         return [
             'external_id' => (string) $o['orderId'], 'total' => $total['amount'] ?? 0, 'currency' => $total['currencyCode'] ?? $this->m['currency'], 'status' => mb_strtolower($status), 'placed_at' => $o['createdTime'],
+            'discount' => self::discount($o['orderItems'] ?? []),
             // What Amazon sends from its own warehouse is not in the hands of the seller.
             'send_by' => ($o['fulfillment']['fulfilledBy'] ?? '') === 'AMAZON' ? null : $o['fulfillment']['shipByWindow']['latestDateTime'] ?? null, 'sent_at' => min(array_filter(array_column($o['packages'] ?? [], 'shipTime')) ?: [null]),
             'lines' => array_map(fn ($i) => ['product_ref' => $i['product']['sellerSku'] ?? null, 'title' => $i['product']['title'] ?? 'Product', 'quantity' => (int) ($i['quantityOrdered'] ?? 0), 'total' => $i['proceeds']['proceedsTotal']['amount'] ?? (float) ($i['product']['price']['unitPrice']['amount'] ?? 0) * (int) ($i['quantityOrdered'] ?? 0)], $o['orderItems'] ?? []),
         ];
+    }
+
+    /** Null when Amazon did not say how the amounts are made up. */
+    private static function discount(array $items): ?float
+    {
+        $parts = array_merge(...array_map(fn ($i) => $i['proceeds']['breakdowns'] ?? [], $items));
+
+        return $parts ? abs(array_sum(array_map(fn ($b) => $b['type'] === 'DISCOUNT' ? (float) ($b['subtotal']['amount'] ?? 0) : 0, $parts))) : null;
     }
 
     public function publishProduct(Integration $integration, Product $product, array $changes): void

@@ -155,9 +155,9 @@ class AutomationController extends Controller
             'steps' => 'max:30', 'steps.*.type' => 'required|in:condition,question,action,delay',
             'steps.*.field' => ['required_if:steps.*.type,condition,question', Rule::in(WorkflowEngine::FIELDS)], 'steps.*.operator' => ['required_if:steps.*.type,condition,question', Rule::in(WorkflowEngine::OPERATORS)], 'steps.*.value' => 'required_if:steps.*.type,condition,question|max:200',
             'steps.*.minutes' => 'required_if:steps.*.type,delay|integer|between:1,43200',
-            'steps.*.action' => ['required_if:steps.*.type,action', Rule::in(WorkflowEngine::ACTIONS)], 'steps.*.text' => 'nullable|string|max:1000', 'steps.*.content_type' => ['nullable', Rule::in(array_keys(Prompts::CONTENT_TYPES))],
+            'steps.*.action' => ['required_if:steps.*.type,action', Rule::in(WorkflowEngine::ACTIONS)], 'steps.*.text' => 'required_if:steps.*.action,start_research,add_tag|nullable|string|max:1000', 'steps.*.content_type' => ['nullable', Rule::in(array_keys(Prompts::CONTENT_TYPES))],
             'steps.*.due_in' => 'nullable|integer|between:0,365',
-        ], ['steps.max' => 'An automation can have 30 steps.', 'steps.*.value.required_if' => 'A question needs a value to compare with.', 'steps.*.minutes.between' => 'A wait can last from 1 minute to 30 days.', 'steps.*.minutes.required_if' => 'Say how long to wait.'])->validate()['steps'];
+        ], ['steps.max' => 'An automation can have 30 steps.', 'steps.*.text.required_if' => 'Write down the question to research, or the tag.', 'steps.*.value.required_if' => 'A question needs a value to compare with.', 'steps.*.minutes.between' => 'A wait can last from 1 minute to 30 days.', 'steps.*.minutes.required_if' => 'Say how long to wait.'])->validate()['steps'];
         $i = 0;
         $close = function (array $steps) use (&$close, &$i, $clean) {
             $out = [];

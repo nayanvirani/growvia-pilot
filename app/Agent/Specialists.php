@@ -431,6 +431,18 @@ class Specialists
         $this->investigate($project, [trim("{$project->category} {$project->country} {$project->question}")]);
     }
 
+    /** A new question with the usual category and country of the shop. A try that broke down is used again. */
+    public function ask(string $question, ?string $category = null, ?string $country = null, ?array $urls = null): ResearchProject
+    {
+        $profile = $this->context->tenant()->profile ?? [];
+        $project = ResearchProject::where('question', $question)->whereNull('researched_at')->where('created_at', '>', now()->subHour())->latest('id')->first() ?? ResearchProject::create([
+            'title' => Str::limit($question, 200), 'question' => $question, 'category' => $category ?: ($profile['category'] ?? 'Products'), 'country' => $country ?: ($profile['countries'][0] ?? 'India'), 'source_urls' => $urls, 'status' => 'running',
+        ]);
+        $this->investigate($project, [trim("{$project->category} {$project->country} {$project->question}")]);
+
+        return $project;
+    }
+
     public function investigate(ResearchProject $project, array $queries): void
     {
         $chosen = $project->source_urls ?? [];

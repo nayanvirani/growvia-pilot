@@ -73,6 +73,9 @@ class AdChanges
                 throw new UserError($now['on'] ? 'This campaign is already on.' : 'This campaign is already off.');
             }
         }
+        if (($after['on'] && ! $now['on']) || ($after['budget'] ?? 0) > ($now['budget'] ?? 0)) {
+            $this->rules->assertStock(AdStart::product($source, $campaign));
+        }
         $currency = $row ? $row->figures['currency'] ?? '' : $new->payload['currency'];
         $title = match ($what) {
             'off' => 'Switch off the ad campaign', 'on' => 'Switch on the ad campaign', 'budget' => ($after['budget'] > $now['budget'] ? 'Raise' : 'Lower').' the daily budget'

@@ -88,7 +88,7 @@ class ShopifyConnector implements Connector, VariantPrices
                 pageInfo { hasNextPage endCursor }
                 nodes { id customAttributes { key value } #customer
                   createdAt cancelledAt fulfillments(first: 10) { status createdAt deliveredAt estimatedDeliveryAt }
-                  displayFinancialStatus currentTotalPriceSet { shopMoney { amount currencyCode } }
+                  displayFinancialStatus currentTotalPriceSet { shopMoney { amount currencyCode } } currentTotalDiscountsSet { shopMoney { amount } }
                   lineItems(first: 50) { nodes { title quantity currentQuantity product { id } discountedTotalSet { shopMoney { amount } } } } }
               }
             }
@@ -98,6 +98,7 @@ class ShopifyConnector implements Connector, VariantPrices
             'external_id' => $o['id'],
             'total' => $o['currentTotalPriceSet']['shopMoney']['amount'],
             'currency' => $o['currentTotalPriceSet']['shopMoney']['currencyCode'],
+            'discount' => $o['currentTotalDiscountsSet']['shopMoney']['amount'] ?? null,
             'status' => strtolower($o['displayFinancialStatus'] ?? 'unknown'),
             'placed_at' => $o['createdAt'],
             'cancelled_at' => $o['cancelledAt'] ?? null,

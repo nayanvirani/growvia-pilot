@@ -7,6 +7,7 @@ import { many, number, when } from '../lib/format';
 import { Bullets, Button, Card, Field, Files, Grid, How, Load, Mut, Note, Page, Pill, Rich, Row, Select, Split, Steps, Table, type Step } from '../lib/ui';
 import { GUIDES, rich, type Guide } from './guides';
 import { IndiaMartKey } from './Enquiries';
+import { MailboxCard, MailboxForm } from './Mailbox';
 import { MarketCards } from './Markets';
 import { useMe } from './me';
 import { AreaTabs, Status } from './shared';
@@ -108,7 +109,7 @@ export function Connect() {
     const g = GUIDES[provider];
     if (!g) return <Page title="This connection is not known" back={['Integrations', '/connect']} />;
     return (
-        <Page title={provider === 'csv' ? 'Upload a CSV file' : `Connect ${g.name}`} lead={g.lead} back={['Integrations', '/connect']}>
+        <Page title={provider === 'csv' ? 'Upload a CSV file' : provider === 'mailbox' ? 'Connect your mailbox' : `Connect ${g.name}`} lead={g.lead} back={['Integrations', '/connect']}>
             <Load q={q}>
                 {(d) => {
                     const stores = d.stores.filter((s) => s.platform === provider && (s.mode === 'live' || provider === 'csv'));
@@ -130,8 +131,8 @@ export function Connect() {
                                 </>
                             }>
                                 {provider !== 'csv' && stores.map((s) => <StoreCard key={s.id} s={s} history={d.history.filter((h) => h.store_id === s.id)} edit={edit} />)}
-                                {channels.map((c) => <ChannelCard key={`${c.id}-${JSON.stringify(c.selected)}`} c={c} g={g} edit={edit} />)}
-                                {provider === 'csv' ? <Csv names={stores.map((s) => s.name)} edit={edit} /> : provider === 'indiamart' ? <IndiaMartKey done={fine} allowed={edit && ready(d, provider)} /> : provider === 'woocommerce' ? <Woo broken={stores.find((s) => s.status !== 'connected')} edit={edit} done={fine} /> : <Oauth key={provider} provider={provider} countries={d.countries} g={g} done={fine} allowed={edit && ready(d, provider)} />}
+                                {channels.map((c) => provider === 'mailbox' ? <MailboxCard key={c.id} c={c} edit={edit} /> : <ChannelCard key={`${c.id}-${JSON.stringify(c.selected)}`} c={c} g={g} edit={edit} />)}
+                                {provider === 'csv' ? <Csv names={stores.map((s) => s.name)} edit={edit} /> : provider === 'mailbox' ? <MailboxForm key={channels[0]?.status ?? 'new'} box={channels[0]} allowed={edit && ready(d, provider)} /> : provider === 'indiamart' ? <IndiaMartKey done={fine} allowed={edit && ready(d, provider)} /> : provider === 'woocommerce' ? <Woo broken={stores.find((s) => s.status !== 'connected')} edit={edit} done={fine} /> : <Oauth key={provider} provider={provider} countries={d.countries} g={g} done={fine} allowed={edit && ready(d, provider)} />}
                             </Split>
                         </>
                     );

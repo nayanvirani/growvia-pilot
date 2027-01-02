@@ -18,6 +18,7 @@ use App\Models\Store;
 use App\Stores\Markets;
 use App\Support\Audit;
 use App\Support\Csv;
+use App\Support\Tags;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\Request;
 
@@ -25,18 +26,20 @@ class ProductController extends Controller
 {
     public function index(Request $request)
     {
-        $f = $request->validate(['search' => 'nullable|string|max:100', 'store' => 'nullable|integer', 'score' => 'nullable|in:weak,fair,good', 'low_stock' => 'nullable|boolean', 'collection' => 'nullable|string|max:255']);
+        $f = $request->validate(['search' => 'nullable|string|max:100', 'store' => 'nullable|integer', 'score' => 'nullable|in:weak,fair,good', 'low_stock' => 'nullable|boolean', 'collection' => 'nullable|string|max:255', 'tag' => 'nullable|string|max:'.Tags::LONG]);
 
         return [
             'stores' => Store::has('products')->get(['id', 'name']),
             'collections' => Product::whereNotNull('collections')->limit(2000)->pluck('collections')->flatten()->unique()->sort(SORT_NATURAL | SORT_FLAG_CASE)->take(200)->values(),
+            'tags' => Tags::used(Product::class),
             'page' => Product::with('store:id,name,platform')
                 ->when($f['search'] ?? null, fn ($q, $v) => $q->where(fn ($w) => $w->whereLike('title', "%{$v}%")->orWhereLike('sku', "%{$v}%")))
                 ->when($f['store'] ?? null, fn ($q, $v) => $q->where('store_id', $v))
                 ->when($f['score'] ?? null, fn ($q, $v) => $q->whereBetween('score', ['weak' => [0, 49], 'fair' => [50, 79], 'good' => [80, 100]][$v]))
                 ->when($f['collection'] ?? null, fn ($q, $v) => $q->whereJsonContains('collections', $v))
+                ->when($f['tag'] ?? null, fn ($q, $v) => $q->whereJsonContains('tags', $v))
                 ->when($f['low_stock'] ?? false, fn ($q) => $q->where('stock', '<=', config('growvia.low_stock_threshold')))
-                ->orderBy('score')->orderBy('id')->paginate(25, ['id', 'store_id', 'title', 'sku', 'price', 'currency', 'stock', 'score', 'images']),
+                ->orderBy('score')->orderBy('id')->paginate(25, ['id', 'store_id', 'title', 'sku', 'price', 'currency', 'stock', 'score', 'images', 'tags']),
             'low_stock' => (int) config('growvia.low_stock_threshold'),
         ];
     }
@@ -66,6 +69,13 @@ class ProductController extends Controller
             'drafts' => ContentItem::where('product_id', $product->id)->latest('id')->limit(10)->get(['id', 'type', 'title', 'status', 'meta', 'created_at']),
             'last_change' => Approval::with('reviewer:id,name')->where('action_type', 'publish_product')->where('status', 'executed')->whereNull('undone_at')->where('payload->product_id', $product->id)->latest('executed_at')->latest('id')->first()?->only(['id', 'executed_at', 'can_undo', 'reviewer']),
         ];
+    }
+
+    public function tags(Request $request, Product $product, TenantContext $context)
+    {
+        $product->update(['tags' => Tags::clean($request->validate(Tags::RULES)['tags'])]);
+
+        return $this->show($product, $context);
     }
 
     /** What the AI may say about a product, and what it must not. */

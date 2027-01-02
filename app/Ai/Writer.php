@@ -159,10 +159,15 @@ class Writer
         }
         $data['title'] = mb_substr($data['title'], 0, 250) ?: 'Untitled';
 
-        return ContentItem::create($data + [
+        $item = ContentItem::create($data + [
             'created_by' => Audit::userId(), 'agent_run_id' => $this->ai->agentRunId, 'prompt_version' => Prompts::version(),
             'warnings' => Prompts::warnings("{$data['title']} {$data['body']} ".json_encode($data['meta'], JSON_UNESCAPED_UNICODE), BrandProfile::first()),
             'questions' => array_map(fn ($q) => ['text' => $q, 'answer' => null], array_slice(array_values(array_filter($confirm)), 0, 5)) ?: null,
         ]);
+        if ($alike = Alike::warning($item)) {
+            $item->update(['warnings' => [...($item->warnings ?? []), $alike]]);
+        }
+
+        return $item;
     }
 }

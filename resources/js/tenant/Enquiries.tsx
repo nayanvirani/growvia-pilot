@@ -4,19 +4,20 @@ import { search, useGet, useSend } from '../lib/api';
 import { ask, toast } from '../lib/feedback';
 import { useForm } from '../lib/form';
 import { many, number, when } from '../lib/format';
-import { Area, Bar, Button, Card, Code, CopyButton, Field, Grid, How, Line, Load, Mut, Note, Page, Pager, Pill, Rich, Row, Rows, Split, Steps, Tabs, type Paged, type Tone } from '../lib/ui';
+import { Area, Bar, Button, Card, Code, CopyButton, Field, Grid, How, Line, Load, Mut, Note, Page, Pager, Pill, Rich, Row, Rows, Split, Steps, Tabs, Tile, type Paged, type Tone } from '../lib/ui';
 import { useMe } from './me';
 import { Score } from './shared';
 import { leadTabs } from './stage';
 
 type Small = { id: number; source: 'indiamart' | 'website' | 'hand'; kind: string | null; company: string | null; name: string | null; city: string | null; country: string | null; product: string | null; text: string; score: number; status: string; received_at: string; label: 'large' | 'good' | 'unclear' };
 type Full = Small & { email: string | null; phone: string | null; reasons: { label: string; points: number; max: number }[] | null; answer: string | null; to_check: string[] | null; answered_at: string | null; lead_id: number | null; earlier: number | null; too_few: number | null };
-type State = { page: Paged<Small>; counts: Record<string, number>; indiamart: { ready: boolean; status: string | null; synced_at: string | null }; form: boolean };
+type State = { page: Paged<Small>; counts: Record<string, number>; indiamart: { ready: boolean; status: string | null; synced_at: string | null }; form: boolean; speed: { answered: number; minutes: number | null; within_day: number; late: number } };
 
 const SOURCE = { indiamart: 'IndiaMART', website: 'Contact form', hand: 'Added by hand' };
 const KIND: Record<string, string> = { asked: 'wrote to you', called: 'called you', bought: 'from the leads you bought', looked: 'looked at your page', whatsapp: 'wrote on WhatsApp' };
 const LABEL: Record<Small['label'], [string, Tone]> = { large: ['Large order', 'ok'], good: ['Good fit', 'info'], unclear: ['Unclear', 'wait'] };
 const SHOW: [string, string][] = [['new', 'New'], ['answered', 'Answered'], ['lead', 'In the Lead Finder'], ['closed', 'Closed']];
+const long = (m: number) => (m < 60 ? many(m, 'minute') : m < 2880 ? many(Math.round(m / 60), 'hour') : many(Math.round(m / 1440), 'day'));
 const who = (e: Small) => e.company || e.name || 'Somebody';
 const where = (e: Small) => [e.city, e.country].filter(Boolean).join(', ');
 
@@ -36,6 +37,13 @@ export function Enquiries() {
                 {(d) => (
                     <>
                         {d.indiamart.status === 'needs_reconnect' && <Note tone="bad">IndiaMART needs a new key. <Link className="font-bold underline" to="/connect/indiamart">Enter it here</Link></Note>}
+                        {(d.speed.minutes !== null || d.speed.late > 0) && (
+                            <Grid min={220}>
+                                <Tile name="Usual time until you answer" value={d.speed.minutes === null ? 'Not known yet' : long(d.speed.minutes)} text="Last 30 days. Half were faster, half slower" />
+                                <Tile name="Answered within a day" value={`${number(d.speed.within_day)} of ${number(d.speed.answered)}`} text="Counted when you press “Copy and mark as answered”" />
+                                <Tile name="Waiting longer than a day" value={number(d.speed.late)} text={d.speed.late ? 'Answer these first. Buyers often take the first good answer' : 'Nobody is waiting long'} />
+                            </Grid>
+                        )}
                         <Row>{SHOW.map(([key, name]) => <Button key={key} kind={key === show ? 'main' : 'plain'} onClick={() => { setPage(1); setParams(key === 'new' ? {} : { show: key }); }}>{`${name} (${number(d.counts[key] ?? 0)})`}</Button>)}</Row>
                         <Card>
                             {d.page.data.length ? (

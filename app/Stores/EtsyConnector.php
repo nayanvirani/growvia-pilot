@@ -91,6 +91,7 @@ class EtsyConnector implements Connector, ReadsReviews
         return $this->page($this->api($integration, 'get', '/receipts', array_filter(['limit' => self::SIZE, 'offset' => (int) $cursor, 'min_last_modified' => $since?->getTimestamp()], fn ($v) => $v !== null)), $cursor, fn ($r) => [
             'external_id' => (string) $r['receipt_id'],
             'total' => $this->money($r['grandtotal']) ?? 0,
+            'discount' => isset($r['discount_amt']) ? $this->money($r['discount_amt']) : null,
             'currency' => $r['grandtotal']['currency_code'],
             'status' => mb_strtolower($r['status'] ?? 'unknown'),
             'placed_at' => date(DATE_ATOM, $r['created_timestamp'] ?? $r['create_timestamp']),

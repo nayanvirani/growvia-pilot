@@ -6,13 +6,14 @@ import { lines, useForm } from '../lib/form';
 import { day, many, number, when } from '../lib/format';
 import { Area, Bullets, Button, Card, Check, CopyButton, Field, Files, Grid, How, Line, Load, Mut, Note, Out, Page, Pager, Pill, Row, Rows, Select, Split, Table, Tabs, Tile, type Paged } from '../lib/ui';
 import { useMe } from './me';
-import { Score, Status, useGoal } from './shared';
+import { Score, Status, TagCard, TagList, useGoal } from './shared';
 import { leadTabs, WHERE } from './stage';
 
 type Source = { id: number; type: string; source_url: string; collected_at: string; evidence: { title?: string; description?: string; excerpt?: string } | null };
-type Lead = { id: number; company: string; country: string | null; business_type: string | null; fit_score: number; status: string; follow_up_on: string | null; sources: Source[]; value: number | null; currency: string | null; owner_id: number | null };
+type Lead = { tags: string[] | null; id: number; company: string; country: string | null; business_type: string | null; fit_score: number; status: string; follow_up_on: string | null; sources: Source[]; value: number | null; currency: string | null; owner_id: number | null };
 type Event = { id: number; type: string; text: string | null; created_at: string; user: { name: string } | null };
-type FullLead = Lead & { crm: { url: string; at: string } | null; crm_ready: boolean; crm_waits: boolean; website: string | null; contact_channel: string | null; description: string | null; notes: string | null; icp_id: number | null; icp: { name: string } | null; score_reasons: { label: string; points: number; max: number }[] | null; events: Event[]; message: { id: number; title: string; body: string; status: string; warnings: string[] | null } | null };
+type Mail = { id: number; address: string; sender: string; status: string; send_at: string; sent_at: string | null; content_item_id: number | null };
+type FullLead = Lead & { mail: Mail | null; mail_from: string | null; mail_to: string | null; mail_ready: boolean; crm: { url: string; at: string } | null; crm_ready: boolean; crm_waits: boolean; website: string | null; contact_channel: string | null; description: string | null; notes: string | null; icp_id: number | null; icp: { name: string } | null; score_reasons: { label: string; points: number; max: number }[] | null; events: Event[]; message: { id: number; title: string; body: string; status: string; warnings: string[] | null } | null };
 type Icp = { id: number; name: string; product_category: string; company_size: string | null; min_order: number | null; use_case: string | null; keywords: string[] | null; countries: string[] | null; business_types: string[] | null; exclusions: string[] | null };
 
 const SOURCE: Record<string, string> = { manual: 'Added by hand', import: 'From a file', directory: 'OpenStreetMap', website: 'Its own website', enquiry: 'It wrote to you' };
@@ -37,13 +38,14 @@ export function Leads() {
         send({ path: '/leads/many', body: { ids: picked, status }, then: (r) => { setPicked([]); toast(`${many(r.changed, 'company', 'companies')} changed`); } });
     };
     const icps = useIcps();
+    const tags = useGet<string[]>('/leads/tags').data ?? [];
     const q = useGet<Paged<Lead>>(`/leads${search(f)}`);
     const set = (key: string, value: string) => { setPicked([]); setParams(Object.fromEntries(Object.entries({ ...f, page: '', [key]: value }).filter(([, v]) => v)), { replace: true }); };
     return (
         <Page title="Lead Finder" lead="Shops and companies that could buy from you, each with its source and a score that explains itself."
             actions={<>{can('data.export') && <Button href={download('/leads/export')}>Export CSV</Button>}{can('content.write') && <><Button onClick={() => setImporting(!importing)}>Import a file</Button><Button kind="main" to="/leads/find">Find companies</Button></>}</>}
-            agent={goal.can ? { text: 'The agent can search for companies that fit, read their websites and write a message for each. You approve and send them.', action: 'Find buyers for me', busy: goal.busy, onClick: () => goal.ask('Find shops that could stock my products and write a message for each') } : null}>
-            <How steps={['The agent describes your ideal customer. You can change it.', 'Find companies in the directory, import a file or add one by hand.', 'Open a good one, check why it fits and approve the message. You send it yourself.', 'Tick the task once the message is sent. A reminder is set for one week later.', 'Open **Stages** to see who is where and what the open orders are worth.', 'Mark who replied, bought or said no. After three answers, similar companies get a better or lower score.']} />
+            agent={goal.can ? { text: 'The agent can search for companies that fit, read their websites and write a message for each. Nothing goes out before you approve it.', action: 'Find buyers for me', busy: goal.busy, onClick: () => goal.ask('Find shops that could stock my products and write a message for each') } : null}>
+            <How steps={['The agent describes your ideal customer. You can change it.', 'Find companies in the directory, import a file or add one by hand.', 'Open a good one, check why it fits and approve the message. With your mailbox connected it then goes out by itself. Without it you send it and tick the task.', 'A reminder is set for one week later. Answers are found by themselves when your mailbox is connected.', 'Open **Stages** to see who is where and what the open orders are worth.', 'Mark who replied, bought or said no. After three answers, similar companies get a better or lower score.']} />
             <Tabs items={leadTabs(useMe().has)} />
             {importing && <Import icps={icps} close={() => setImporting(false)} />}
             <Card>
@@ -54,6 +56,7 @@ export function Leads() {
                         <Select label="Ideal customer" value={f.icp} onValue={(v) => set('icp', v)} options={[['', 'All'], ...icpOptions(icps).slice(1)]} />
                         <Select label="Fit" value={f.fit} onValue={(v) => set('fit', v)} options={[['', 'Any fit'], ['good', '80 or more'], ['fair', '50 or more']]} />
                         <Select label="Follow-up" value={f.follow_up} onValue={(v) => set('follow_up', v)} options={[['', 'Any'], ['due', 'Due now'], ['planned', 'Planned']]} />
+                        {(tags.length > 0 || f.tag) && <Select label="Tag" value={f.tag} onValue={(v) => set('tag', v)} options={[['', 'Any tag'], ...[...new Set([...tags, ...(f.tag ? [f.tag] : [])])].map((t): [string, string] => [t, t])]} />}
                     </Grid>
                 </form>
                 <Load q={q}>
@@ -66,7 +69,7 @@ export function Leads() {
                                 </div>
                             )}
                             <Table head={['Company', 'Country', 'Fit', 'Status', 'Follow up', 'Source', '']} empty={Object.keys(f).length ? 'No company matches. Change the filters.' : 'No companies yet. Press “Find companies”, or let the agent do it.'}
-                                keys={page.data.map((x) => x.id)} rows={page.data.map((l) => [edit ? <label className="flex items-center gap-2.5"><input type="checkbox" aria-label={`Choose ${l.company}`} checked={picked.includes(l.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, l.id] : picked.filter((id) => id !== l.id))} className="accent-blue size-5 flex-none" />{l.company}</label> : l.company, l.country ?? '', <Score n={l.fit_score} />, <Status of={l.status} />, l.follow_up_on ? <span className="whitespace-nowrap">{l.follow_up_on.slice(0, 10) <= today() ? <Pill tone="wait">Now</Pill> : day(l.follow_up_on.slice(0, 10))}</span> : '', SOURCE[l.sources[0]?.type] ?? '', <Button to={`/leads/${l.id}`} label={`Open ${l.company}`}>Open</Button>])} />
+                                keys={page.data.map((x) => x.id)} rows={page.data.map((l) => [edit ? <label className="flex items-center gap-2.5"><input type="checkbox" aria-label={`Choose ${l.company}`} checked={picked.includes(l.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, l.id] : picked.filter((id) => id !== l.id))} className="accent-blue size-5 flex-none" /><span>{l.company}<TagList tags={l.tags} /></span></label> : <>{l.company}<TagList tags={l.tags} /></>, l.country ?? '', <Score n={l.fit_score} />, <Status of={l.status} />, l.follow_up_on ? <span className="whitespace-nowrap">{l.follow_up_on.slice(0, 10) <= today() ? <Pill tone="wait">Now</Pill> : day(l.follow_up_on.slice(0, 10))}</span> : '', SOURCE[l.sources[0]?.type] ?? '', <Button to={`/leads/${l.id}`} label={`Open ${l.company}`}>Open</Button>])} />
                             <Pager page={page} go={(n) => { setPicked([]); setParams({ ...f, page: String(n) }); }} />
                         </>
                     )}
@@ -134,8 +137,10 @@ function LeadPage({ l }: { l: FullLead }) {
                     </Card>
                     {edit && <Card title="Next step">
                         <Select label="Where are you with this company?" value={l.status} onValue={(status) => send({ method: 'PATCH', path, body: { status }, say: 'Saved' })} options={WHERE} />
+                        <Reach key={l.contact_channel ?? ''} l={l} />
                         <FollowUp key={l.follow_up_on ?? ''} l={l} />
                     </Card>}
+                    {(edit || l.tags) && <TagCard tags={l.tags} path={`${path}/tags`} edit={edit} />}
                     {edit && <Worth l={l} />}
                     {(l.crm_ready || l.crm) && <Crm l={l} edit={edit} />}
                 </>
@@ -143,7 +148,7 @@ function LeadPage({ l }: { l: FullLead }) {
                 <Card title="Message" action={l.message && <Status of={l.message.status} />}>
                     {l.message ? (
                         <>
-                            <Mut small>Written from the public information on this page. You send it yourself after approval.</Mut>
+                            <Mut small>Written from the public information on this page. {l.mail_from && l.mail_to ? `After approval it goes out from ${l.mail_from} to ${l.mail_to}.` : 'You send it yourself after approval.'}</Mut>
                             <b>{l.message.title}</b>
                             <div className="bg-ground rounded-lg p-4 break-words whitespace-pre-wrap">{l.message.body}</div>
                             {(l.message.warnings ?? []).map((w) => <Note key={w} tone="wait">{w}</Note>)}
@@ -153,7 +158,9 @@ function LeadPage({ l }: { l: FullLead }) {
                                 {l.message.status === 'approved' && <CopyButton value={`${l.message.title}\n\n${l.message.body}`}>Copy message</CopyButton>}
                                 {edit && <Button to={`/studio/${l.message.id}`}>Edit</Button>}
                             </Row>
-                            {l.message.status === 'approved' && l.contact_channel && <Mut>Send it to: {l.contact_channel}</Mut>}
+                            {l.mail?.content_item_id === l.message.id && l.mail.status !== 'failed' ? <MailState l={l} m={l.mail} edit={edit} /> : l.message.status === 'approved' && l.contact_channel && <Mut>Send it to: {l.contact_channel}</Mut>}
+                            {edit && l.mail_ready && !l.mail_from && can('stores.manage') && <Mut small>Want the app to send it? <Link className="link" to="/connect/mailbox">Connect your mailbox</Link></Mut>}
+                            {edit && l.mail_from && !l.mail_to && <Mut small>Enter an e-mail address under “How to reach them”, then the app can send it after approval.</Mut>}
                         </>
                     ) : <Mut>No message yet.</Mut>}
                     {edit && (
@@ -203,6 +210,28 @@ function Worth({ l }: { l: FullLead }) {
     );
 }
 
+/** Where an approved message is on its way. */
+function MailState({ l, m, edit }: { l: FullLead; m: Mail; edit: boolean }) {
+    const { send, busy } = useSend();
+    if (m.status === 'waiting') return <Note tone="wait">Time: {when(m.send_at)}. To: {m.address}. It has not gone out yet. {edit && <Button busy={busy} onClick={() => send({ method: 'DELETE', path: `/leads/${l.id}/mail`, say: 'Stopped. The message is a draft again' })}>Do not send it</Button>}</Note>;
+    const [tone, text] = ({
+        sending: ['wait', `It is going out to ${m.address} now.`], sent: ['ok', `Sent ${when(m.sent_at)} to ${m.address}.`], answered: ['ok', 'They answered. You find the answer in the history below.'],
+        came_back: ['bad', `It came back. The address ${m.address} does not work. Look for another one.`], unsure: ['bad', 'It is not clear whether it went out. Look into the sent e-mails of your mailbox.'], cancelled: ['wait', 'It was not sent.'],
+    } as Record<string, ['ok' | 'wait' | 'bad', string]>)[m.status] ?? ['wait', m.status];
+    return <Note tone={tone}>{text}</Note>;
+}
+
+function Reach({ l }: { l: FullLead }) {
+    const { send, busy, errors } = useSend();
+    const [text, setText] = useState(l.contact_channel ?? '');
+    return (
+        <form className="flex flex-col gap-3.5" onSubmit={(e) => { e.preventDefault(); send({ method: 'PATCH', path: `/leads/${l.id}`, body: { contact_channel: text || null }, say: 'Saved' }); }}>
+            <Field label="How to reach them" value={text} onValue={setText} error={errors.contact_channel} maxLength={250} hint="A general e-mail address of the company, such as info@, or a phone number. Not a private one" />
+            {text !== (l.contact_channel ?? '') && <Row><Button submit busy={busy}>Save</Button></Row>}
+        </form>
+    );
+}
+
 function FollowUp({ l }: { l: FullLead }) {
     const { send, busy } = useSend();
     const [date, setDate] = useState(l.follow_up_on ?? '');
@@ -216,7 +245,7 @@ function FollowUp({ l }: { l: FullLead }) {
     );
 }
 
-const WHAT: Record<string, string> = { status: 'Status', message: 'Message sent', follow_up: 'Followed up', call: 'Call', note: 'Note' };
+const WHAT: Record<string, string> = { status: 'Status', message: 'Message sent', follow_up: 'Followed up', call: 'Call', note: 'Note', reply: 'They wrote', auto_reply: 'An automatic answer came', came_back: 'Your message came back from' };
 function History({ l, edit }: { l: FullLead; edit: boolean }) {
     const { send, busy, errors } = useSend();
     const f = useForm({ type: 'call', text: '' }, errors);
@@ -375,7 +404,7 @@ export function Results() {
                             </Card>
                         ))}
                         <Card title="How it is counted">
-                            <Bullets items={['A company counts when it got its first message in this period, with everything that happened until today.', 'The app does not read your mailbox. Change the status of a company when it answers or buys, or these numbers stay too low.', 'Percentages appear from 5 companies on. Fewer say little.']} />
+                            <Bullets items={['A company counts when it got its first message in this period, with everything that happened until today.', 'Answers are found by themselves only when your mailbox is connected. Otherwise change the status of a company when it answers, and always when it buys, or these numbers stay too low.', 'Percentages appear from 5 companies on. Fewer say little.']} />
                         </Card>
                     </>
                 )}

@@ -82,7 +82,7 @@ class AgentController extends Controller
             'mode' => 'required|in:prepare,autopost,suggest', 'schedule' => 'required|in:weekly,daily,manual', 'max_credits' => 'required|integer|between:0,100000',
             'sources' => 'required|array:shop,web,directory', 'sources.*' => 'boolean',
             'work' => 'sometimes|array:'.implode(',', array_keys(Rules::WORK)), 'work.*' => 'in:do,ask,never',
-            'limits' => 'sometimes|array:'.implode(',', array_keys(Rules::LIMITS)), 'limits.price_change' => 'numeric|between:0,100', 'limits.ads_up' => 'numeric|between:0,100', 'limits.margin' => 'numeric|between:-100,90', 'limits.posts_day' => 'integer|between:1,50', 'limits.emails_week' => 'integer|between:1,14',
+            'limits' => 'sometimes|array:'.implode(',', array_keys(Rules::LIMITS)), 'limits.price_change' => 'numeric|between:0,100', 'limits.ads_up' => 'numeric|between:0,100', 'limits.margin' => 'numeric|between:-100,90', 'limits.posts_day' => 'integer|between:1,50', 'limits.emails_week' => 'integer|between:1,14', 'limits.stock_min' => 'integer|between:0,100000',
             'limits.quiet_from' => 'nullable|date_format:H:i|required_with:limits.quiet_to', 'limits.quiet_to' => 'nullable|date_format:H:i|required_with:limits.quiet_from|different:limits.quiet_from',
         ]);
         $tenant = $this->context->tenant();

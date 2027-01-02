@@ -62,6 +62,7 @@ class Sales
             })->sortByDesc('orders')->values()->all(),
             'best' => self::best($utc[0], $utc[$count], $store, $brand), 'from' => $starts[0]->toDateString(), 'to' => $end->subDay()->toDateString(),
             'refunds' => $brand === null ? self::refunds($utc[0], $utc[$count], [$starts[0]->toDateString(), $end->subDay()->toDateString()], $store) : null,
+            'discounts' => $brand === null ? self::discounts($utc[0], $utc[$count], $store) : null,
         ];
     }
 
@@ -78,6 +79,19 @@ class Sales
             ->groupBy('stores.currency')->selectRaw('stores.currency as currency, COUNT(*) as n, SUM(amount) as total')->toBase()->get();
 
         return $whole->concat($parts)->groupBy('currency')->map(fn ($g, $currency) => ['currency' => (string) $currency, 'total' => round((float) $g->sum('total'), 2), 'cases' => (int) $g->sum('n')])->sortByDesc('cases')->values()->all();
+    }
+
+    /**
+     * Coupons and discounts of orders that count. A price that was simply lowered is not one of them.
+     *
+     * @return list<array{currency: string, total: float, orders: int, part: float, unknown: int}>
+     */
+    private static function discounts(CarbonImmutable $from, CarbonImmutable $to, ?int $store): array
+    {
+        return Order::whereNotIn('status', Order::LOST)->when($store, fn ($q) => $q->where('store_id', $store))->where('placed_at', '>=', $from)->where('placed_at', '<', $to)->groupBy('currency')
+            ->selectRaw('currency, SUM(discount) as off, SUM(CASE WHEN discount IS NOT NULL THEN total ELSE 0 END) as paid, SUM(CASE WHEN discount > 0 THEN 1 ELSE 0 END) as n, SUM(CASE WHEN discount IS NULL THEN 1 ELSE 0 END) as unknown_n')->toBase()->get()
+            ->filter(fn ($r) => $r->off !== null)->map(fn ($r) => ['currency' => (string) $r->currency, 'total' => round((float) $r->off, 2), 'orders' => (int) $r->n, 'part' => $r->off + $r->paid > 0 ? round(100 * $r->off / ($r->off + $r->paid), 1) : 0.0, 'unknown' => (int) $r->unknown_n])
+            ->sortByDesc('orders')->values()->all();
     }
 
     /** The products sold most often. */

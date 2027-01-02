@@ -8,14 +8,17 @@ use App\Http\Controllers\Controller;
 use App\Leads\Crm;
 use App\Leads\DirectorySearch;
 use App\Leads\Leads;
+use App\Leads\Mailbox;
 use App\Leads\Pipeline;
 use App\Leads\Results;
 use App\Models\ContentItem;
 use App\Models\Icp;
 use App\Models\Lead;
+use App\Models\LeadMail;
 use App\Platform\Providers;
 use App\Support\Audit;
 use App\Support\Csv;
+use App\Support\Tags;
 use App\Support\UserError;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\Request;
@@ -29,7 +32,7 @@ class LeadController extends Controller
 
     public function index(Request $request, TenantContext $context)
     {
-        $f = $request->validate(['search' => 'nullable|string|max:100', 'status' => ['nullable', Rule::in([...self::STATUSES, 'suppressed'])], 'icp' => 'nullable|integer', 'fit' => 'nullable|in:good,fair', 'follow_up' => 'nullable|in:due,planned']);
+        $f = $request->validate(['search' => 'nullable|string|max:100', 'status' => ['nullable', Rule::in([...self::STATUSES, 'suppressed'])], 'icp' => 'nullable|integer', 'fit' => 'nullable|in:good,fair', 'follow_up' => 'nullable|in:due,planned', 'tag' => 'nullable|string|max:'.Tags::LONG]);
         $today = now($context->tenant()->timezone)->toDateString();
         $next = fn ($q) => $q->where('type', 'follow_up')->where('status', 'open');
 
@@ -37,9 +40,23 @@ class LeadController extends Controller
             ->when($f['follow_up'] ?? null, fn ($q, $v) => $q->whereHas('tasks', fn ($w) => $next($w)->when($v === 'due', fn ($d) => $d->whereDate('due_on', '<=', $today))))
             ->when($f['search'] ?? null, fn ($q, $v) => $q->whereLike('company', "%{$v}%"))
             ->when($f['status'] ?? null, fn ($q, $v) => $q->where('status', $v), fn ($q) => $q->where('status', '!=', 'suppressed'))
+            ->when($f['tag'] ?? null, fn ($q, $v) => $q->whereJsonContains('tags', $v))
             ->when($f['icp'] ?? null, fn ($q, $v) => $q->where('icp_id', $v))
             ->when($f['fit'] ?? null, fn ($q, $v) => $q->where('fit_score', '>=', $v === 'good' ? 80 : 50))
-            ->orderByDesc('fit_score')->orderByDesc('id')->paginate(25, ['id', 'company', 'country', 'business_type', 'fit_score', 'status']);
+            ->orderByDesc('fit_score')->orderByDesc('id')->paginate(25, ['id', 'company', 'country', 'business_type', 'fit_score', 'status', 'tags']);
+    }
+
+    public function tags(Request $request, Lead $lead)
+    {
+        $lead->update(['tags' => Tags::clean($request->validate(Tags::RULES)['tags'])]);
+
+        return $this->show($lead);
+    }
+
+    /** For the filter. */
+    public function usedTags()
+    {
+        return Tags::used(Lead::class);
     }
 
     public function board(Request $request, Pipeline $pipeline)
@@ -76,8 +93,9 @@ class LeadController extends Controller
     {
         $open = Crm::open($lead);
 
-        return ['crm_ready' => app(Crm::class)->account() !== null, 'crm_waits' => $open?->status === 'pending'] + $lead->load('icp:id,name,min_order', 'sources', 'owner:id,name')->toArray() + ['message' => ContentItem::where('lead_id', $lead->id)->where('type', 'outreach')->latest('id')->first(['id', 'title', 'body', 'status', 'warnings']),
-            'follow_up_on' => $lead->tasks()->where('type', 'follow_up')->where('status', 'open')->first()?->due_on->toDateString(), 'events' => $lead->events()->with('user:id,name')->latest('id')->limit(50)->get()];
+        return ['mail' => LeadMail::where('lead_id', $lead->id)->latest('id')->first(['id', 'address', 'sender', 'status', 'send_at', 'sent_at', 'content_item_id']), 'mail_from' => ($box = Mailbox::account())?->external_id, 'mail_to' => $box ? Mailbox::addressOf($lead) : null, 'mail_ready' => Providers::ready(Mailbox::PROVIDER),
+            'crm_ready' => app(Crm::class)->account() !== null, 'crm_waits' => $open?->status === 'pending'] + $lead->load('icp:id,name,min_order', 'sources', 'owner:id,name')->toArray() + ['message' => ContentItem::where('lead_id', $lead->id)->where('type', 'outreach')->latest('id')->first(['id', 'title', 'body', 'status', 'warnings']),
+                'follow_up_on' => $lead->tasks()->where('type', 'follow_up')->where('status', 'open')->first()?->due_on->toDateString(), 'events' => $lead->events()->with('user:id,name')->latest('id')->limit(50)->get()];
     }
 
     public function store(Request $request)
@@ -215,7 +233,7 @@ class LeadController extends Controller
     {
         $columns = ['company', 'website', 'country', 'business_type', 'contact_channel', 'fit_score', 'status', 'value', 'currency', 'notes'];
 
-        return Csv::download('leads.csv', [...$columns, 'sources'], Lead::with('sources:id,lead_id,source_url')->orderBy('id')->lazy()->map(fn ($l) => [...array_map(fn ($c) => $l->{$c}, $columns), $l->sources->pluck('source_url')->implode(' ')]));
+        return Csv::download('leads.csv', [...$columns, 'tags', 'sources'], Lead::with('sources:id,lead_id,source_url')->orderBy('id')->lazy()->map(fn ($l) => [...array_map(fn ($c) => $l->{$c}, $columns), implode(', ', $l->tags ?? []), $l->sources->pluck('source_url')->implode(' ')]));
     }
 
     public function directory()

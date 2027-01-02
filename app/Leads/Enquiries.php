@@ -176,4 +176,15 @@ class Enquiries
             return $lead;
         });
     }
+
+    /** How long buyers waited for an answer in the last 30 days: the middle one, so that one forgotten enquiry does not hide the rest. */
+    public function speed(): array
+    {
+        $waits = Enquiry::whereNotNull('answered_at')->where('received_at', '>=', now()->subDays(30))->latest('received_at')->limit(1000)->get(['received_at', 'answered_at', 'created_at'])
+            ->reject(fn ($e) => $e->created_at->gt($e->received_at->copy()->addDay())) // Came in long after it was written, for example with the first connection.
+            ->map(fn ($e) => max(0, (int) $e->received_at->diffInMinutes($e->answered_at)));
+
+        return ['answered' => $waits->count(), 'minutes' => $waits->isEmpty() ? null : (int) round($waits->median()), 'within_day' => $waits->filter(fn ($m) => $m <= 1440)->count(),
+            'late' => Enquiry::where('status', 'new')->where('received_at', '<', now()->subDay())->count()];
+    }
 }
