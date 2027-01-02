@@ -14,6 +14,7 @@ use App\Models\Approval;
 use App\Models\ChannelAccount;
 use App\Models\ContentItem;
 use App\Models\Lead;
+use App\Models\Problem;
 use App\Models\Product;
 use App\Models\Report;
 use App\Models\Store;
@@ -27,6 +28,7 @@ use App\Reports\Briefing;
 use App\Reports\Buyers;
 use App\Reports\Funnel;
 use App\Reports\Metrics;
+use App\Reports\Problems;
 use App\Reports\Rates;
 use App\Reports\Sales;
 use App\Reports\Unusual;
@@ -76,6 +78,7 @@ class HomeController extends Controller
             'plan' => $sub->notice() + ['managed' => $context->tenant()->parent_id !== null],
             'broken' => Trouble::broken(),
             'stopped' => $context->tenant()->stopped_at ? ['at' => $context->tenant()->stopped_at, 'by' => $context->tenant()->stopped_by] : null, 'provider_stopped' => (bool) config('growvia.stopped'),
+            'problems' => Features::on('problems', $context->tenant()) ? Problem::where('status', 'open')->count() : 0,
             'pending' => Approval::open()->count(), 'unread' => Alert::whereNull('read_at')->count(),
             'items' => Alert::latest('id')->limit(15)->get(['id', 'level', 'message', 'link', 'read_at', 'created_at']),
             'news' => Announcement::visibleTo($context->tenant())->whereDoesntHave('readers', fn ($q) => $q->whereKey(auth()->id()))->latest('id')->limit(3)->get(self::NEWS),
@@ -141,6 +144,7 @@ class HomeController extends Controller
         }
         if ($task->wasChanged('status') && $task->status === 'done') {
             $leads->taskDone($task);
+            Problems::taskDone($task);
         }
 
         return $task;

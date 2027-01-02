@@ -4,11 +4,12 @@ import { download, search, useGet, useSend } from '../lib/api';
 import { ask, toast } from '../lib/feedback';
 import { useForm } from '../lib/form';
 import { day, many, money, number, sentence, when } from '../lib/format';
-import { Area, Bar, Bullets, Button, Card, Check, CopyButton, Field, Grid, How, Line, Load, Mut, Note, Out, Page, Pager, Pill, Row, Rows, Select, Split, Table, Tabs, type Paged } from '../lib/ui';
+import { Area, Bar, Bullets, Button, Card, Check, CopyButton, Field, Grid, How, Line, Load, More, Mut, Note, Out, Page, Pager, Pill, Row, Rows, Select, Split, Table, Tabs, type Paged } from '../lib/ui';
 
 import { RISK } from './Agent';
 import { GrowthCards } from './Growth';
 import { useMe } from './me';
+import { ShopHealth } from './Problems';
 import { SalesCards, type Change, type SalesData } from './Sales';
 import { Score, Status, useGoal, AreaTabs } from './shared';
 import { FIGURES, PROVIDERS, type Question, type Run, type Usage } from './types';
@@ -29,7 +30,7 @@ const Figure = ({ n, label, text, to }: { n: number; label: string; text: string
 );
 
 export function Home() {
-    const { user, workspace, can } = useMe();
+    const { user, workspace, can, has } = useMe();
     const q = useGet<Overview>('/home', (d) => (d?.agent && ['queued', 'running'].includes(d.agent.status) ? 5000 : false));
     const { send, now } = useSend();
     if (!workspace.onboarded && can('content.write')) return <Navigate to="/start" replace />;
@@ -53,8 +54,9 @@ export function Home() {
                                 <Mut small>{d.brief.ai ? 'Written by the AI agent this morning from counted figures.' : 'Counted this morning. Sales are those of yesterday.'}</Mut>
                             </Card>
                         )}
+                        {has('problems') && <ShopHealth />}
                         <GrowthCards />
-                        {d.unusual.length > 0 && (
+                        {d.unusual.length > 0 && !has('problems') && (
                             <Card title="Different than usual">
                                 <Rows>{d.unusual.map((u) => <Line key={u.key} title={u.text}><Pill tone={u.good ? 'ok' : 'wait'}>{u.good ? 'Good news' : 'Please check'}</Pill><Button to={u.link} label={`Look at it: ${u.text}`}>Look at it</Button></Line>)}</Rows>
                                 <Mut small>Compared with your eight weeks before. The app only counts, it does not know the reason.</Mut>
@@ -139,6 +141,7 @@ export function Approvals() {
                             </Card>
                         )}
                         <Tabs items={[tab('All', 'all', counts.all), tab('Listings', 'listings', counts.listings), tab('Posts and texts', 'posts', counts.posts), tab('Messages', 'messages', counts.messages), tab('Prices', 'prices', counts.prices), ...(counts.ads || show === 'ads' ? [tab('Ads', 'ads', counts.ads)] : []), ...(counts.crm || show === 'crm' ? [tab('HubSpot', 'crm', counts.crm)] : []), ...(counts.later || show === 'later' ? [tab('Later', 'later', counts.later)] : []), tab('History', 'history')]} />
+                        {!!list.data.length && show !== 'history' && <Levels />}
                         {list.data.map((a) => (show === 'history' ? <Past key={a.id} a={a} /> : <Decision key={a.id} a={a} />))}
                         {!list.data.length && <Card><Mut>{show === 'history' ? 'Nothing was decided yet.' : 'Nothing is waiting for you.'}</Mut></Card>}
                         <Pager page={list} go={(n) => setParams({ show, page: String(n) })} />
@@ -148,6 +151,13 @@ export function Approvals() {
         </Page>
     );
 }
+
+const LEVELS: [string, string, string][] = [
+    ['R0, only reads', 'Reports, questions, counting', 'The agent does it'], ['R1, low risk', 'Texts, pictures, plans', 'The agent does it. You check it before it goes out'],
+    ['R2, medium risk', 'A post, a company for HubSpot', 'You approve it, or a rule you made allows it'], ['R3, high risk', 'Prices, ads, e-mails, listings, messages', 'You approve each one, or a rule with your limits allows it'],
+    ['R4, never by itself', 'Refunds, payments, cancelled orders, contracts', 'Only a person does it, outside this app'],
+];
+const Levels = () => <More title="What do R1, R2 and R3 mean?"><Table head={['Level', 'Examples', 'What happens']} rows={LEVELS} /></More>;
 
 const CRM: Record<string, string> = { name: 'Name', domain: 'Website', country: 'Country', description: 'About', lifecyclestage: 'Stage' };
 const STAGE: Record<string, string> = { subscriber: 'Subscriber', lead: 'Lead', marketingqualifiedlead: 'Marketing qualified', salesqualifiedlead: 'Sales qualified', opportunity: 'Opportunity', customer: 'Customer', evangelist: 'Evangelist' };
@@ -307,7 +317,7 @@ function Past({ a }: { a: Approval }) {
 
 /* ---------- Tasks ---------- */
 type Task = { id: number; title: string; details: string | null; due_on: string | null; status: string; link: string | null; user_id: number | null; user: Person | null };
-type Person = { id: number; name: string };
+export type Person = { id: number; name: string };
 const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 
 export function Tasks() {
@@ -349,7 +359,7 @@ export function Tasks() {
     );
 }
 
-const Who = ({ people, ...at }: { people: Person[]; value: any; onValue: (v: any) => void; error?: string; name: string }) => (people.length > 1 ? <Select label="Who does it?" {...at} options={[['', 'Anyone'], ...people.map((x): [number, string] => [x.id, x.name])]} hint="They get an e-mail" /> : null);
+export const Who = ({ people, ...at }: { people: Person[]; value: any; onValue: (v: any) => void; error?: string; name: string }) => (people.length > 1 ? <Select label="Who does it?" {...at} options={[['', 'Anyone'], ...people.map((x): [number, string] => [x.id, x.name])]} hint="They get an e-mail" /> : null);
 
 function EditTask({ t, people, close }: { t: Task; people: Person[]; close: () => void }) {
     const { send, busy, errors } = useSend();

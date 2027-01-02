@@ -24,6 +24,7 @@ use App\Http\Controllers\Tenant\MailboxController;
 use App\Http\Controllers\Tenant\MarketController;
 use App\Http\Controllers\Tenant\MoneyController;
 use App\Http\Controllers\Tenant\PriceController;
+use App\Http\Controllers\Tenant\ProblemController;
 use App\Http\Controllers\Tenant\ProductController;
 use App\Http\Controllers\Tenant\ProgressController;
 use App\Http\Controllers\Tenant\ResearchController;
@@ -84,7 +85,7 @@ Route::post('/browser-errors', [Admin\ErrorController::class, 'browser'])->middl
 Route::post('/workspaces', [WorkspaceController::class, 'store'])->middleware(['auth:web', 'verified']);
 
 /* ---------- workspace ---------- */
-Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['message', 'picture', 'enquiry', 'review', 'offer', 'competitor', 'test', 'week', 'question', 'fact', 'run', 'approval', 'product', 'store', 'account', 'project', 'lead', 'icp', 'item', 'campaign', 'workflow', 'task', 'user', 'invitation', 'step', 'contact', 'client', 'experiment'])->group(function () {
+Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['problem', 'message', 'picture', 'enquiry', 'review', 'offer', 'competitor', 'test', 'week', 'question', 'fact', 'run', 'approval', 'product', 'store', 'account', 'project', 'lead', 'icp', 'item', 'campaign', 'workflow', 'task', 'user', 'invitation', 'step', 'contact', 'client', 'experiment'])->group(function () {
     Route::controller(HomeController::class)->group(function () {
         Route::get('/home', 'index');
         Route::get('/notices', 'notices');
@@ -100,6 +101,17 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['message', '
         Route::get('/analytics/buyers', 'buyers');
         Route::post('/analytics/report', 'report')->middleware(['can.do:content.write', 'throttle:ai']);
         Route::get('/analytics/export', 'exportReports')->middleware('can.do:data.export');
+    });
+    Route::controller(ProblemController::class)->middleware('feature:problems')->group(function () {
+        Route::get('/health', 'health');
+        Route::get('/why', 'why');
+        Route::get('/problems', 'index');
+        Route::middleware('can.do:content.write')->group(function () {
+            Route::post('/problems/{problem}/give', 'give');
+            Route::post('/problems/{problem}/solved', 'solve');
+            Route::post('/problems/{problem}/ignore', 'ignore');
+            Route::put('/problems/level', 'level')->middleware('can.do:workspace.manage');
+        });
     });
     Route::controller(ProgressController::class)->prefix('progress')->group(function () {
         Route::get('/', 'show');

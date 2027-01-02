@@ -37,6 +37,7 @@ use App\Models\ContentItem;
 use App\Models\Icp;
 use App\Models\LeadMail;
 use App\Models\Order;
+use App\Models\ReportUpload;
 use App\Models\ResearchProject;
 use App\Models\SplitTest;
 use App\Models\Store;
@@ -203,7 +204,8 @@ class Tick extends Command
             }
             $selling = $in(Order::class)->where('placed_at', '>=', now()->subDays(28))->select('tenant_id');
             $spending = $in(CampaignMetric::class)->where('source', 'like', '%_ads')->select('tenant_id');
-            foreach (Tenant::where(fn ($q) => $q->whereIn('id', $selling)->orWhereIn('id', $spending))->with('plan')->get() as $tenant) {
+            $sending = $in(ReportUpload::class)->where('created_at', '>=', now()->subDays(120))->select('tenant_id');
+            foreach (Tenant::where(fn ($q) => $q->whereIn('id', $selling)->orWhereIn('id', $spending)->orWhereIn('id', $sending))->with('plan')->get() as $tenant) {
                 rescue(fn () => $context->run($tenant, function () use ($tenant) {
                     Stock::warn();
                     Unusual::daily($tenant);

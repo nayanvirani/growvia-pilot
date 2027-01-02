@@ -22,6 +22,7 @@ const agent = () => import('./Agent');
 const growth = () => import('./Growth');
 const team = () => import('./Team');
 const home = () => import('./Home');
+const problems = () => import('./Problems');
 const products = () => import('./Products');
 const research = () => import('./Research');
 const leads = () => import('./Leads');
@@ -48,6 +49,7 @@ const FULL = [
 ] as const;
 const FRAMED = [
     ['/', page(home, 'Home')], ['/week', page(growth, 'Week')], ['/week/month', page(growth, 'Month')], ['/ask', page(growth, 'AskShop')], ['/tasks', page(home, 'Tasks')], ['/analytics', page(home, 'Analytics')], ['/analytics/profit', page(money, 'Profit')], ['/analytics/channels', page(money, 'ByChannel')], ['/analytics/what-if', page(money, 'WhatIf')], ['/research/search', page(() => import('./SearchWords'), 'SearchWords')], ['/campaigns/page-tests', page(() => import('./PageTests'), 'PageTests')], ['/campaigns/page-tests/new', only('content.write', page(() => import('./PageTests'), 'NewPageTest'))], ['/campaigns/page-tests/:id', page(() => import('./PageTests'), 'PageTest')], ['/campaigns/ads', page(money, 'Ads')], ['/products/pages', page(money, 'ProductPages')], ['/products/pages/:id', page(money, 'ProductPage')], ['/analytics/progress', page(() => import('./Progress'), 'Progress')], ['/analytics/buyers', page(() => import('./Buyers'), 'Buyers')], ['/approvals', page(home, 'Approvals')],
+    ['/problems', page(problems, 'Problems')], ['/problems/why', page(problems, 'WhySales')],
     ['/agent', page(agent, 'Agent')], ['/agent/rules', page(agent, 'Rules')], ['/agent/stopped', Stopped], ['/agent/team', page(team, 'Team')], ['/agent/knowledge', page(team, 'Knowledge')], ['/agent/plan/:id', page(agent, 'Plan')],
     ['/products/catalogue', page(catalogue, 'Catalogue')], ['/products/match', page(catalogue, 'Match')], ['/products/change', only('content.write', page(catalogue, 'ChangeMany'))],
     ['/products', page(products, 'Products')], ['/products/restock', page(products, 'Restock')], ['/products/prices', page(() => import('./Prices'), 'Prices')], ['/products/new', only('stores.manage', page(products, 'New'))], ['/products/still', page(products, 'Still')], ['/products/:id', page(products, 'Product')],
@@ -73,7 +75,8 @@ export default function App() {
     const open = /^\/(login|register|forgot-password|reset-password|invite)(\/|$)/.test(pathname);
     const q = useGet<Me>('/me');
     if (/^\/(terms|privacy)\/?$/.test(pathname)) return <Legal kind={pathname.split('/')[1]} />;
-    if (q.isPending) return null;
+    // Only the first time. Later reloads must keep what is on screen: the code form after the password would be lost.
+    if (q.isPending && !q.errorUpdateCount) return null;
     const signedIn = !!q.data && !q.error;
     if (!signedIn && !open) {
         if (q.error instanceof ApiError && q.error.status !== 401) return <Front title="This did not load" lead={q.error.message}><Button onClick={() => void q.refetch()}>Try again</Button></Front>;

@@ -29,7 +29,8 @@ const PAGES = [
 export default function App() {
     const { pathname } = useLocation();
     const q = useGet<Me>('/me');
-    if (q.isPending) return null;
+    // Only the first time. Later reloads must keep what is on screen: the code form after the password would be lost.
+    if (q.isPending && !q.errorUpdateCount) return null;
     if (!q.data || q.error) {
         if (q.error instanceof ApiError && q.error.status !== 401) return <Front title="This did not load" lead={q.error.message}><Button onClick={() => void q.refetch()}>Try again</Button></Front>;
         return <SignIn title="Super admin sign-in" lead="Runs the whole platform. Workspace accounts do not work here." done={() => void queries.resetQueries()} links={<p>Looking for your shop? <a className="link" href="/login">Workspace sign-in</a></p>} />;

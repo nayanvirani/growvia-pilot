@@ -89,7 +89,7 @@ export function Rules() {
 }
 
 const WORK: [string, string, string, 1 | 2 | 3][] = [['research', 'Research, reports and tasks', 'Looks for words, shops and results', 1], ['drafts', 'Write drafts', 'Nobody outside sees them', 1], ['posts', 'Publish posts and Pins', 'On your Pages and boards', 2], ['emails', 'Send e-mails', 'To your e-mail audience', 3], ['listings', 'Change a listing in the shop', 'Title and texts', 3], ['prices', 'Change a price', 'In Shopify and WooCommerce', 3], ['ads', 'Switch off ads or change their budget', 'Spending more always waits for you', 3], ['crm', 'Send companies to HubSpot', 'Adds them or fills empty fields', 2], ['messages', 'Messages to companies', 'Only after your approval, or you send them yourself', 3]];
-export const RISK: Record<number, [string, Tone]> = { 1: ['Low risk', 'ok'], 2: ['Medium risk', 'wait'], 3: ['High risk', 'bad'] };
+export const RISK: Record<number, [string, Tone]> = { 1: ['R1, low risk', 'ok'], 2: ['R2, medium risk', 'wait'], 3: ['R3, high risk', 'bad'] };
 
 function RulesForm({ d, locked }: { d: State; locked: boolean }) {
     const { send, busy, errors } = useSend();
