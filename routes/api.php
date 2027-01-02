@@ -24,6 +24,7 @@ use App\Http\Controllers\Tenant\LeadController;
 use App\Http\Controllers\Tenant\MailboxController;
 use App\Http\Controllers\Tenant\MarketController;
 use App\Http\Controllers\Tenant\MoneyController;
+use App\Http\Controllers\Tenant\OutlookController;
 use App\Http\Controllers\Tenant\PriceController;
 use App\Http\Controllers\Tenant\ProblemController;
 use App\Http\Controllers\Tenant\ProductController;
@@ -86,7 +87,7 @@ Route::post('/browser-errors', [Admin\ErrorController::class, 'browser'])->middl
 Route::post('/workspaces', [WorkspaceController::class, 'store'])->middleware(['auth:web', 'verified']);
 
 /* ---------- workspace ---------- */
-Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['document', 'problem', 'message', 'picture', 'enquiry', 'review', 'offer', 'competitor', 'test', 'week', 'question', 'fact', 'run', 'approval', 'product', 'store', 'account', 'project', 'lead', 'icp', 'item', 'campaign', 'workflow', 'task', 'user', 'invitation', 'step', 'contact', 'client', 'experiment'])->group(function () {
+Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['decision', 'entry', 'idea', 'document', 'problem', 'message', 'picture', 'enquiry', 'review', 'offer', 'competitor', 'test', 'week', 'question', 'fact', 'run', 'approval', 'product', 'store', 'account', 'project', 'lead', 'icp', 'item', 'campaign', 'workflow', 'task', 'user', 'invitation', 'step', 'contact', 'client', 'experiment'])->group(function () {
     Route::controller(HomeController::class)->group(function () {
         Route::get('/home', 'index');
         Route::get('/notices', 'notices');
@@ -112,6 +113,38 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['document', 
             Route::post('/problems/{problem}/solved', 'solve');
             Route::post('/problems/{problem}/ignore', 'ignore');
             Route::put('/problems/level', 'level')->middleware('can.do:workspace.manage');
+        });
+    });
+    Route::controller(OutlookController::class)->group(function () {
+        Route::middleware('feature:forecast')->group(function () {
+            Route::get('/forecast', 'forecast');
+            Route::get('/forecast/products', 'products');
+            Route::get('/forecast/exact', 'exact');
+            Route::get('/risks', 'risks');
+            Route::get('/chances', 'chances');
+            Route::get('/decisions', 'decisions');
+            Route::get('/decisions/help', 'help');
+            Route::middleware('can.do:content.write')->group(function () {
+                Route::post('/decisions', 'decide');
+                Route::post('/decisions/{decision}/result', 'judge');
+                Route::delete('/decisions/{decision}', 'forget');
+            });
+        });
+        Route::put('/outlook', 'settings')->middleware('can.do:workspace.manage');
+        Route::middleware(['feature:money', 'can.do:workspace.manage'])->prefix('money')->group(function () {
+            Route::get('/', 'money');
+            Route::post('/entries', 'entry');
+            Route::put('/entries/{entry}', 'entry');
+            Route::delete('/entries/{entry}', 'removeEntry');
+        });
+        Route::middleware('feature:ideas')->prefix('ideas')->group(function () {
+            Route::get('/', 'ideas');
+            Route::get('/gaps', 'gaps');
+            Route::middleware('can.do:content.write')->group(function () {
+                Route::post('/find', 'findIdeas')->middleware('throttle:ai');
+                Route::post('/', 'idea');
+                Route::put('/{idea}', 'idea');
+            });
         });
     });
     Route::controller(DocumentController::class)->middleware(['feature:documents', 'can.do:content.write'])->prefix('documents')->group(function () {

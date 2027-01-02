@@ -89,7 +89,7 @@ export function Table({ head, rows, keys, empty = 'Nothing here yet.' }: { head:
     if (!rows.length) return <Mut>{empty}</Mut>;
     return (
         <div className="relative overflow-x-auto">
-            <table className={`w-full text-left max-md:block ${head.length > 3 ? 'md:min-w-[600px]' : ''}`}>
+            <table className={`w-full text-left max-md:block ${head.length > 4 ? 'md:min-w-[560px]' : head.length > 3 ? 'md:min-w-[440px]' : ''}`}>
                 <thead className="max-md:sr-only">
                     <tr>{head.map((h, i) => <th key={i} scope="col" className="text-mut border-line border-b px-3 py-2.5 text-sm font-semibold first:pl-0 last:pr-0">{h || <span className="sr-only">Actions</span>}</th>)}</tr>
                 </thead>

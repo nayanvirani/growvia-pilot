@@ -116,7 +116,7 @@ class Sales
     }
 
     /** The products sold most often. */
-    private static function best(CarbonImmutable $from, CarbonImmutable $to, ?int $store, ?string $brand): array
+    public static function best(CarbonImmutable $from, CarbonImmutable $to, ?int $store, ?string $brand): array
     {
         $rows = OrderItem::sold()->when($brand !== null, fn ($q) => self::ofBrand($q, $brand))->when($store, fn ($q) => $q->where('orders.store_id', $store))->where('placed_at', '>=', $from)->where('placed_at', '<', $to)->whereNotNull('product_ref')->groupBy('orders.store_id', 'product_ref', 'currency')
             ->selectRaw('orders.store_id, product_ref, currency, MAX(order_items.title) as title, SUM(quantity) as units, SUM(order_items.total) as total')

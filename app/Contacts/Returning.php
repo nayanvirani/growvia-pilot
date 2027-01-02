@@ -15,6 +15,7 @@ class Returning
     /** Group => name and what it means. */
     public const GROUPS = [
         'best' => ['Best customers', 'At least 3 orders, the last one within 6 months'],
+        'leaving' => ['May be leaving', 'They used to buy regularly, and their usual time has passed twice'],
         'new' => ['New, bought once', 'Their first order was in the last 60 days'],
         'refill' => ['Something may be used up', 'Most people buy this product again after about this time'],
         'lost' => ['Have not bought for 6 months', 'The last order was 6 to 24 months ago'],
@@ -122,7 +123,7 @@ class Returning
         foreach ($people as $buyer => $p) {
             $last = ($now - end($p['at'])) / self::DAY;
             $group = match (true) {
-                count($p['at']) >= 3 && $last <= 180 => 'best', count($p['at']) === 1 && $last <= 60 => 'new', $last > 180 && $last <= 730 => 'lost', default => null,
+                self::leaving($p['at'], $last) => 'leaving', count($p['at']) >= 3 && $last <= 180 => 'best', count($p['at']) === 1 && $last <= 60 => 'new', $last > 180 && $last <= 730 => 'lost', default => null,
             };
             if ($group) {
                 $groups[$group][] = (string) $buyer;
@@ -130,6 +131,18 @@ class Returning
         }
 
         return $groups;
+    }
+
+    /** Waits at least a month and twice the usual time between the orders of this one person. */
+    private static function leaving(array $at, float $last): bool
+    {
+        if (count($at) < 3 || $last < 30 || $last > 180) {
+            return false;
+        }
+        $gaps = array_map(fn ($a, $b) => ($b - $a) / self::DAY, array_slice($at, 0, -1), array_slice($at, 1));
+        sort($gaps);
+
+        return $last > 2 * max(7, $gaps[intdiv(count($gaps), 2)]);
     }
 
     /** A product counts when it was bought again at least 5 times. The time in the middle says when it may be used up. */

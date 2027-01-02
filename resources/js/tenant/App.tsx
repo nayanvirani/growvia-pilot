@@ -24,6 +24,8 @@ const team = () => import('./Team');
 const home = () => import('./Home');
 const problems = () => import('./Problems');
 const documents = () => import('./Documents');
+const outlook = () => import('./Outlook');
+const fresh = () => import('./NewProducts');
 const products = () => import('./Products');
 const research = () => import('./Research');
 const leads = () => import('./Leads');
@@ -50,7 +52,8 @@ const FULL = [
 ] as const;
 const FRAMED = [
     ['/', page(home, 'Home')], ['/week', page(growth, 'Week')], ['/week/month', page(growth, 'Month')], ['/ask', page(growth, 'AskShop')], ['/tasks', page(home, 'Tasks')], ['/analytics', page(home, 'Analytics')], ['/analytics/profit', page(money, 'Profit')], ['/analytics/channels', page(money, 'ByChannel')], ['/analytics/what-if', page(money, 'WhatIf')], ['/research/search', page(() => import('./SearchWords'), 'SearchWords')], ['/campaigns/page-tests', page(() => import('./PageTests'), 'PageTests')], ['/campaigns/page-tests/new', only('content.write', page(() => import('./PageTests'), 'NewPageTest'))], ['/campaigns/page-tests/:id', page(() => import('./PageTests'), 'PageTest')], ['/campaigns/ads', page(money, 'Ads')], ['/products/pages', page(money, 'ProductPages')], ['/products/pages/:id', page(money, 'ProductPage')], ['/analytics/progress', page(() => import('./Progress'), 'Progress')], ['/analytics/buyers', page(() => import('./Buyers'), 'Buyers')], ['/approvals', page(home, 'Approvals')],
-    ['/problems', page(problems, 'Problems')], ['/problems/why', page(problems, 'WhySales')], ['/documents', only('content.write', page(documents, 'Documents'))], ['/documents/:id', only('content.write', page(documents, 'DocumentPage'))],
+    ['/problems', page(problems, 'Problems')], ['/problems/why', page(problems, 'WhySales')], ['/forecast', page(outlook, 'Forecast')], ['/forecast/products', page(outlook, 'ForecastProducts')], ['/forecast/exact', page(outlook, 'Exact')], ['/chances', page(outlook, 'Chances')], ['/risks', page(outlook, 'Risks')], ['/decisions', page(outlook, 'Decisions')], ['/decisions/new', page(outlook, 'Decide')],
+    ['/money', only('workspace.manage', page(() => import('./Cash'), 'Cash'))], ['/new-products', page(fresh, 'NewProducts')], ['/new-products/gaps', page(fresh, 'Gaps')], ['/documents', only('content.write', page(documents, 'Documents'))], ['/documents/:id', only('content.write', page(documents, 'DocumentPage'))],
     ['/agent', page(agent, 'Agent')], ['/agent/rules', page(agent, 'Rules')], ['/agent/stopped', Stopped], ['/agent/team', page(team, 'Team')], ['/agent/knowledge', page(team, 'Knowledge')], ['/agent/plan/:id', page(agent, 'Plan')],
     ['/products/catalogue', page(catalogue, 'Catalogue')], ['/products/match', page(catalogue, 'Match')], ['/products/change', only('content.write', page(catalogue, 'ChangeMany'))],
     ['/products', page(products, 'Products')], ['/products/restock', page(products, 'Restock')], ['/products/prices', page(() => import('./Prices'), 'Prices')], ['/products/new', only('stores.manage', page(products, 'New'))], ['/products/still', page(products, 'Still')], ['/products/:id', page(products, 'Product')],

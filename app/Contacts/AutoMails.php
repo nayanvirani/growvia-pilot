@@ -32,7 +32,7 @@ class AutoMails
     /** What the writer is told for one group of the page "Who comes back?". */
     public static function brief(string $group): string
     {
-        return ['best' => 'Write to our most loyal customers. Thank them and show them something new or special from our shop first.', 'new' => self::KINDS['thanks'][5], 'refill' => self::KINDS['refill'][5], 'lost' => self::KINDS['winback'][5]][$group].self::RULES;
+        return ['best' => 'Write to our most loyal customers. Thank them and show them something new or special from our shop first.', 'new' => self::KINDS['thanks'][5], 'refill' => self::KINDS['refill'][5], 'leaving' => self::KINDS['winback'][5], 'lost' => self::KINDS['winback'][5]][$group].self::RULES;
     }
 
     public function all(): array

@@ -36,7 +36,7 @@ class Prompts
         T;
 
     /** Work that may know the goals and decisions of the owner. */
-    private const PLANS = ['goal', 'week_plan', 'question', 'campaigns', 'weekly_report'];
+    private const PLANS = ['ideas', 'goal', 'week_plan', 'question', 'campaigns', 'weekly_report'];
 
     public const CONTENT_TYPES = [
         'social_caption' => 'a social media post', 'pin' => 'a Pinterest Pin with a title of at most 100 characters', 'email' => 'a marketing e-mail for subscribers who agreed to get mail',
@@ -424,6 +424,15 @@ class Prompts
         return $this->make('week_plan', 'Put the tasks in the order in which they help this shop most this week, and leave none out. order holds their ids. headline says in one or two short sentences what holds the shop back most and why the first task comes first. Use limit for that, use no figure that is not in the data, and promise nothing.',
             ['tasks' => $tasks, 'limit' => $limit, 'kind_of_business' => $kind], ['headline' => 'string', 'order' => ['integer']],
             fn () => ['headline' => $limit, 'order' => array_column($tasks, 'id')]);
+    }
+
+    /** What the shop could sell next. Only ideas: every figure about them is counted elsewhere. */
+    public function ideas(array $own, array $searched, array $others, array $words, array $known, ?string $wish): AiRequest
+    {
+        return $this->make('ideas', 'Name 6 to 10 products or small markets this shop could try next. kind is product or niche. name is short and concrete, the way a buyer would search for it, such as “linen table runner 180 cm”. why is one or two sentences: what in the data speaks for it, and what the owner has to check. fits is 1 to 5: how near it is to what the shop makes or buys today. Do not repeat our_products or known_ideas. Never state demand, sales, prices or margins. Leave out anything with health claims, weapons, medicine, tobacco, alcohol or brands of others.'.($wish ? ' Follow the wish of the owner.' : ''),
+            array_filter(['our_products' => $own, 'searched_in_google_and_not_in_shop' => $searched, 'sold_by_similar_shops' => $others, 'words_of_buyers' => $words, 'known_ideas' => $known, 'wish' => $wish]),
+            ['ideas' => [['kind' => 'string', 'name' => 'string', 'why' => 'string', 'fits' => 'integer']]],
+            fn () => throw new UserError('Ideas need an AI provider, and none is ready right now. You can still enter your own idea.'), credits: 3);
     }
 
     /** Why sales fell, in words. The reasons were found and checked before. */

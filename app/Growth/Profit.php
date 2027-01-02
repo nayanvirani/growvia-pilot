@@ -11,7 +11,7 @@ use App\Models\Product;
 use App\Models\ProductReturn;
 use App\Models\Store;
 use App\Models\Tenant;
-use App\Reports\Sales;
+use App\Reports\Forecast;
 use Carbon\CarbonImmutable;
 
 /**
@@ -22,11 +22,6 @@ class Profit
 {
     /** The same days that Meta and Google report. */
     public const DAYS = 30;
-
-    /** Weeks of orders a forecast needs at least, and looks at most. */
-    private const WEEKS = [8, 13];
-
-    private const FEWEST_ORDERS = 20;
 
     public function month(Tenant $tenant): array
     {
@@ -181,26 +176,6 @@ class Profit
     /** The next 30 days if nothing changes, as a range. Null figures come with the reason. */
     public function forecast(Tenant $tenant): array
     {
-        $none = fn (string $why) => ['why' => $why, 'low' => null, 'likely' => null, 'high' => null];
-        $first = Order::whereNotIn('status', Order::LOST)->min('placed_at');
-        $weeks = $first ? min(self::WEEKS[1], (int) floor(CarbonImmutable::parse($first, 'UTC')->diffInDays(now()) / 7)) : 0;
-        if ($weeks < self::WEEKS[0]) {
-            return $none('A forecast needs at least '.self::WEEKS[0].' weeks of orders from your shop.');
-        }
-        $sales = Sales::period(91, $tenant->timezone)['currencies'][0] ?? null;
-        if (! $sales || $sales['orders'] < self::FEWEST_ORDERS) {
-            return $none('There are too few orders for a forecast. It needs at least '.self::FEWEST_ORDERS.' in three months.');
-        }
-        $points = array_slice($sales['points'], -$weeks);
-        $mean = array_sum($points) / $weeks;
-        $month = self::DAYS / 7;
-        // The last four weeks count double, because shops change.
-        $likely = ($mean + array_sum(array_slice($points, -4)) / 4) / 2 * $month;
-        $spread = sqrt(array_sum(array_map(fn ($p) => ($p - $mean) ** 2, $points)) / ($weeks - 1));
-        // Chance within the month, and doubt about the average itself. 1.28 covers about 8 of 10 cases.
-        $off = 1.28 * $spread * sqrt($month) * sqrt(1 + $month / $weeks);
-        $round = fn (float $v) => $v <= 0 ? 0 : round($v, 1 - (int) floor(log10($v)));
-
-        return ['why' => null, 'currency' => $sales['currency'], 'weeks' => $weeks, 'orders' => $sales['orders'], 'low' => $round(max(0, $likely - $off)), 'likely' => $round($likely), 'high' => $round($likely + $off)];
+        return array_intersect_key(Forecast::shop($tenant), array_flip(['why', 'currency', 'weeks', 'orders', 'low', 'likely', 'high', 'season']));
     }
 }

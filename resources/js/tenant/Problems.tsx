@@ -7,6 +7,7 @@ import { day, many, money } from '../lib/format';
 import { Button, Card, Field, Grid, How, Line, Load, More, Mut, Note, Page, Pill, Row, Rows, Select, Split, Table, Tabs, Tile, type Tone } from '../lib/ui';
 import { Who, type Person } from './Home';
 import { useMe } from './me';
+import { LookTabs } from './Outlook';
 
 /* ---------- what is different than usual ---------- */
 type Problem = { id: number; size: 'high' | 'watch'; text: string; link: string | null; status: string; note: string | null; times: number; created_at: string; seen_at: string; closed_at: string | null; check_on: string | null; task: { due_on: string | null; user: { name: string } | null } | null };
@@ -23,6 +24,7 @@ export function Problems() {
     const tab = (name: string, key: string, n: number): [string, string, boolean] => [`${name} (${n})`, `/problems${key === 'open' ? '' : `?show=${key}`}`, show === key];
     return (
         <Page title="Problems" lead="What is different than usual in your shop. Counted every morning, without AI." actions={<Button to="/problems/why">Why did sales change?</Button>}>
+            <LookTabs />
             <How steps={['Look at the figures behind a problem.', 'Give it to somebody in your team, or solve it yourself.', 'Press **Solved**. After 7 days the app checks whether that is true.']} />
             <Load q={q}>
                 {(d) => (
@@ -33,7 +35,7 @@ export function Problems() {
                             <Tile name="Closed in 30 days" value={String(d.counts.done)} text="Solved, or over by itself" />
                             <Tile name="Not a problem" value={String(d.counts.ignored)} text="You hear nothing about it for 60 days" />
                         </Grid>
-                        <Tabs items={[tab('Open', 'open', d.counts.open), tab('Given to a person', 'given', d.counts.given), ['Closed', '/problems?show=done', show === 'done'], tab('Not a problem', 'ignored', d.counts.ignored)]} />
+                        <Tabs label="Which problems" items={[tab('Open', 'open', d.counts.open), tab('Given to a person', 'given', d.counts.given), ['Closed', '/problems?show=done', show === 'done'], tab('Not a problem', 'ignored', d.counts.ignored)]} />
                         {d.items.map((p) => <One key={p.id} p={p} people={people} />)}
                         {!d.items.length && <Card><Mut>{show !== 'open' ? 'Nothing here yet.' : d.checked ? 'Everything looks as usual.' : 'The first check comes tomorrow morning. It needs orders, ads or reports of your shop.'}</Mut></Card>}
                         {can('workspace.manage') && can('content.write') && (

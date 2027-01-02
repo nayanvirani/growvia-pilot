@@ -179,7 +179,7 @@ function Next({ f }: { f: Forecast }) {
                 <Tile name="Most likely" value={m(f.likely)} text="The last 4 weeks count most" />
                 <Tile name="If it goes well" value={m(f.high)} text="About 1 of 10 months is better" />
             </Grid>
-            <Mut small>An estimate from {many(f.orders ?? 0, 'order')} in {many(f.weeks ?? 0, 'week')}. It does not know about festivals, seasons, new products or ads that start or end.</Mut>
+            <Mut small>An estimate from {many(f.orders ?? 0, 'order')} in {many(f.weeks ?? 0, 'week')}. It does not know about new products, or ads that start or end. The Forecast page shows whether the time of the year is in it.</Mut>
         </Card>
     );
 }

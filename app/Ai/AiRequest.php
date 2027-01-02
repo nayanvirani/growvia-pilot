@@ -26,7 +26,7 @@ readonly class AiRequest
     public function level(): string
     {
         return match ($this->task) {
-            'automation', 'briefing', 'experiments', 'facts', 'review_topics' => 'simple', 'understand', 'research', 'goal', 'weekly_report', 'campaigns', 'week_plan', 'question', 'why' => 'plans', default => 'texts',
+            'automation', 'briefing', 'experiments', 'facts', 'review_topics' => 'simple', 'understand', 'research', 'goal', 'weekly_report', 'campaigns', 'week_plan', 'question', 'why', 'ideas' => 'plans', default => 'texts',
         };
     }
 }

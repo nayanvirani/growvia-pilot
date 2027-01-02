@@ -158,6 +158,16 @@ Announcements (super admin, Requests > Announcements) show at the top of every p
 
 `/documents` reads invoices and offers of suppliers with fixed rules (`app/Growth/Paper.php`), because costs never go to an AI. PDF files need `pdftotext` on the server (`apt install poppler-utils`). Only the figures are kept, never the file.
 
+## Forecast, chances, risks, decisions and money
+
+- **Forecast** (`app/Reports/Forecast.php`) counts from orders only, without AI: the last 13 weeks, newer ones more, and the season from about 15 months of orders. Below 8 weeks or too few orders it says what is missing. It also guesses the last months again from the days before them. When most of them fell outside the range, the trust becomes low and the page says so.
+- **Chances** and **risks** (`Chances.php`, `Risks.php`) are found by fixed rules. Nothing is ordered, priced or sent from there.
+- **Decisions** (`app/Growth/Decisions.php`) keep the choice and the reason. About a month later the scheduler compares the sales.
+- **Money in the bank** (`app/Growth/Cash.php`) is only for owners and admins. Others do not see its risk or its amounts either. No figure of it goes to an AI.
+- **New products** (`app/Growth/Ideas.php`) costs 3 AI credits for a search. The AI gets names, never costs. Checking an own idea needs no credit.
+
+All three parts can be switched off for everybody under Settings in the super admin.
+
 ## Facts and tasks
 
 - An answer to "Is this true?" is kept on the product (`products.facts` and `not_true`), goes into every later request about it, and is not asked again. A shop sync never touches it.

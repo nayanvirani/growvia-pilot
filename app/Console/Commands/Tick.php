@@ -10,6 +10,7 @@ use App\Campaigns\Campaigns;
 use App\Campaigns\SplitTests;
 use App\Catalog\Stock;
 use App\Growth\AdStart;
+use App\Growth\Decisions;
 use App\Jobs\ExecuteApproval;
 use App\Jobs\ReadEnquiries;
 use App\Jobs\ReadMailbox;
@@ -34,6 +35,7 @@ use App\Models\CampaignMetric;
 use App\Models\ChannelAccount;
 use App\Models\Competitor;
 use App\Models\ContentItem;
+use App\Models\Decision;
 use App\Models\Icp;
 use App\Models\LeadMail;
 use App\Models\Order;
@@ -190,6 +192,9 @@ class Tick extends Command
             }
             foreach ((clone $usable)->whereNotNull('progress')->select('*')->get() as $tenant) {
                 rescue(fn () => $context->run($tenant, fn () => (new Progress($tenant))->monthly()));
+            }
+            foreach (Tenant::whereIn('id', $in(Decision::class)->where('status', 'waiting')->whereNull('note')->where('check_on', '<=', now()->toDateString())->select('tenant_id'))->with('plan')->get() as $tenant) {
+                rescue(fn () => $context->run($tenant, fn () => Decisions::check()));
             }
             foreach ($on(AutoMail::class)->where('active', true)->distinct()->pluck('tenant_id') as $id) {
                 SendAutoMails::dispatch($id);
