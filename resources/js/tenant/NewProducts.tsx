@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useGet, useSend } from '../lib/api';
+import { search, useGet, useSend } from '../lib/api';
 import { useForm } from '../lib/form';
 import { many, money, number } from '../lib/format';
 import { Area, Button, Card, Field, Grid, How, Load, More, Mut, Note, Page, Pill, Row, Select, Split, Table, Tabs, type Tone } from '../lib/ui';
@@ -11,7 +11,12 @@ type Data = { items: Idea[]; currency: string; has: { search: boolean; shops: nu
 const TRUST: Record<string, [string, Tone]> = { high: ['High trust', 'ok'], medium: ['Medium trust', 'wait'], low: ['Low trust', 'off'] };
 const ASKED = ['People look for it', 'Others sell it', 'What may stay', 'Fits you'];
 const FITS = ['', 'Very little', 'Little', 'Partly', 'Well', 'Very well'];
-const NewTabs = () => <Tabs items={[['Ideas', '/new-products'], ['Gaps', '/new-products/gaps']]} />;
+/** Plans, suppliers and countries show costs, so only people who may edit see them. */
+export function NewTabs() {
+    const { can, has } = useMe();
+    const more = ([['Launch plans', '/new-products/launches', 'launch'], ['Suppliers', '/new-products/suppliers', 'suppliers'], ['Countries', '/new-products/countries', 'countries']] as [string, string, string][]).filter(([, , part]) => can('content.write') && has(part));
+    return <Tabs items={[...(has('ideas') ? ([['Ideas', '/new-products'], ['Gaps', '/new-products/gaps']] as [string, string][]) : []), ...more.map(([name, to]): [string, string] => [name, to])]} />;
+}
 
 export function NewProducts() {
     const { can } = useMe();
@@ -20,7 +25,7 @@ export function NewProducts() {
     return (
         <Page title="New products" lead="What you could sell next. The AI has the ideas. Every figure comes from your own data and public pages.">
             <NewTabs />
-            <How steps={['Ask for ideas, or enter one of your own.', 'Enter what one piece would cost you. Then you see what may stay.', 'Press **Plan it**. You get a task to ask a supplier. Nothing is ordered.']} />
+            <How steps={['Ask for ideas, or enter one of your own.', 'Enter what one piece would cost you. Then you see what may stay.', 'Press **Plan it**. You get a plan with steps and tasks. Nothing is ordered.']} />
             <Load q={q}>
                 {(d) => (
                     <Split side={
@@ -45,6 +50,7 @@ export function NewProducts() {
 
 function One({ i, d, may }: { i: Idea; d: Data; may: boolean }) {
     const { send, busy, errors } = useSend();
+    const { has } = useMe();
     const [open, setOpen] = useState(false);
     const f = useForm({ cost: i.cost === null ? '' : String(i.cost), price: i.price === null ? '' : String(i.price), fits: String(i.fits ?? '') }, errors);
     const c = i.counted;
@@ -64,7 +70,7 @@ function One({ i, d, may }: { i: Idea; d: Data; may: boolean }) {
                     <Grid min={170}><Field label={`Cost of one piece, ${d.currency}`} type="number" min={0} step="any" {...f.at('cost')} /><Field label="Your price (optional)" type="number" min={0.01} step="any" {...f.at('price')} hint={c.price !== null && i.price === null ? `The middle of others: ${m(c.price)}` : undefined} /><Select label="Fits you" {...f.at('fits')} options={FITS.map((n, k) => [k || '', n || 'Not known'])} /></Grid>
                     <Row><Button submit kind="main" busy={busy}>Count</Button><Button onClick={() => setOpen(false)}>Cancel</Button></Row>
                 </form>
-            ) : may && <Row>{i.status === 'open' && <Button kind="main" busy={busy} label={`Plan it: ${i.name}`} onClick={() => put({ status: 'planned' }, 'You have a task for it now')}>Plan it</Button>}<Button label={`Enter figures: ${i.name}`} onClick={() => setOpen(true)}>Enter figures</Button><Button busy={busy} label={`Remove: ${i.name}`} onClick={() => put({ status: 'no' }, 'Removed')}>Not for us</Button></Row>}
+            ) : may && <Row>{has('launch') ? i.status === 'open' && <Button kind="main" label={`Plan it: ${i.name}`} to={`/new-products/launches/new${search({ idea: i.id, name: i.name, cost: i.cost, price: i.price ?? c.price })}`}>Plan it</Button> : i.status === 'open' && <Button kind="main" busy={busy} label={`Plan it: ${i.name}`} onClick={() => put({ status: 'planned' }, 'You have a task for it now')}>Plan it</Button>}<Button label={`Enter figures: ${i.name}`} onClick={() => setOpen(true)}>Enter figures</Button><Button busy={busy} label={`Remove: ${i.name}`} onClick={() => put({ status: 'no' }, 'Removed')}>Not for us</Button></Row>}
         </Card>
     );
 }

@@ -3,11 +3,13 @@
 namespace App\Http\Controllers\Tenant;
 
 use App\Channels\Social;
+use App\Growth\PostTimes;
 use App\Http\Controllers\Controller;
 use App\Models\ChannelAccount;
 use App\Models\ContentItem;
 use App\Models\SocialMessage;
 use App\Support\UserError;
+use App\Tenancy\TenantContext;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
@@ -54,12 +56,13 @@ class SocialController extends Controller
         return $this->row($message);
     }
 
-    public function posts()
+    public function posts(TenantContext $context)
     {
         $list = fn () => ContentItem::where('status', 'published')->whereNotNull('results');
         $month = $list()->where('published_at', '>=', now()->subDays(30))->get(['results'])->pluck('results');
 
         return [
+            'times' => PostTimes::best($context->tenant()),
             'total' => ['posts' => $month->count(), 'likes' => $month->sum('likes'), 'comments' => $month->sum('comments'), 'reach' => $month->whereNotNull('reach')->isEmpty() ? null : $month->sum('reach')],
             'page' => $list()->latest('published_at')->latest('id')->paginate(25, ['id', 'title', 'published_at', 'external_url', 'destination', 'results'])->through(fn ($i) => $i->only(['id', 'title', 'published_at', 'external_url', 'results']) + ['place' => $i->destination['target_name'] ?? null]),
         ];

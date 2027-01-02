@@ -7,6 +7,8 @@ use App\Growth\AdChanges;
 use App\Growth\Ads;
 use App\Growth\AdStart;
 use App\Growth\Profit;
+use App\Growth\TiredAds;
+use App\Growth\WhichAd;
 use App\Http\Controllers\Controller;
 use App\Jobs\ReviewPages;
 use App\Models\Product;
@@ -125,5 +127,15 @@ class MoneyController extends Controller
         ReviewPages::dispatch(0, $this->context->id());
 
         return response()->json(['started' => true], 202);
+    }
+
+    public function tired()
+    {
+        return ['ads' => TiredAds::all(), 'libraries' => TiredAds::libraries()];
+    }
+
+    public function which()
+    {
+        return WhichAd::show();
     }
 }

@@ -18,6 +18,7 @@ class Returning
         'leaving' => ['May be leaving', 'They used to buy regularly, and their usual time has passed twice'],
         'new' => ['New, bought once', 'Their first order was in the last 60 days'],
         'refill' => ['Something may be used up', 'Most people buy this product again after about this time'],
+        'problem' => ['Had a problem', 'They got their money back in the last 4 months'],
         'lost' => ['Have not bought for 6 months', 'The last order was 6 to 24 months ago'],
     ];
 
@@ -119,6 +120,7 @@ class Returning
     {
         $groups = array_fill_keys(array_keys(self::GROUPS), []);
         $groups['refill'] = $this->refill();
+        $groups['problem'] = Order::whereIn('status', ['refunded', 'fully refunded'])->whereNotNull('buyer')->whereBetween('placed_at', [now()->subDays(120), now()->subDays(7)])->distinct()->limit(5000)->pluck('buyer')->map(strval(...))->all();
         $now = now()->getTimestamp();
         foreach ($people as $buyer => $p) {
             $last = ($now - end($p['at'])) / self::DAY;

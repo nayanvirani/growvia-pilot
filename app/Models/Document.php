@@ -12,6 +12,6 @@ class Document extends Model
 
     protected function casts(): array
     {
-        return ['lines' => 'array', 'doubts' => 'array', 'dated_on' => 'date:Y-m-d', 'due_on' => 'date:Y-m-d', 'paid_on' => 'date:Y-m-d', 'tax' => 'decimal:2', 'total' => 'decimal:2'];
+        return ['lines' => 'array', 'terms' => 'array', 'doubts' => 'array', 'dated_on' => 'date:Y-m-d', 'due_on' => 'date:Y-m-d', 'paid_on' => 'date:Y-m-d', 'tax' => 'decimal:2', 'total' => 'decimal:2'];
     }
 }

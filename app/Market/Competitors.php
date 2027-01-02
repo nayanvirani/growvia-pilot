@@ -77,18 +77,21 @@ class Competitors
         }
         preg_match('/[^.!|]{0,40}\bfree (?:shipping|delivery)\b[^.!|]{0,60}/iu', $home['text'], $m);
         $delivery = isset($m[0]) ? mb_substr(trim($m[0]), 0, 200) : null;
-        $changes = $c->snapshot ? $this->compare($c, $now, $shop['currency'], $delivery) : [];
+        preg_match('/[^.!|]{0,50}(?:\d{1,2}\s?% off|\bbuy \w+,? get \w+|\bsale ends\b|\bsale until\b)[^.!|]{0,60}/iu', $home['text'], $m);
+        $offer = isset($m[0]) ? mb_substr(trim($m[0]), 0, 200) : null;
+        $says = mb_substr(trim((string) ($home['description'] ?: $home['title'])), 0, 300) ?: null;
+        $changes = $c->snapshot ? $this->compare($c, $now, $shop['currency'], $delivery, $offer) : [];
         foreach ($changes as $change) {
             CompetitorChange::create($change + ['competitor_id' => $c->id]);
         }
         CompetitorChange::where('created_at', '<', now()->subDays(180))->delete();
-        $c->update(['name' => $c->name === $c->host && $home['title'] !== '' ? mb_substr(trim(preg_split('/\s[|–—-]\s/u', $home['title'])[0]), 0, 120) : $c->name, 'status' => 'ok', 'error' => null, 'delivery' => $delivery, 'currency' => $shop['currency'], 'products' => count($now['products']), 'snapshot' => $now, 'checked_at' => now()]);
+        $c->update(['name' => $c->name === $c->host && $home['title'] !== '' ? mb_substr(trim(preg_split('/\s[|–—-]\s/u', $home['title'])[0]), 0, 120) : $c->name, 'status' => 'ok', 'error' => null, 'delivery' => $delivery, 'offer' => $offer, 'says' => $says, 'currency' => $shop['currency'], 'products' => count($now['products']), 'snapshot' => $now, 'checked_at' => now()]);
 
         return count($changes);
     }
 
     /** @return list<array{kind: string, title: string, compare: ?string, url: ?string}> */
-    private function compare(Competitor $c, array $now, string $currency, ?string $delivery): array
+    private function compare(Competitor $c, array $now, string $currency, ?string $delivery, ?string $offer): array
     {
         $old = $c->snapshot;
         $own = Product::where('status', 'active')->whereNotNull('price')->where('currency', $currency)->limit(1000)->get(['title', 'price']);
@@ -124,6 +127,9 @@ class Competitors
         }
         if ($delivery !== $c->delivery && $delivery) {
             $add('delivery', "Now says about delivery: “{$delivery}”", $c->url);
+        }
+        if ($offer && $offer !== $c->offer) {
+            $add('offer', "Has an offer: “{$offer}”", $c->url, 'Look at what stays for you before you do the same.');
         }
         foreach (array_slice(array_diff_key($now['articles'], $old['articles']), 0, 3) as $url => $title) {
             $add('article', "Wrote about: {$title}", $url);
@@ -163,7 +169,7 @@ class Competitors
 
     public function overview(): array
     {
-        $shops = Competitor::orderBy('name')->get(['id', 'name', 'host', 'url', 'status', 'error', 'delivery', 'currency', 'products', 'checked_at', 'next_at', 'snapshot']);
+        $shops = Competitor::orderBy('name')->get(['id', 'name', 'host', 'url', 'status', 'error', 'delivery', 'offer', 'currency', 'products', 'checked_at', 'next_at', 'snapshot']);
         $own = Product::where('status', 'active')->where('price', '>', 0)->limit(2000)->get(['price', 'currency'])->groupBy('currency')->map(fn ($g) => $g->count() >= 3 ? round((float) $g->median('price'), 2) : null);
         $shops->each(fn ($s) => $s->setAttribute('band', self::band($s, $own[$s->currency] ?? null))->makeHidden('snapshot'));
         $seen = $shops->pluck('host')->all();

@@ -204,6 +204,7 @@ export function Ads() {
     return (
         <Page title="Ads" lead="Meta, Google and your marketplaces in one place. You get a notice when something is wrong." actions={can('content.write') && !!q.data?.can_start.length && <Button kind="main" to="/campaigns/ads/new">Start an ad</Button>}>
             <AreaTabs area="campaigns" open="/campaigns/ads" />
+            <Row><Button to="/campaigns/ads/tired">Ads that get tired</Button><Button to="/campaigns/ads/which">Which ad sold?</Button></Row>
             <Load q={q}>
                 {(d) => !d.connected && !d.campaigns.length ? (
                     <Card title="Connect an ad account"><p>Then you see here what your ads cost and bring.</p><Row><Button kind="main" to="/connect/meta">Connect Meta</Button><Button to="/connect/google">Connect Google</Button><Button to="/connect/amazonads">Connect Amazon ads</Button></Row><Mut>Do you advertise on Flipkart, Meesho or another marketplace? <Link className="link" to="/connect">Upload its ads report</Link>.</Mut><Mut small>Nothing is changed in your ad account without your approval.</Mut></Card>

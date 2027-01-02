@@ -2,6 +2,7 @@
 
 namespace App\Reports;
 
+use App\Growth\Suppliers;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
@@ -86,7 +87,7 @@ class Forecast
      */
     public static function products(Tenant $tenant, int $most = 60): array
     {
-        $lead = $tenant->outlook['lead_days'] ?? self::LEAD;
+        $lead = $tenant->outlook['lead_days'] ?? Suppliers::days() ?? self::LEAD;
         $weeks = 2 * self::WEEKS[1];
         $end = CarbonImmutable::today('UTC');
         $from = $end->subDays(7 * $weeks);

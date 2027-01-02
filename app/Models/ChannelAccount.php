@@ -13,6 +13,6 @@ class ChannelAccount extends Model
 
     protected function casts(): array
     {
-        return ['credentials' => 'encrypted:array', 'expires_at' => 'datetime', 'options' => 'array', 'selected' => 'array', 'scopes' => 'array', 'funnel' => 'array', 'advice' => 'array', 'reports' => 'array', 'synced_at' => 'datetime'];
+        return ['credentials' => 'encrypted:array', 'expires_at' => 'datetime', 'options' => 'array', 'origins' => 'array', 'selected' => 'array', 'scopes' => 'array', 'funnel' => 'array', 'advice' => 'array', 'reports' => 'array', 'synced_at' => 'datetime'];
     }
 }

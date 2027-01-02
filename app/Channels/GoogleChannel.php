@@ -87,12 +87,12 @@ class GoogleChannel implements Channel, StartsAds
             $read = fn (string $fields, string $period) => array_merge(...array_map(fn ($b) => $b['results'] ?? [], array_values($this->call('Google Ads', fn ($http) => $http->withToken($token)->post($this->adsUrl("{$customer}/googleAds:searchStream"), [
                 'query' => "SELECT campaign.id, campaign.name, {$fields} FROM campaign WHERE segments.date DURING {$period}",
             ])))));
-            $week = array_column(array_map(fn ($r) => ['id' => $r['campaign']['id'] ?? $r['campaign']['name'], 'm' => $r['metrics'] ?? []], $read('metrics.cost_micros, metrics.conversions_value', 'LAST_7_DAYS')), 'm', 'id');
+            $week = array_column(array_map(fn ($r) => ['id' => $r['campaign']['id'] ?? $r['campaign']['name'], 'm' => $r['metrics'] ?? []], $read('metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions_value', 'LAST_7_DAYS')), 'm', 'id');
             foreach ($read('customer.currency_code, '.self::STATE.', metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions, metrics.conversions_value, metrics.search_budget_lost_impression_share', 'LAST_30_DAYS') as $r) {
                 $m = $r['metrics'] ?? [];
                 $last = $week[$r['campaign']['id'] ?? $r['campaign']['name']] ?? [];
                 $rows[] = ['source' => 'google_ads', 'campaign_name' => $r['campaign']['name'], 'figures' => ['ref' => (string) ($r['campaign']['id'] ?? ''), 'on' => ($r['campaign']['status'] ?? 'ENABLED') === 'ENABLED', 'budget' => self::budget($r), 'impressions' => (int) ($m['impressions'] ?? 0), 'clicks' => (int) ($m['clicks'] ?? 0), 'spend' => (int) ($m['costMicros'] ?? 0) / 1_000_000, 'conversions' => (float) ($m['conversions'] ?? 0), 'results' => (float) ($m['conversions'] ?? 0), 'sales' => (float) ($m['conversionsValue'] ?? 0),
-                    'week_spend' => (int) ($last['costMicros'] ?? 0) / 1_000_000, 'week_sales' => (float) ($last['conversionsValue'] ?? 0), 'budget_lost' => (float) ($m['searchBudgetLostImpressionShare'] ?? 0), 'currency' => $r['customer']['currencyCode'] ?? null]];
+                    'week_views' => (int) ($last['impressions'] ?? 0), 'week_clicks' => (int) ($last['clicks'] ?? 0), 'week_spend' => (int) ($last['costMicros'] ?? 0) / 1_000_000, 'week_sales' => (float) ($last['conversionsValue'] ?? 0), 'budget_lost' => (float) ($m['searchBudgetLostImpressionShare'] ?? 0), 'currency' => $r['customer']['currencyCode'] ?? null]];
             }
         }
 
@@ -279,6 +279,18 @@ class GoogleChannel implements Channel, StartsAds
         }
 
         return $steps + ['read_at' => now()->toIso8601String()];
+    }
+
+    /** Where the buyers of 30 days came from, such as "google / cpc". */
+    public function origins(ChannelAccount $account): array
+    {
+        $json = $this->call('Google Analytics', fn ($http) => $http->withToken($this->accessToken($account))->post("https://analyticsdata.googleapis.com/v1beta/{$account->selected['analytics']}:runReport", [
+            'dateRanges' => [['startDate' => '30daysAgo', 'endDate' => 'today']], 'dimensions' => [['name' => 'sessionSourceMedium']],
+            'metrics' => [['name' => 'ecommercePurchases'], ['name' => 'purchaseRevenue']], 'orderBys' => [['metric' => ['metricName' => 'purchaseRevenue'], 'desc' => true]], 'limit' => 100,
+        ]));
+        $rows = array_map(fn ($r) => ['from' => mb_substr($r['dimensionValues'][0]['value'], 0, 100), 'orders' => (int) $r['metricValues'][0]['value'], 'sales' => round((float) $r['metricValues'][1]['value'], 2)], $json['rows'] ?? []);
+
+        return ['currency' => $json['metadata']['currencyCode'] ?? null, 'rows' => array_values(array_filter($rows, fn ($r) => $r['orders'] > 0 || $r['sales'] > 0)), 'read_at' => now()->toIso8601String()];
     }
 
     private function accessToken(ChannelAccount $account): string

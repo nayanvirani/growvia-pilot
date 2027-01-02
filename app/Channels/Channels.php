@@ -7,6 +7,7 @@ use App\Contacts\GroupMails;
 use App\Contacts\MailHealth;
 use App\Growth\Ads;
 use App\Growth\SearchWords;
+use App\Growth\TiredAds;
 use App\Jobs\SyncChannel;
 use App\Models\AdWord;
 use App\Models\CampaignMetric;
@@ -124,6 +125,7 @@ class Channels
             if ($channel instanceof GoogleChannel && ! empty($account->selected['analytics'])) {
                 ProductPages::visits($channel->pages($account));
                 rescue(fn () => $account->update(['funnel' => $channel->funnel($account)])); // An extra: the other figures count without it.
+                rescue(fn () => $account->update(['origins' => $channel->origins($account)]));
             }
             if ($channel instanceof GoogleChannel && config('growvia.google.search') && ! empty($account->selected['search'])) {
                 app(SearchWords::class)->save($account, $channel->searches($account));
@@ -146,6 +148,7 @@ class Channels
                 foreach (array_chunk($rows, 200) as $chunk) {
                     CampaignMetric::insert($chunk);
                 }
+                TiredAds::keep(array_map(fn ($r) => ['figures' => json_decode($r['figures'], true)] + $r, $rows), $account->tenant_id);
                 $channel instanceof AmazonAdsChannel && $this->instead($rows);
                 $account->update(['synced_at' => now(), 'reports' => null]);
             });

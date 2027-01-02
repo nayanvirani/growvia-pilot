@@ -13,6 +13,7 @@ use App\Catalog\MarketTexts;
 use App\Channels\Channels;
 use App\Contacts\GroupMails;
 use App\Contacts\Returning;
+use App\Growth\BrandCheck;
 use App\Http\Controllers\Controller;
 use App\Models\Approval;
 use App\Models\BrandProfile;
@@ -447,5 +448,10 @@ class StudioController extends Controller
         $campaign->delete();
 
         return response()->noContent();
+    }
+
+    public function brandCheck()
+    {
+        return BrandCheck::show();
     }
 }

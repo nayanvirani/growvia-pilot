@@ -178,6 +178,24 @@ All three parts can be switched off for everybody under Settings in the super ad
 
 No AI is used in this part.
 
+## Suppliers, launch plans and countries
+
+All three are under **New products**. They use no AI and show costs, so only people who may edit see them.
+
+- **Suppliers** (`app/Growth/Suppliers.php`) puts offers for the same thing side by side. Names count as the same when 60% of the words fit. Orders are only notes of the owner. After 3 deliveries the forecast uses the days they really took, unless the owner entered a number.
+- **Launch plans** (`app/Growth/Launches.php`) count the money like “What if”. Starting a plan makes tasks. After 14 and 30 days the hourly run compares the sold pieces with the careful case.
+- **Countries** (`app/Growth/Countries.php`) give points for own orders, what stays, delivery and papers. What nobody looked up counts as weak. Facts older than 180 days need a new look. The app gives no legal advice.
+
+## Marketing checks
+
+These pages count and compare. They use no AI.
+
+- **Ads that get tired** (`app/Growth/TiredAds.php`) keeps clicks and views of each whole week in `ad_weeks`, because the ad figures themselves are replaced at every sync. Below 70% of the best week an ad is tired. It needs 3 weeks with 500 views each.
+- **Which ad sold?** (`app/Growth/WhichAd.php`) puts the sales the platforms report next to those of Google Analytics. Ads are recognised by source and medium, such as `google / cpc` and `facebook / paid`.
+- **Best time to post** (`app/Growth/PostTimes.php`) needs 8 posts in a network and 2 at the same time.
+- **Brand check** (`app/Growth/BrandCheck.php`) looks for avoided words and loud writing in products and posts.
+- Offers of watched shops come from their home pages. Their ads are only linked in the public libraries of Meta and Google, nothing is read there.
+
 ## Facts and tasks
 
 - An answer to "Is this true?" is kept on the product (`products.facts` and `not_true`), goes into every later request about it, and is not asked again. A shop sync never touches it.

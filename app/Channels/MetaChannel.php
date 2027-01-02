@@ -197,7 +197,7 @@ class MetaChannel implements Channel, StartsAds, Talks
         }
         $currency = self::currency($account);
         $token = $this->accessToken($account);
-        $read = fn (string $period) => $this->get($token, "/{$id}/insights", ['level' => 'campaign', 'fields' => 'campaign_id,campaign_name,impressions,clicks,spend,actions,action_values', 'date_preset' => $period, 'limit' => 200])['data'] ?? [];
+        $read = fn (string $period) => $this->get($token, "/{$id}/insights", ['level' => 'campaign', 'fields' => 'campaign_id,campaign_name,impressions,clicks,frequency,spend,actions,action_values', 'date_preset' => $period, 'limit' => 200])['data'] ?? [];
         $week = array_column($read('last_7d'), null, 'campaign_id');
         // Switch and budget are only needed where they can be changed.
         $now = config('growvia.meta.ads_write') ? array_column($this->get($token, "/{$id}/campaigns", ['fields' => 'id,status,daily_budget', 'limit' => 200])['data'] ?? [], null, 'id') : [];
@@ -209,7 +209,7 @@ class MetaChannel implements Channel, StartsAds, Talks
 
             return ['source' => 'meta_ads', 'campaign_name' => $r['campaign_name'], 'figures' => ($state ? ['ref' => (string) $state['id']] + self::state($state, $currency) : []) + [
                 'impressions' => (int) $r['impressions'], 'clicks' => (int) ($r['clicks'] ?? 0), 'spend' => (float) ($r['spend'] ?? 0), 'results' => self::purchases($r['actions'] ?? []), 'sales' => self::purchases($r['action_values'] ?? []),
-                'week_spend' => (float) ($last['spend'] ?? 0), 'week_sales' => self::purchases($last['action_values'] ?? []), 'currency' => $currency,
+                'week_views' => (int) ($last['impressions'] ?? 0), 'week_clicks' => (int) ($last['clicks'] ?? 0), 'seen' => isset($last['frequency']) ? round((float) $last['frequency'], 2) : null, 'week_spend' => (float) ($last['spend'] ?? 0), 'week_sales' => self::purchases($last['action_values'] ?? []), 'currency' => $currency,
             ]];
         }, $read('last_30d'));
     }

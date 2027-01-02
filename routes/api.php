@@ -20,6 +20,7 @@ use App\Http\Controllers\Tenant\GrowthController;
 use App\Http\Controllers\Tenant\GuardController;
 use App\Http\Controllers\Tenant\HomeController;
 use App\Http\Controllers\Tenant\KeywordController;
+use App\Http\Controllers\Tenant\LaunchController;
 use App\Http\Controllers\Tenant\LeadController;
 use App\Http\Controllers\Tenant\MailboxController;
 use App\Http\Controllers\Tenant\MarketController;
@@ -88,7 +89,7 @@ Route::post('/browser-errors', [Admin\ErrorController::class, 'browser'])->middl
 Route::post('/workspaces', [WorkspaceController::class, 'store'])->middleware(['auth:web', 'verified']);
 
 /* ---------- workspace ---------- */
-Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['scenario', 'target', 'decision', 'entry', 'idea', 'document', 'problem', 'message', 'picture', 'enquiry', 'review', 'offer', 'competitor', 'test', 'week', 'question', 'fact', 'run', 'approval', 'product', 'store', 'account', 'project', 'lead', 'icp', 'item', 'campaign', 'workflow', 'task', 'user', 'invitation', 'step', 'contact', 'client', 'experiment'])->group(function () {
+Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['purchase', 'launch', 'scenario', 'target', 'decision', 'entry', 'idea', 'document', 'problem', 'message', 'picture', 'enquiry', 'review', 'offer', 'competitor', 'test', 'week', 'question', 'fact', 'run', 'approval', 'product', 'store', 'account', 'project', 'lead', 'icp', 'item', 'campaign', 'workflow', 'task', 'user', 'invitation', 'step', 'contact', 'client', 'experiment'])->group(function () {
     Route::controller(HomeController::class)->group(function () {
         Route::get('/home', 'index');
         Route::get('/notices', 'notices');
@@ -146,6 +147,29 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['scenario', 
                 Route::post('/', 'idea');
                 Route::put('/{idea}', 'idea');
             });
+        });
+    });
+    Route::controller(LaunchController::class)->middleware('can.do:content.write')->group(function () {
+        Route::middleware('feature:suppliers')->prefix('suppliers')->group(function () {
+            Route::get('/', 'suppliers');
+            Route::put('/offers/{document}', 'terms');
+            Route::post('/purchases', 'purchase');
+            Route::put('/purchases/{purchase}', 'purchase');
+            Route::delete('/purchases/{purchase}', 'forgetPurchase');
+        });
+        Route::middleware('feature:launch')->prefix('launches')->group(function () {
+            Route::get('/', 'launches');
+            Route::post('/', 'saveLaunch');
+            Route::get('/{launch}', 'launch');
+            Route::put('/{launch}', 'saveLaunch');
+            Route::post('/{launch}/start', 'beginLaunch');
+            Route::put('/{launch}/product', 'launched');
+            Route::delete('/{launch}', 'forgetLaunch');
+        });
+        Route::middleware('feature:countries')->prefix('countries')->group(function () {
+            Route::get('/', 'countries');
+            Route::put('/{code}', 'country');
+            Route::delete('/{code}', 'forgetCountry');
         });
     });
     Route::controller(DocumentController::class)->middleware(['feature:documents', 'can.do:content.write'])->prefix('documents')->group(function () {
@@ -228,6 +252,8 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['scenario', 
         });
         Route::middleware('feature:ads')->group(function () {
             Route::get('/ads', 'ads');
+            Route::get('/ads/tired', 'tired');
+            Route::get('/ads/which', 'which');
             Route::put('/ads/plan', 'plan')->middleware('can.do:content.write');
             Route::post('/ads/change', 'changeAd')->middleware(['can.do:content.write', 'feature:adchange', 'throttle:20,1']);
             Route::middleware(['can.do:content.write', 'feature:adstart'])->group(function () {
@@ -499,6 +525,7 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['scenario', 
         Route::delete('/content/{item}/comments/{comment}', 'deleteComment')->whereNumber('comment');
         Route::get('/brand', 'brand');
         Route::get('/brand/words', 'words');
+        Route::get('/brand/check', 'brandCheck')->middleware('feature:brandcheck');
         Route::get('/campaigns', 'campaigns');
         Route::get('/campaigns/{campaign}', 'campaign');
         Route::middleware('can.do:content.write')->group(function () {

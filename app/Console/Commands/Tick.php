@@ -11,6 +11,7 @@ use App\Campaigns\SplitTests;
 use App\Catalog\Stock;
 use App\Growth\AdStart;
 use App\Growth\Decisions;
+use App\Growth\Launches;
 use App\Growth\Scenarios;
 use App\Growth\Targets;
 use App\Jobs\ExecuteApproval;
@@ -39,6 +40,7 @@ use App\Models\Competitor;
 use App\Models\ContentItem;
 use App\Models\Decision;
 use App\Models\Icp;
+use App\Models\Launch;
 use App\Models\LeadMail;
 use App\Models\Order;
 use App\Models\ReportUpload;
@@ -202,6 +204,9 @@ class Tick extends Command
             }
             foreach (Tenant::whereIn('id', $in(Scenario::class)->where('status', 'started')->whereNull('note')->where('check_on', '<=', now()->toDateString())->select('tenant_id'))->with('plan')->get() as $tenant) {
                 rescue(fn () => $context->run($tenant, fn () => Scenarios::check($tenant)));
+            }
+            foreach ($on(Launch::class)->where('status', 'running')->where('start_on', '<=', now()->subDays(14)->toDateString())->distinct()->pluck('tenant_id') as $id) {
+                ($t = Tenant::find($id)) && rescue(fn () => $context->run($t, fn () => Launches::check()));
             }
             foreach (Tenant::whereIn('id', $in(Target::class)->whereNotNull('started_at')->where('month', '>=', now()->startOfMonth()->subMonth()->toDateString())->select('tenant_id'))->with('plan')->get() as $tenant) {
                 rescue(fn () => $context->run($tenant, fn () => Targets::check($tenant)));

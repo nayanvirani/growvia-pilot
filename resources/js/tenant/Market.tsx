@@ -6,10 +6,10 @@ import { Bar, Button, Card, Field, Grid, How, Line, Load, More, Mut, Note, Out, 
 import { useMe } from './me';
 import { AreaTabs } from './shared';
 
-type Shop = { id: number; name: string; host: string; url: string; status: 'new' | 'ok' | 'failed'; error: string | null; delivery: string | null; products: number | null; checked_at: string | null; next_at: string | null; currency: string | null; band: { low: number; middle: number; high: number; prices: number; own: number | null } | null };
+type Shop = { id: number; name: string; host: string; url: string; status: 'new' | 'ok' | 'failed'; error: string | null; delivery: string | null; offer: string | null; products: number | null; checked_at: string | null; next_at: string | null; currency: string | null; band: { low: number; middle: number; high: number; prices: number; own: number | null } | null };
 type Change = { id: number; kind: string; title: string; compare: string | null; url: string | null; created_at: string; competitor: { name: string } };
 type Shops = { shops: Shop[]; most: number; changes: Change[]; found: { host: string; title: string }[]; own: number };
-const KIND: Record<string, [string, Tone]> = { price: ['Price', 'wait'], new: ['New product', 'info'], gone: ['Gone', 'off'], delivery: ['Delivery', 'info'], article: ['Article', 'info'] };
+const KIND: Record<string, [string, Tone]> = { price: ['Price', 'wait'], new: ['New product', 'info'], gone: ['Gone', 'off'], delivery: ['Delivery', 'info'], offer: ['Offer', 'wait'], article: ['Article', 'info'] };
 
 export function Competitors() {
     const { can } = useMe();
@@ -46,7 +46,7 @@ export function Competitors() {
                             {d.shops.length > 0 && (
                                 <Table head={['Shop', 'Products', 'Prices', 'Delivery', 'Last look', '']} keys={d.shops.map((s) => s.id)} rows={d.shops.map((s) => [
                                     <><Out to={s.url}>{s.name}</Out>{s.error && <span className="text-bad block text-sm font-normal">{s.error}</span>}</>,
-                                    s.products === null ? 'Not read yet' : s.products ? `${number(s.products)}${s.products >= 100 ? ' or more' : ''}` : 'Not readable', s.band && s.currency ? <>{money(s.band.low, s.currency)} to {money(s.band.high, s.currency)}<span className="text-mut block text-sm">Middle {money(s.band.middle, s.currency)}{s.band.own !== null && `, yours ${money(s.band.own, s.currency)}`}</span></> : 'Too few read', s.delivery ?? 'Nothing found', s.status === 'new' ? <Pill tone="info">Looking…</Pill> : when(s.checked_at),
+                                    s.products === null ? 'Not read yet' : s.products ? `${number(s.products)}${s.products >= 100 ? ' or more' : ''}` : 'Not readable', s.band && s.currency ? <>{money(s.band.low, s.currency)} to {money(s.band.high, s.currency)}<span className="text-mut block text-sm">Middle {money(s.band.middle, s.currency)}{s.band.own !== null && `, yours ${money(s.band.own, s.currency)}`}</span></> : 'Too few read', <>{s.delivery ?? 'Nothing found'}{s.offer && <span className="text-mut block text-sm">Offer: {s.offer}</span>}</>, s.status === 'new' ? <Pill tone="info">Looking…</Pill> : when(s.checked_at),
                                     edit ? <Button onClick={() => void remove(s)} label={`Stop watching ${s.name}`}>Remove</Button> : '',
                                 ])} />
                             )}

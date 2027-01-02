@@ -133,7 +133,7 @@ function BrandForm({ b }: { b: Record<string, any> }) {
     const { send, busy, errors } = useSend();
     const f = useForm({ tone: b.tone ?? '', audience: b.audience ?? '', visual_guidelines: b.visual_guidelines ?? '', logo_url: b.logo_url ?? '', colors: (b.colors ?? []) as string[], approved_claims: (b.approved_claims ?? []).join('\n'), banned_phrases: (b.banned_phrases ?? []).join(', ') }, errors);
     return (
-        <Page title="Brand voice" lead="Every draft follows these rules. The agent filled them in from your shop. Change what is not right.">
+        <Page title="Brand voice" lead="Every draft follows these rules. The agent filled them in from your shop. Change what is not right." actions={<Button to="/studio/brand/check">Do my texts fit?</Button>}>
             <Tabs items={TABS} />
             <form className="flex flex-col gap-5" onSubmit={f.submit((v) => send({ method: 'PUT', path: '/brand', body: { ...v, logo_url: v.logo_url || null, approved_claims: v.approved_claims.split('\n').map((x: string) => x.trim()).filter(Boolean), banned_phrases: lines(v.banned_phrases) }, say: 'Saved' }))}>
                 <fieldset disabled={!can('content.write')} className="contents">

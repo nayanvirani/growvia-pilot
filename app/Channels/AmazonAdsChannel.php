@@ -26,7 +26,7 @@ class AmazonAdsChannel implements Channel
 
     private const REPORTS = [
         'month' => ['campaign.id', 'campaign.name', 'campaign.deliveryStatus', 'metric.impressions', 'metric.sales', ...self::MONEY],
-        'week' => ['campaign.id', 'metric.sales', ...self::MONEY],
+        'week' => ['campaign.id', 'metric.impressions', 'metric.sales', ...self::MONEY],
         'words' => ['campaign.name', 'searchTerm.value', ...self::MONEY],
     ];
 
@@ -141,7 +141,7 @@ class AmazonAdsChannel implements Channel
             $w = $week[$r['campaign.id']] ?? [];
             $rows[] = ['source' => 'amazon_ads', 'campaign_name' => $r['campaign.name'] !== '' ? $r['campaign.name'] : $r['campaign.id'], 'figures' => [
                 'spend' => round((float) $r['metric.totalCost'], 2), 'impressions' => (int) $r['metric.impressions'], 'clicks' => (int) $r['metric.clicks'], 'sales' => round((float) $r['metric.sales'], 2), 'results' => (float) $r['metric.purchases'],
-                'week_spend' => round((float) ($w['metric.totalCost'] ?? 0), 2), 'week_sales' => round((float) ($w['metric.sales'] ?? 0), 2), 'on' => ! in_array(strtoupper($r['campaign.deliveryStatus']), ['PAUSED', 'ENDED', 'ARCHIVED', 'NOT_DELIVERING'], true), 'currency' => $r['budgetCurrency.value'] ?: null,
+                'week_views' => (int) ($w['metric.impressions'] ?? 0), 'week_clicks' => (int) ($w['metric.clicks'] ?? 0), 'week_spend' => round((float) ($w['metric.totalCost'] ?? 0), 2), 'week_sales' => round((float) ($w['metric.sales'] ?? 0), 2), 'on' => ! in_array(strtoupper($r['campaign.deliveryStatus']), ['PAUSED', 'ENDED', 'ARCHIVED', 'NOT_DELIVERING'], true), 'currency' => $r['budgetCurrency.value'] ?: null,
             ]];
         }
 

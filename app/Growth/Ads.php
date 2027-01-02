@@ -153,6 +153,11 @@ class Ads
             $tool = ! in_array($source, ['meta_ads', 'google_ads'], true) ? ['Look whether the report has a column with the sales from ads, and choose it when you upload.', 'If nothing was sold, lower the budget and look at the product page first.'] : ($source === 'meta_ads' ? ['In Meta Events Manager, check that your shop sends the event “Purchase”.', 'Shopify and WooCommerce have a free Meta app that does this for you.'] : ['In Google Ads, open Goals and then Conversions. Add “Purchase” with its value.', 'Shopify and WooCommerce have a free Google app that does this for you.']);
             $add('wait', "blind:{$source}", CampaignMetric::from($source).' reports no sales from your ads', "{$n($g->sum('spend'), $g[0]['currency'])} were spent. Either nothing was sold, or sales are not counted.", $tool);
         }
+        foreach (TiredAds::all() as $a) {
+            if ($a['state'] === 'tired' && $a['spend'] >= self::WORTH * ($all[$a['currency'] ?? ''] ?? INF)) {
+                $add('wait', "tired:{$a['source']}:{$a['name']}", '“'.mb_strimwidth($a['name'], 0, 80, '…').'” gets tired', "{$a['from']}. {$a['now']} of 100 views were clicked last week. In its best week it was {$a['best']}.", ['Show a new picture and start with another sentence.', 'Keep the old ad running next to it for a week.', 'Then pause the one that gets fewer clicks.']);
+            }
+        }
         $plan = $tenant->ads['budget'] ?? null;
         if ($plan && ($pace = $rows->where('currency', $plan['currency'])->sum('week_spend') * 30 / 7) > 1.15 * $plan['amount']) {
             $add('wait', 'pace', 'You spend faster than planned', 'At the speed of the last 7 days it will be '.$n($pace, $plan['currency']).' in 30 days. You planned '.$n($plan['amount'], $plan['currency']).'.', ['Lower the daily budget of the campaigns with the weakest return.', 'Or change your planned amount on this page.']);
