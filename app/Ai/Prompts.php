@@ -35,6 +35,9 @@ class Prompts
         Write plain text without Markdown or HTML, in simple words the shop owner understands.
         T;
 
+    /** Work that may know the goals and decisions of the owner. */
+    private const PLANS = ['goal', 'week_plan', 'question', 'campaigns', 'weekly_report'];
+
     public const CONTENT_TYPES = [
         'social_caption' => 'a social media post', 'pin' => 'a Pinterest Pin with a title of at most 100 characters', 'email' => 'a marketing e-mail for subscribers who agreed to get mail',
         'blog_outline' => 'a blog post outline with section headings and key points', 'ad_copy' => 'three short ad texts',
@@ -423,6 +426,21 @@ class Prompts
             fn () => ['headline' => $limit, 'order' => array_column($tasks, 'id')]);
     }
 
+    /** Why sales fell, in words. The reasons were found and checked before. */
+    public function why(array $facts): AiRequest
+    {
+        return $this->make('why', 'Explain to the shop owner in three to five short sentences why sales fell, and end with the one thing to do first. measured are facts. possible only happened at the same time: say “may” or “can” for them and never call them the cause. Say what is not_known if it matters. Copy every figure exactly, calculate nothing and add no reason of your own.',
+            $facts, ['text' => 'string'], fn () => ['text' => self::whyPlain($facts)]);
+    }
+
+    /** The same without an AI, also when an answer names a figure that is not ours. */
+    public static function whyPlain(array $facts): string
+    {
+        $list = fn (string $key) => implode(' ', array_map(fn ($r) => rtrim($r, '.').'.', $facts[$key]));
+
+        return trim(implode(' ', array_filter([$facts['result'], $facts['measured'] ? 'Measured: '.$list('measured') : 'Nothing measured explains it alone.', $facts['possible'] ? 'This may play a part: '.$list('possible') : null])));
+    }
+
     /** One question, answered from counted figures. */
     public function question(string $question, array $figures): AiRequest
     {
@@ -515,6 +533,8 @@ class Prompts
         // The quality check works with a made-up shop, which has no facts of its own.
         $facts = $this->brand ? [] : Knowledge::confirmed();
         $data += $facts ? ['shop_facts' => $facts] : [];
+        // Texts for buyers never see what the owner plans.
+        $data += ! $this->brand && in_array($task, self::PLANS, true) && ($aims = Knowledge::aims()) ? ['goals_and_decisions' => $aims] : [];
         $data += ['business' => array_intersect_key($tenant->profile ?? [], array_flip(['business_type', 'products', 'countries', 'language'])) + ['name' => $tenant->name], 'brand_voice' => $this->brand()?->only(['tone', 'audience', 'approved_claims', 'banned_phrases'])];
         // JSON_HEX_TAG keeps text copied from websites from closing the data block.
         $json = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE);

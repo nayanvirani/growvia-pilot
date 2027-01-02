@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { search, useGet, useSend } from '../lib/api';
 import { ask } from '../lib/feedback';
 import { useForm } from '../lib/form';
@@ -95,6 +95,9 @@ export function WhySales() {
     const [params] = useSearchParams();
     const days = params.get('days') === '7' ? 7 : 30;
     const q = useGet<{ why: Why | null }>(`/why${search({ days })}`);
+    const { can } = useMe();
+    const go = useNavigate();
+    const { send, busy } = useSend<{ id: number }>();
     return (
         <Page title="Why did sales change?" lead={`The last ${days} days next to the ${days} days before. Counted from your orders, without AI.`} back={['Problems', '/problems']}>
             <Tabs label="How long" items={[['7 days', '/problems/why?days=7', days === 7], ['30 days', '/problems/why', days === 30]]} />
@@ -103,8 +106,14 @@ export function WhySales() {
                     <>
                         <Note tone={w.change < 0 ? 'wait' : 'ok'}>
                             <b>The short answer:</b> {Math.round(w.change) === 0 ? 'sales stayed the same.' : `sales ${w.change < 0 ? 'fell' : 'rose'} by ${money(Math.abs(w.change), w.currency)}.`}
-                            {w.change < 0 && (w.explained ? ` About ${Math.round(100 * w.explained)} of 100 of that is measured: see the reasons with high trust.` : ' Nothing measured explains it alone. The reasons below may fit.')}
+                            {w.change < 0 && (w.explained ? `${w.explained >= 0.995 ? ' All of that' : ` About ${Math.round(100 * w.explained)} of 100 of that`} is measured: see the reasons with high trust.` : ' Nothing measured explains it alone. The reasons below may fit.')}
                         </Note>
+                        {w.change < 0 && days === 30 && can('content.write') && (
+                            <Card title="Let your agents look closer">
+                                <p>They also read the shops you watch and the page of the product that lost most, check each other, and write one clear answer.</p>
+                                <Row><Button kind="main" busy={busy} onClick={() => send({ path: '/agent/why', then: (r) => go(`/agent/plan/${r.id}`) })}>Find the reason</Button><Mut small>Uses 1 AI credit.</Mut></Row>
+                            </Card>
+                        )}
                         <Split side={
                             <Card title="What we do not know">
                                 {w.unknown.length ? <Rows>{w.unknown.map((u) => <Line key={u.what} title={u.what} text={u.text}>{u.link && <Button to={u.link} label={`Open: ${u.what}`}>Open</Button>}</Line>)}</Rows> : <Mut>All sources are connected and up to date.</Mut>}

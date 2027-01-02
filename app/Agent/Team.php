@@ -23,19 +23,27 @@ class Team
 {
     /** steps: of an agent run. tasks: as they are counted in AiUsage. waits: approvals that come from this one. */
     private const MEMBERS = [
-        'strategist' => ['Strategist', 'Plans your week, campaigns and reports', ['plan', 'results', 'campaigns', 'automations'], ['week_plan', 'goal', 'weekly_report', 'briefing', 'campaigns', 'experiments', 'automation'], [], '/week'],
+        'strategist' => ['Business manager', 'Plans your week, campaigns and reports, and sums up what the others found', ['plan', 'results', 'campaigns', 'automations', 'task', 'why_answer'], ['why', 'week_plan', 'goal', 'weekly_report', 'briefing', 'campaigns', 'experiments', 'automation'], [], '/week'],
+        'figures' => ['Figures agent', 'Counts sales, stock and returns every morning. Uses no AI', ['why_count'], [], [], '/problems'],
         'researcher' => ['Market researcher', 'Learns your shop, finds countries, buyer words and similar shops', ['business', 'brand', 'market', 'keywords', 'competitors', 'research'], ['understand', 'research', 'search', 'facts'], [], '/research'],
-        'watcher' => ['Competitor watcher', 'Tells you what similar shops change', [], [], [], '/research/shops'],
+        'watcher' => ['Competitor watcher', 'Tells you what similar shops change', ['why_shops'], [], [], '/research/shops'],
         'google' => ['Google specialist', 'Checks titles, descriptions and whether pages can be found', [], [], [], '/research/google'],
         'buyers' => ['Buyer finder', 'Finds companies that could order and writes to them', ['buyers', 'outreach'], ['outreach'], ['send_outreach', 'update_crm'], '/leads'],
         'products' => ['Product specialist', 'Better listings and prices', ['listings', 'prices'], ['listing'], ['publish_product', 'change_price', 'restore_product'], '/products'],
-        'pages' => ['Shop page specialist', 'Finds out why visitors do not buy', [], [], [], '/products/pages'],
+        'pages' => ['Shop page specialist', 'Finds out why visitors do not buy', ['why_page'], [], [], '/products/pages'],
         'ads' => ['Ads analyst', 'Watches what your ads cost and bring, and stops waste after you agree', [], ['ad_texts'], ['change_ad', 'start_ad'], '/campaigns/ads'],
-        'writer' => ['Writer', 'Posts, e-mails, pictures and translations', ['content'], ['content', 'content_plan', 'translate', 'picture', 'pictures', 'image', 'film'], ['publish_channel', 'approve_content'], '/studio'],
+        'writer' => ['Writer', 'Posts, e-mails, pictures and translations', ['content', 'text', 'channel_texts'], ['content', 'content_plan', 'translate', 'picture', 'pictures', 'image', 'film'], ['publish_channel', 'approve_content'], '/studio'],
+        'checker' => ['Risk manager', 'Checks what the others made, and your rules and limits, before you see it', ['check', 'why_check'], [], [], '/agent/rules'],
         'adviser' => ['Adviser', 'Answers questions about your figures', [], ['question'], [], '/ask'],
     ];
 
     public function __construct(private Rules $guard) {}
+
+    /** Who does a step of a run. */
+    public static function who(string $step): string
+    {
+        return (array_find(self::MEMBERS, fn ($m) => in_array($step, $m[2], true)) ?? self::MEMBERS['strategist'])[0];
+    }
 
     public function show(Tenant $tenant): array
     {

@@ -174,12 +174,22 @@ export function Plan() {
                     <Page title={run.title} back={['AI Agent', '/agent']} lead={draft ? `This is the plan the agent made${run.goal ? ` from “${run.goal}”` : ''}. Nothing has started yet.` : run.status === 'done' ? 'Finished. Look at what it made.' : run.status === 'stopped' ? 'Stopped. What it made so far is kept.' : 'You can leave this page. The work goes on.'}
                         actions={can('content.write') && !draft && !over && <>{run.status === 'paused' ? <Button busy={busy} onClick={() => control('resume')}>Go on</Button> : <Button busy={busy} onClick={() => control('pause')}>Pause</Button>}<Button kind="danger" onClick={() => void ask({ title: 'Stop this work?', text: 'What it made so far is kept.', action: 'Stop', danger: true }).then((a) => a !== null && control('stop'))}>Stop</Button></>}>
                         {run.resume_at && !over && <Note tone="wait">The AI takes a short break. It goes on by itself, {when(run.resume_at)}.</Note>}
+                        {run.result && (
+                            <Card title="The answer">
+                                <p>{run.result.text}</p>
+                                {run.result.measured.length > 0 && <><b>Measured</b><Bullets items={run.result.measured} /></>}
+                                {run.result.possible.length > 0 && <><b>Happened at the same time, no proof</b><Bullets items={run.result.possible} /></>}
+                                {run.result.not_known.length > 0 && <Mut small>Not known: {run.result.not_known.join(', ')}.</Mut>}
+                                <Row><Button to="/problems/why">See all figures</Button></Row>
+                            </Card>
+                        )}
                         <ol className="border-line divide-line divide-y rounded-xl border bg-white px-4 md:px-5">
                             {run.steps.map((s, i) => (
                                 <li key={i} className="flex gap-3 py-4.5 md:gap-4">
                                     <Dot n={i + 1} state={s.status === 'done' ? 'done' : s.status === 'failed' ? 'bad' : s.status === 'now' ? 'now' : 'todo'} />
                                     <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                                         <h2 className="text-lg leading-snug font-bold">{s.title}</h2>
+                                        {s.agent && <Mut small>{s.agent}</Mut>}
                                         <p>{s.about}</p>
                                         {s.status === 'now' && <span className="text-blue font-bold">Working on it…</span>}
                                         {s.note && <span className={s.status === 'failed' ? 'text-bad' : s.status === 'done' ? 'text-ok' : 'text-mut'}>{s.note}</span>}

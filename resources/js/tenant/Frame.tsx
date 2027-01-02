@@ -1,4 +1,4 @@
-import { Bell, Box, CalendarCheck, ChartNoAxesColumn, CircleHelp, FlaskConical, House, ListChecks, Megaphone, MessageCircleQuestion, Menu, PenLine, Plug, Settings, Sparkles, SquareCheck, Target, TriangleAlert, Users, Workflow, X, type LucideIcon } from 'lucide-react';
+import { Bell, Box, CalendarCheck, ChartNoAxesColumn, CircleHelp, FileText, FlaskConical, House, ListChecks, Megaphone, MessageCircleQuestion, Menu, PenLine, Plug, Settings, Sparkles, SquareCheck, Target, TriangleAlert, Users, Workflow, X, type LucideIcon } from 'lucide-react';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { appName, chooseWorkspace, queries, useGet, useSend } from '../lib/api';
@@ -13,13 +13,13 @@ import type { Notices } from './types';
 
 const NAV: [string, [string, LucideIcon, string][]][] = [
     ['', [['AI Agent', Sparkles, '/agent'], ['Command Center', House, '/'], ['Weekly plan', CalendarCheck, '/week'], ['Approvals', SquareCheck, '/approvals'], ['Tasks', ListChecks, '/tasks'], ['Ask about your shop', MessageCircleQuestion, '/ask']]],
-    ['Look ahead', [['Problems', TriangleAlert, '/problems']]],
+    ['Look ahead', [['Problems', TriangleAlert, '/problems'], ['Invoices', FileText, '/documents']]],
     ['Grow', [['Products', Box, '/products'], ['Research Lab', FlaskConical, '/research'], ['Lead Finder', Target, '/leads'], ['Customers', Users, '/customers'], ['Marketing Studio', PenLine, '/studio'], ['Campaigns', Megaphone, '/campaigns']]],
     ['Run', [['Automations', Workflow, '/automations'], ['Analytics', ChartNoAxesColumn, '/analytics']]],
     ['Set up', [['Integrations', Plug, '/connect'], ['Settings', Settings, '/settings']]],
 ];
 /** Parts a super admin can switch off. */
-const PART: Record<string, string> = { '/week': 'plan', '/ask': 'ask', '/problems': 'problems' };
+const PART: Record<string, string> = { '/week': 'plan', '/ask': 'ask', '/problems': 'problems', '/documents': 'documents' };
 const PHONE: [string, LucideIcon, string][] = [['Home', House, '/'], ['Agent', Sparkles, '/agent'], ['Approve', SquareCheck, '/approvals'], ['Products', Box, '/products'], ['Connect', Plug, '/connect']];
 
 export const useNotices = () => useGet<Notices>('/notices', () => 45_000);
@@ -36,7 +36,7 @@ export function Frame() {
         <>
             <div className="text-navy px-2.5 text-[19px] font-bold break-words">{workspace.brand?.logo_url ? <img src={workspace.brand.logo_url} alt={workspace.brand.name} referrerPolicy="no-referrer" className="max-h-10 max-w-full object-contain" /> : (workspace.brand?.name ?? appName)}</div>
             <nav aria-label="Main" className="flex flex-col gap-2.5">
-                {NAV.map(([group, all]): [string, typeof all] => [group, all.filter(([, , to]) => (to !== '/customers' || can('content.write')) && (!PART[to] || has(PART[to])))]).filter(([, items]) => items.length > 0).map(([group, items]) => (
+                {NAV.map(([group, all]): [string, typeof all] => [group, all.filter(([, , to]) => (!['/customers', '/documents'].includes(to) || can('content.write')) && (!PART[to] || has(PART[to])))]).filter(([, items]) => items.length > 0).map(([group, items]) => (
                     <div key={group} className="flex flex-col gap-0.5">
                         {group && <div className="text-mut px-3 pb-1 text-[13px]">{group}</div>}
                         {items.map(([label, Icon, to]) => (
@@ -126,7 +126,7 @@ function Header({ notices, openMenu }: { notices?: Notices; openMenu: () => void
             </div>
             <div ref={box} className="relative flex items-center gap-1 md:gap-3">
                 <StopButton notices={notices} />
-                <Search pages={NAV.flatMap(([, items]) => items).filter(([, , to]) => (to !== '/customers' || can('content.write')) && (!PART[to] || has(PART[to]))).map(([label, , to]): [string, string] => [label, to]).concat([['Help', '/help']])} />
+                <Search pages={NAV.flatMap(([, items]) => items).filter(([, , to]) => (!['/customers', '/documents'].includes(to) || can('content.write')) && (!PART[to] || has(PART[to]))).map(([label, , to]): [string, string] => [label, to]).concat([['Help', '/help']])} />
                 <Link to="/help" aria-label="Help" className="hidden min-h-11 items-center gap-1.5 font-semibold sm:flex"><CircleHelp size={18} aria-hidden />Help</Link>
                 <button aria-label={`Notices, ${notices?.unread ?? 0} unread`} aria-expanded={open === 'bell'} className="relative flex size-11 items-center justify-center" onClick={bell}>
                     <Bell size={20} aria-hidden />

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Tenant;
 
 use App\Agent\Agent;
+use App\Agent\Team;
 use App\Billing\PlanLimits;
 use App\Guard\Rules;
 use App\Http\Controllers\Controller;
@@ -36,6 +37,11 @@ class AgentController extends Controller
         return response()->json($this->agent->setup($data), 201);
     }
 
+    public function why()
+    {
+        return response()->json($this->agent->why()->only('id'), 201);
+    }
+
     public function plan(Request $request)
     {
         return response()->json($this->agent->plan($request->validate(['goal' => 'required|string|min:5|max:500'])['goal']), 201);
@@ -47,7 +53,7 @@ class AgentController extends Controller
         $doubts = $run->status !== 'done' ? [] : Approval::with('contentItem:id,title,questions')->where('status', 'pending')->whereIn('content_item_id', ContentItem::where('agent_run_id', $run->id)->whereNotNull('questions')->select('id'))->limit(20)->get(['id', 'content_item_id'])
             ->filter(fn ($a) => $a->contentItem->openQuestions())->map(fn ($a) => ['approval_id' => $a->id] + $a->contentItem->only(['id', 'title', 'questions']))->values();
 
-        return $run->only(['id', 'kind', 'title', 'goal', 'status', 'steps', 'started_at', 'finished_at']) + [
+        return ['steps' => array_map(fn ($s) => $s + ['agent' => Team::who($s['key'])], $run->steps), 'result' => $run->state['result'] ?? null] + $run->only(['id', 'kind', 'title', 'goal', 'status', 'started_at', 'finished_at']) + [
             'question' => $run->state['question'] ?? null, 'resume_at' => $run->state['resume_at'] ?? null, 'spent' => $this->agent->spent($run)['credits'], 'doubts' => $doubts, 'products' => Product::count(),
             'pending' => Approval::where('status', 'pending')->whereIn('content_item_id', ContentItem::where('agent_run_id', $run->id)->select('id'))->count(),
         ];

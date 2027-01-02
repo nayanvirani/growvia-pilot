@@ -14,14 +14,20 @@ use App\Catalog\Catalog;
 use App\Catalog\Keywords;
 use App\Catalog\MarketTexts;
 use App\Catalog\Prices;
+use App\Catalog\ProductPages;
 use App\Growth\Knowledge;
+use App\Growth\Numbers;
 use App\Growth\Planner;
 use App\Guard\Rules;
 use App\Leads\DirectorySearch;
 use App\Leads\Leads;
+use App\Market\Competitors;
 use App\Models\AgentRun;
+use App\Models\Approval;
 use App\Models\BrandProfile;
 use App\Models\Campaign;
+use App\Models\Competitor;
+use App\Models\CompetitorChange;
 use App\Models\ContentItem;
 use App\Models\Icp;
 use App\Models\Lead;
@@ -34,6 +40,7 @@ use App\Models\Workflow;
 use App\Platform\Features;
 use App\Platform\Providers;
 use App\Reports\Metrics;
+use App\Reports\Why;
 use App\Stores\Markets;
 use App\Support\UserError;
 use App\Tenancy\TenantContext;
@@ -60,14 +67,15 @@ class Specialists
         [$this->run, $this->tenant] = [$run, $this->context->tenant()];
         $this->rules = Agent::rules($this->tenant);
 
-        if (! in_array($key, ['business', 'brand', 'market', 'automations'], true) && $this->guard->may(Agent::kindOf($key)) === 'never') {
+        if (! in_array($key, ['business', 'brand', 'market', 'automations', 'check', 'why_count', 'why_check', 'why_answer'], true) && $this->guard->may(Agent::kindOf($key)) === 'never') {
             throw new Skip('Your rules say that I never do this. An owner or admin can change that under “What it may do”.');
         }
 
         return match ($key) {
             'prices' => $this->prices($args), 'business' => $this->business(), 'brand' => $this->brand(), 'market' => $this->market(), 'keywords' => $this->keywords(), 'competitors' => $this->competitors(),
             'listings' => $this->listings($args), 'buyers' => $this->buyers($args), 'outreach' => $this->outreach($args), 'content' => $this->content($args), 'text' => $this->text($args), 'channel_texts' => $this->channelTexts($args), 'campaigns' => $this->campaigns($args),
-            'automations' => $this->automations(), 'research' => $this->research($args), 'task' => $this->task($args), 'results' => $this->results(), 'plan' => $this->plan(),
+            'automations' => $this->automations(), 'research' => $this->research($args), 'task' => $this->task($args), 'results' => $this->results(), 'plan' => $this->plan(), 'check' => $this->check(),
+            'why_count' => $this->whyCount(), 'why_shops' => $this->whyShops(), 'why_page' => $this->whyPage(), 'why_check' => $this->whyCheck(), 'why_answer' => $this->whyAnswer(),
         };
     }
 
@@ -422,6 +430,103 @@ class Specialists
         $plan = app(Planner::class)->make($this->run->kind === 'setup');
 
         return [$this->many(count($plan->tasks), 'task').' planned', '/week'];
+    }
+
+    /** A second pair of eyes for what the others wrote in this run. Rules only, so it costs nothing. */
+    private function check(): array
+    {
+        $items = ContentItem::where('agent_run_id', $this->run->id)->whereIn('status', ['draft', 'review', 'scheduled'])->get(['id', 'title', 'questions', 'warnings', 'type']);
+        $prices = Approval::where('action_type', 'change_price')->where('status', 'pending')->where('created_at', '>=', $this->run->started_at ?? $this->run->created_at)->count();
+        if ($items->isEmpty() && ! $prices) {
+            throw new Skip('There is nothing new to check.');
+        }
+        $ask = $items->filter(fn ($i) => $i->openQuestions())->count();
+        $warn = $items->filter(fn ($i) => $i->warnings && ! $i->openQuestions())->count();
+        $good = $items->count() - $ask - $warn;
+        $parts = array_filter([$good ? "{$good} fine" : null, $ask ? "{$ask} with facts you must confirm" : null, $warn ? "{$warn} with a warning" : null, $prices ? $this->many($prices, 'price').' inside your limits' : null]);
+
+        return [$this->many($items->count() + $prices, 'thing').' checked: '.implode(', ', $parts), '/approvals'];
+    }
+
+    /* ---------- why sales fell ---------- */
+
+    private function whyCount(): array
+    {
+        $w = Why::show($this->tenant, 30);
+        if (! $w || $w['change'] >= 0) {
+            throw new UserError($w ? 'Sales did not fall in the last 30 days.' : 'There are not enough orders to compare two times yet.');
+        }
+        $this->remember(['why' => $w]);
+
+        return [$this->many(count($w['reasons']), 'possible reason').' in your figures', '/problems/why'];
+    }
+
+    private function whyShops(): array
+    {
+        $shops = Features::on('watch', $this->tenant) ? Competitor::orderByRaw('CASE WHEN checked_at IS NULL THEN 0 ELSE 1 END')->orderBy('checked_at')->limit(3)->get() : collect();
+        if ($shops->isEmpty()) {
+            throw new Skip('You watch no other shop yet. Add some in Research Lab, Competitors.');
+        }
+        $read = 0;
+        foreach ($shops as $shop) {
+            $this->guard->assertRunning();
+            $read += rescue(function () use ($shop) {
+                app(Competitors::class)->look($shop);
+
+                return 1;
+            }, 0, false);
+        }
+        $changes = CompetitorChange::with('competitor:id,name')->where('created_at', '>=', now()->subDays(30))->latest('id')->limit(5)->get();
+        $this->remember(['shops' => $changes->map(fn ($c) => "{$c->competitor?->name}: {$c->title}")->all()]);
+
+        return [$this->many($read, 'shop').' read, '.$this->many($changes->count(), 'change').' in 30 days', '/research/shops'];
+    }
+
+    private function whyPage(): array
+    {
+        $lost = array_find($this->run->state['why']['reasons'], fn ($r) => $r['trust'] !== 'high' && preg_match('#^/products/(\d+)$#', (string) $r['link']));
+        $product = $lost ? Product::find((int) basename($lost['link'])) : null;
+        if (! $product?->url || ! Features::on('review', $this->tenant)) {
+            throw new Skip($lost ? 'This product has no public page that I can read.' : 'Every product that lost has a clear reason already.');
+        }
+        $pages = app(ProductPages::class);
+        $pages->look($product);
+        $found = array_column($pages->one($product)['findings'], 'name');
+        $this->remember(['page' => $found ? ["Page of “{$product->title}”: ".implode(', ', array_slice($found, 0, 4))] : []]);
+
+        return [$found ? $this->many(count($found), 'thing').' that may stop buyers' : 'The page looks fine', "/products/{$product->id}"];
+    }
+
+    private function whyCheck(): array
+    {
+        $state = $this->run->state;
+        $w = $state['why'];
+        $n = fn (float $v) => "{$w['currency']} ".number_format($v);
+        $line = fn ($r) => "{$r['title']}".($r['amount'] ? " ({$n($r['amount'])} less)" : '').". {$r['text']}";
+        $of = fn (string $trust) => array_values(array_map($line, array_filter($w['reasons'], fn ($r) => $r['trust'] === $trust)));
+        $weak = count($of('low'));
+        $facts = [
+            'result' => "Sales fell by {$n(abs($w['change']))} in 30 days, from {$n($w['before'])} to {$n($w['total'])}.",
+            'measured' => $of('high'), 'possible' => [...$of('medium'), ...($state['page'] ?? []), ...($state['shops'] ?? [])], 'not_known' => array_column($w['unknown'], 'what'),
+        ];
+        $this->remember(['facts' => $facts]);
+
+        return [count($facts['measured']).' measured, '.count($facts['possible']).' only possible'.($weak ? ", {$weak} left out because nothing supports it" : ''), '/problems/why'];
+    }
+
+    private function whyAnswer(): array
+    {
+        $facts = $this->run->state['facts'];
+        $plain = Prompts::whyPlain($facts);
+        try {
+            $text = trim($this->ai->run($this->prompts->why($facts))->data['text']);
+        } catch (LimitReached) {
+            $text = ''; // The figures are there. Only the nicer words are missing.
+        }
+        $text = $text === '' || Numbers::unknown($text, $facts) ? $plain : mb_substr($text, 0, 2000);
+        $this->remember(['result' => ['text' => $text] + $facts]);
+
+        return ['The answer is ready', null];
     }
 
     /** Finds pages, reads them and lets the AI answer. Also used by Research Lab. */

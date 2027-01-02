@@ -12,6 +12,7 @@ use App\Http\Controllers\Tenant\CatalogueController;
 use App\Http\Controllers\Tenant\ClientController;
 use App\Http\Controllers\Tenant\ConnectController;
 use App\Http\Controllers\Tenant\ContactController;
+use App\Http\Controllers\Tenant\DocumentController;
 use App\Http\Controllers\Tenant\EnquiryController;
 use App\Http\Controllers\Tenant\ExperimentController;
 use App\Http\Controllers\Tenant\FileController;
@@ -85,7 +86,7 @@ Route::post('/browser-errors', [Admin\ErrorController::class, 'browser'])->middl
 Route::post('/workspaces', [WorkspaceController::class, 'store'])->middleware(['auth:web', 'verified']);
 
 /* ---------- workspace ---------- */
-Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['problem', 'message', 'picture', 'enquiry', 'review', 'offer', 'competitor', 'test', 'week', 'question', 'fact', 'run', 'approval', 'product', 'store', 'account', 'project', 'lead', 'icp', 'item', 'campaign', 'workflow', 'task', 'user', 'invitation', 'step', 'contact', 'client', 'experiment'])->group(function () {
+Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['document', 'problem', 'message', 'picture', 'enquiry', 'review', 'offer', 'competitor', 'test', 'week', 'question', 'fact', 'run', 'approval', 'product', 'store', 'account', 'project', 'lead', 'icp', 'item', 'campaign', 'workflow', 'task', 'user', 'invitation', 'step', 'contact', 'client', 'experiment'])->group(function () {
     Route::controller(HomeController::class)->group(function () {
         Route::get('/home', 'index');
         Route::get('/notices', 'notices');
@@ -113,6 +114,15 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['problem', '
             Route::put('/problems/level', 'level')->middleware('can.do:workspace.manage');
         });
     });
+    Route::controller(DocumentController::class)->middleware(['feature:documents', 'can.do:content.write'])->prefix('documents')->group(function () {
+        Route::get('/', 'index');
+        Route::post('/', 'store')->middleware('throttle:20,1');
+        Route::get('/{document}', 'show');
+        Route::put('/{document}', 'update');
+        Route::post('/{document}/use', 'use');
+        Route::post('/{document}/paid', 'paid');
+        Route::delete('/{document}', 'destroy');
+    });
     Route::controller(ProgressController::class)->prefix('progress')->group(function () {
         Route::get('/', 'show');
         Route::put('/', 'plan')->middleware('can.do:content.write');
@@ -124,6 +134,7 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['problem', '
         Route::middleware('can.do:content.write')->group(function () {
             Route::post('/setup', 'setup')->middleware('throttle:ai');
             Route::post('/plan', 'plan')->middleware('throttle:ai');
+            Route::post('/why', 'why')->middleware(['throttle:ai', 'feature:problems']);
             Route::post('/runs/{run}/begin', 'begin');
             Route::post('/runs/{run}/{action}', 'control')->whereIn('action', ['pause', 'resume', 'stop']);
             Route::post('/runs/{run}/steps/{step}/retry', 'retry');

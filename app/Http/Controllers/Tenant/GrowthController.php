@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Tenant;
 
 use App\Agent\Team;
 use App\Growth\Adviser;
+use App\Growth\Documents;
 use App\Growth\Figures;
 use App\Growth\Growth;
 use App\Growth\Knowledge;
@@ -110,14 +111,14 @@ class GrowthController extends Controller
     {
         return [
             'topics' => array_map(fn ($key, $t) => ['key' => $key, 'name' => $t[0], 'question' => $t[1]], array_keys(Knowledge::TOPICS), Knowledge::TOPICS),
-            'facts' => ShopFact::with('product:id,title')->latest('id')->limit(300)->get(), 'never' => BrandProfile::first()->banned_phrases ?? [],
+            'facts' => ShopFact::with('product:id,title')->latest('id')->limit(300)->get(), 'never' => BrandProfile::first()->banned_phrases ?? [], 'old' => Knowledge::old(),
         ];
     }
 
     public function saveFact(Request $request, Knowledge $knowledge, ?ShopFact $fact = null)
     {
-        $data = $request->validate(['topic' => ['required', Rule::in(array_keys(Knowledge::TOPICS))], 'text' => 'required|string|min:2|max:600']);
-        $knowledge->save($data['topic'], $data['text'], $fact?->exists ? $fact : null);
+        $data = $request->validate(['topic' => ['required', Rule::in(array_keys(Knowledge::TOPICS))], 'text' => 'required|string|min:2|max:600', 'kind' => ['sometimes', Rule::in(Knowledge::KINDS)], 'good_until' => 'sometimes|nullable|date|after_or_equal:yesterday']);
+        $knowledge->save($data['topic'], $data['text'], $fact?->exists ? $fact : null, array_diff_key($data, ['topic' => 1, 'text' => 1]));
 
         return $this->knowledge();
     }
@@ -132,9 +133,9 @@ class GrowthController extends Controller
 
     public function read(Request $request, Knowledge $knowledge)
     {
-        $request->validate(['file' => 'required_without:text|nullable|file|max:2048|extensions:txt,md,docx', 'text' => 'required_without:file|nullable|string|max:20000'], ['file.extensions' => 'Use a Word file (.docx) or a text file. For a PDF, copy its text and paste it.']);
+        $request->validate(['file' => 'required_without:text|nullable|file|max:2048|extensions:txt,md,docx,pdf', 'text' => 'required_without:file|nullable|string|max:20000'], ['file.extensions' => 'Use a PDF, a Word file (.docx) or a text file. For a PDF, copy its text and paste it.']);
         $file = $request->file('file');
-        $added = $knowledge->read($file ? Knowledge::text($file) : $request->string('text')->value(), $file ? mb_substr($file->getClientOriginalName(), 0, 200) : 'Pasted text');
+        $added = $knowledge->read($file ? Documents::text($file) : $request->string('text')->value(), $file ? mb_substr($file->getClientOriginalName(), 0, 200) : 'Pasted text');
 
         return ['added' => $added] + $this->knowledge();
     }

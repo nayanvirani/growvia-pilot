@@ -9,6 +9,7 @@ use App\Models\Product;
 use App\Models\ShopFact;
 use App\Support\Audit;
 use App\Support\UserError;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\UploadedFile;
 use ZipArchive;
 
@@ -26,6 +27,12 @@ class Knowledge
         'other' => ['Other', 'What else should buyers know?'],
     ];
 
+    /** What a fact is for: texts use facts, plans and answers use goals and decisions. */
+    public const KINDS = ['fact', 'goal', 'decision'];
+
+    /** After so many days a person is asked whether a fact is still true. */
+    private const OLD = 330;
+
     private const MOST = 60;
 
     private const LETTERS = 20000;
@@ -35,15 +42,33 @@ class Knowledge
     /** For every text the AI writes. @return list<string> */
     public static function confirmed(): array
     {
-        return ShopFact::where('status', 'confirmed')->whereNull('product_id')->orderBy('topic')->limit(self::MOST)->pluck('text')->all();
+        return self::valid()->where('kind', 'fact')->whereNull('product_id')->orderBy('topic')->limit(self::MOST)->pluck('text')->all();
     }
 
-    public function save(string $topic, string $text, ?ShopFact $fact = null): ShopFact
+    /** What the owner wants and has decided, for plans and answers. Never for texts that buyers read. @return list<string> */
+    public static function aims(): array
+    {
+        return self::valid()->whereIn('kind', ['goal', 'decision'])->latest('confirmed_at')->limit(20)->get(['kind', 'text', 'good_until'])
+            ->map(fn ($f) => ucfirst($f->kind).": {$f->text}".($f->good_until ? " (until {$f->good_until->toDateString()})" : ''))->all();
+    }
+
+    private static function valid(): Builder
+    {
+        return ShopFact::where('status', 'confirmed')->where(fn ($q) => $q->whereNull('good_until')->orWhere('good_until', '>=', now()->toDateString()));
+    }
+
+    /** Facts a person should look at again: over, or confirmed long ago. @return list<int> */
+    public static function old(): array
+    {
+        return ShopFact::where('status', 'confirmed')->where(fn ($q) => $q->where('good_until', '<', now()->toDateString())->orWhere('confirmed_at', '<', now()->subDays(self::OLD)))->pluck('id')->all();
+    }
+
+    public function save(string $topic, string $text, ?ShopFact $fact = null, array $more = []): ShopFact
     {
         if (! $fact && ShopFact::count() >= 300) {
             throw new UserError('There are 300 facts already. Delete some that you do not need.');
         }
-        $data = ['topic' => $topic, 'text' => $text, 'status' => 'confirmed', 'confirmed_by' => auth()->user()?->name, 'confirmed_at' => now()];
+        $data = ['topic' => $topic, 'text' => $text, 'status' => 'confirmed', 'confirmed_by' => auth()->user()?->name, 'confirmed_at' => now()] + $more;
         if ($fact?->product_id && $product = Product::find($fact->product_id)) {
             // Belongs to one product, so it is remembered there, and the next text about it can use it.
             Facts::save($product, [...Facts::without($product->facts, $fact->text ? [$this->line($fact, $fact->text)] : []), $this->line($fact, $text)], $product->not_true ?? []);

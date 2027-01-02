@@ -101,6 +101,7 @@ class Agent
                 $steps[] = ['key' => $s['tool'], 'title' => mb_substr($s['title'], 0, 200), 'about' => $s['why'], 'args' => array_filter(array_diff_key($s, ['tool' => 1, 'title' => 1, 'why' => 1])), 'status' => 'todo', 'note' => null, 'link' => null];
             }
         }
+        $steps = self::checked($steps);
         if (! $steps) {
             throw new UserError('I could not turn that into a plan. Try saying what you want to reach, for example "more gift shops in Germany".');
         }
@@ -160,6 +161,7 @@ class Agent
         if (! $steps) {
             return null;
         }
+        $steps = self::checked($steps);
         if ($this->used() >= $rules['max_credits']) {
             return null; // The owner's own monthly limit is reached.
         }
@@ -175,6 +177,31 @@ class Agent
         }
 
         return $this->start('weekly', 'New ideas for this week', $steps, []);
+    }
+
+    /** Whoever writes something is checked by somebody else before the owner sees it. */
+    private static function checked(array $steps): array
+    {
+        $last = array_find_key(array_reverse($steps, true), fn ($s) => in_array($s['key'], ['listings', 'content', 'outreach', 'prices'], true));
+        if ($last !== null) {
+            array_splice($steps, $last + 1, 0, [['key' => 'check', 'title' => 'Check the work', 'about' => 'Another agent looks for facts nobody confirmed, before it comes to you', 'args' => [], 'status' => 'todo', 'note' => null, 'link' => null]]);
+        }
+
+        return $steps;
+    }
+
+    /** Several agents look for the reason of a drop. Each one works with what the others found. */
+    public function why(): AgentRun
+    {
+        $step = fn (string $key, string $title, string $about, array $needs = []) => ['key' => $key, 'title' => $title, 'about' => $about, 'args' => [], 'needs' => $needs, 'status' => 'todo', 'note' => null, 'link' => null];
+
+        return $this->start('why', 'Why did sales fall?', [
+            $step('why_count', 'Split the drop', 'Counts by shop and product. Uses no AI credits'),
+            $step('why_shops', 'Look at similar shops', 'Reads the public pages of up to 3 shops you watch. Uses no AI credits'),
+            $step('why_page', 'Look at the product page', 'Opens the page of the product that lost most without a clear reason', ['why_count']),
+            $step('why_check', 'Check the reasons', 'Separates what is measured from what only fits', ['why_count']),
+            $step('why_answer', 'Write the answer', 'Uses 1 AI credit', ['why_check']),
+        ], []);
     }
 
     /** Which rule a step belongs to. Learning about the shop is always allowed: nothing works without it. */
@@ -281,6 +308,12 @@ class Agent
             $this->finish($run);
 
             return false;
+        }
+        $missing = array_diff($run->steps[$index]['needs'] ?? [], array_column(array_filter($run->steps, fn ($s) => $s['status'] === 'done'), 'key'));
+        if ($missing) {
+            $this->mark($run, $index, ['status' => 'skipped', 'note' => 'It needs the result of an earlier step, and that one did not work.']);
+
+            return true;
         }
         $began = microtime(true);
         $this->mark($run, $index, ['status' => 'now', 'started' => now()->toIso8601String()]);

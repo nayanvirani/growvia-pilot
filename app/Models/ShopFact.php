@@ -13,7 +13,7 @@ class ShopFact extends Model
 
     protected function casts(): array
     {
-        return ['confirmed_at' => 'datetime'];
+        return ['confirmed_at' => 'datetime', 'good_until' => 'date:Y-m-d'];
     }
 
     public function product(): BelongsTo

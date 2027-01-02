@@ -103,7 +103,7 @@ People work in client workspaces because they belong to the agency. `Workspaces:
 
 ## The AI agent
 
-`app/Agent` runs one specialist per step: business, brand voice, market, keywords, competitors, listings, buyers, content, campaigns and automations. A step that cannot run is left out with a reason, and the others go on. Competitors need web search and buyers need a business directory; both are set at `/admin`.
+`app/Agent` runs one specialist per step: business, brand voice, market, keywords, competitors, listings, buyers, content, campaigns and automations. A step that cannot run is left out with a reason, and the others go on. A step may name the steps it `needs`; without their result it is left out. After every draft step of a goal or a weekly plan, the Risk manager checks the drafts by fixed rules. Competitors need web search and buyers need a business directory; both are set at `/admin`.
 
 ## Shops without a website
 
@@ -153,6 +153,10 @@ Announcements (super admin, Requests > Announcements) show at the top of every p
 - Campaign dates are checked once an hour in the workspace's time zone: planned becomes active, active becomes finished. Nothing is published and no ad spend is changed by this.
 - A target shows the highest figure one connected account reports, because several accounts count the same sale. Accounts only report the last 30 days.
 - **Test it** on an automation runs `WorkflowEngine::preview()` with the newest real event. A new action needs a line there too.
+
+## Invoices and offers
+
+`/documents` reads invoices and offers of suppliers with fixed rules (`app/Growth/Paper.php`), because costs never go to an AI. PDF files need `pdftotext` on the server (`apt install poppler-utils`). Only the figures are kept, never the file.
 
 ## Facts and tasks
 
