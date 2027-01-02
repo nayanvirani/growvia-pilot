@@ -24,6 +24,7 @@ use App\Http\Controllers\Tenant\LaunchController;
 use App\Http\Controllers\Tenant\LeadController;
 use App\Http\Controllers\Tenant\MailboxController;
 use App\Http\Controllers\Tenant\MarketController;
+use App\Http\Controllers\Tenant\MeetingController;
 use App\Http\Controllers\Tenant\MoneyController;
 use App\Http\Controllers\Tenant\OutlookController;
 use App\Http\Controllers\Tenant\PriceController;
@@ -89,7 +90,7 @@ Route::post('/browser-errors', [Admin\ErrorController::class, 'browser'])->middl
 Route::post('/workspaces', [WorkspaceController::class, 'store'])->middleware(['auth:web', 'verified']);
 
 /* ---------- workspace ---------- */
-Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['purchase', 'launch', 'scenario', 'target', 'decision', 'entry', 'idea', 'document', 'problem', 'message', 'picture', 'enquiry', 'review', 'offer', 'competitor', 'test', 'week', 'question', 'fact', 'run', 'approval', 'product', 'store', 'account', 'project', 'lead', 'icp', 'item', 'campaign', 'workflow', 'task', 'user', 'invitation', 'step', 'contact', 'client', 'experiment'])->group(function () {
+Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['meeting', 'line', 'purchase', 'launch', 'scenario', 'target', 'decision', 'entry', 'idea', 'document', 'problem', 'message', 'picture', 'enquiry', 'review', 'offer', 'competitor', 'test', 'week', 'question', 'fact', 'run', 'approval', 'product', 'store', 'account', 'project', 'lead', 'icp', 'item', 'campaign', 'workflow', 'task', 'user', 'invitation', 'step', 'contact', 'client', 'experiment'])->group(function () {
     Route::controller(HomeController::class)->group(function () {
         Route::get('/home', 'index');
         Route::get('/notices', 'notices');
@@ -148,6 +149,12 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['purchase', 
                 Route::put('/{idea}', 'idea');
             });
         });
+    });
+    Route::controller(MeetingController::class)->middleware(['can.do:content.write', 'feature:meetings'])->prefix('meetings')->group(function () {
+        Route::get('/', 'index');
+        Route::post('/', 'read')->middleware('throttle:ai');
+        Route::post('/{meeting}/{line}', 'answer');
+        Route::delete('/{meeting}', 'forget');
     });
     Route::controller(LaunchController::class)->middleware('can.do:content.write')->group(function () {
         Route::middleware('feature:suppliers')->prefix('suppliers')->group(function () {
@@ -303,6 +310,7 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['purchase', 
         Route::get('/restock', 'restock');
         Route::get('/still', 'still');
         Route::get('/{product}', 'show');
+        Route::get('/{product}/connected', 'connected')->middleware(['can.do:content.write', 'feature:connected']);
         Route::put('/{product}/facts', 'facts')->middleware('can.do:content.write');
         Route::put('/{product}/tags', 'tags')->middleware('can.do:content.write');
         Route::post('/improve', 'improveMany')->middleware(['can.do:content.write', 'throttle:ai']);
@@ -565,6 +573,7 @@ Route::middleware(['auth:web', 'verified', 'tenant'])->whereNumber(['purchase', 
             Route::put('/{workflow}', 'save');
             Route::post('/{workflow}/status', 'status');
             Route::post('/{workflow}/address', 'address')->middleware('feature:hooks');
+            Route::post('/{workflow}/better', 'better')->middleware('throttle:ai');
             Route::post('/{workflow}/versions/{version}/restore', 'restore')->whereNumber('version');
             Route::delete('/{workflow}/draft', 'dropDraft');
             Route::post('/{workflow}/run', 'run');
@@ -694,6 +703,12 @@ Route::prefix('admin')->group(function () use ($twoFactor) {
         });
         Route::get('/requests', [Admin\RequestController::class, 'index']);
         Route::post('/requests/{id}/answer', [Admin\RequestController::class, 'answer'])->whereNumber('id');
+        Route::controller(Admin\PlatformRuleController::class)->prefix('platform-rules')->whereNumber('rule')->group(function () {
+            Route::get('/', 'index');
+            Route::post('/', 'save');
+            Route::put('/{rule}', 'save');
+            Route::delete('/{rule}', 'destroy');
+        });
         Route::controller(Admin\AnnouncementController::class)->prefix('announcements')->group(function () {
             Route::get('/', 'index');
             Route::get('/reach', 'reach');

@@ -29,6 +29,8 @@ class Features
         'launch' => ['Launch plans', 'A plan for a new product with money, steps and a look after 14 and 30 days'],
         'countries' => ['Countries', 'Where the products could sell next, with costs and papers the owner looked up'],
         'documents' => ['Invoices and offers', 'Reading invoices and offers of suppliers on this server, without AI, and taking over the costs'],
+        'connected' => ['How things connect', 'Suppliers, places, ads and buyers of one product on one page, and what a late delivery would touch'],
+        'meetings' => ['Meeting notes', 'Finding decisions and tasks in meeting notes, which a person then confirms'],
         'rates' => ['One currency', 'Adding up sales in several currencies with the daily rates of the European Central Bank'],
         'plan' => ['Weekly plan', 'A plan for each week with the tasks that help most'],
         'watch' => ['Watching other shops', 'A weekly look at the public pages of chosen shops'],

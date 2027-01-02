@@ -153,7 +153,7 @@ export function Providers() {
                             <Card title="E-mail, with automatic switching">{pool(mail.data?.providers)}<Button to="/providers/mail" kind="main">Manage e-mail providers</Button></Card>
                             <Card title="AI agent and leads"><Rows><Line title="AI agent" text="Sets up each workspace">{d.values.agent['growvia.agent.enabled'] ? d.search_ready ? <Pill tone="ok">On</Pill> : <Pill tone="wait">No web search</Pill> : <Pill>Off</Pill>}<Button to="/providers/agent">Manage</Button></Line>{line('directory')}{line('hubspot')}{line('mailbox')}</Rows></Card>
                             <Card title="Stores"><Rows>{['shopify', 'woocommerce', 'etsy', 'alibaba', 'webhooks'].map(line)}</Rows></Card>
-                            <Card title="Marketplaces"><Rows>{['amazon', 'flipkart', 'ebay', 'indiamart'].map(line)}</Rows><Button to="/providers/access">Where your applications stand</Button></Card>
+                            <Card title="Marketplaces"><Rows>{['amazon', 'flipkart', 'ebay', 'indiamart'].map(line)}</Rows><Row><Button to="/providers/access">Where your applications stand</Button><Button to="/providers/rules">Rules of the platforms</Button></Row></Card>
                             <Card title="Marketing channels"><Rows>{['meta', 'google', 'amazonads', 'pinterest', 'mailchimp', 'klaviyo', 'linkedin', 'youtube'].map(line)}</Rows></Card>
                         </Grid>
                     );

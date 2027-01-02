@@ -3,15 +3,28 @@ import { useParams } from 'react-router-dom';
 import { useGet, useSend } from '../lib/api';
 import { ask } from '../lib/feedback';
 import { day, many, money, number, when } from '../lib/format';
-import { Bullets, Button, Card, Field, Files, Grid, Load, Mut, Note, Page, Pill, Row, Select, Split, Steps, Table, type Tone } from '../lib/ui';
+import { Bullets, Button, Card, Field, Files, Grid, Line, Load, Mut, Note, Out, Page, Pill, Row, Rows, Select, Split, Steps, Table, type Tone } from '../lib/ui';
 import { useMe } from './me';
 import { AreaTabs } from './shared';
 
 export type Market = { key: string; name: string; panel: string; group: 'india' | 'quick' | 'world'; currency: string; stores: { id: number; name: string; mode: string; status: string }[] };
 type Kind = { name: string; fields: Record<string, { name: string; needed: boolean; one_of: string | null }> };
 type Upload = { id: number; kind: string; file: string; saved: number; left_out: number; from: string | null; to: string | null; created_at: string; store: { name: string; platform: string } | null };
-type State = { markets: Market[]; actions: Record<string, string>; kinds: Record<string, Kind>; allowed: { name: string; live: boolean; yours: boolean; can: Record<string, string> }[]; uploads: Upload[] };
+type State = { markets: Market[]; actions: Record<string, string>; kinds: Record<string, Kind>; allowed: { name: string; live: boolean; yours: boolean; can: Record<string, string> }[]; uploads: Upload[]; levels: Level[]; rules: { id: number; name: string; text: string; source: string; checked_on: string; old: boolean }[] };
+type Level = { name: string; level: string; read_at: string | null; state: string; file: boolean; link: string };
 export const useMarkets = () => useGet<State>('/markets');
+
+const LEVEL: [string, string, string, Tone][] = [
+    ['C0', 'Public pages only', 'Nothing', 'off'], ['C1', 'Reads your figures, or a report you upload', 'Connect once, or upload again each month', 'wait'], ['C2', 'Prepares a change, you enter it yourself', 'Copy it or upload a file', 'wait'],
+    ['C3', 'Makes exactly the change you approved', 'Say yes', 'info'], ['C4', 'Does things alone, inside your limits', 'Make a rule first', 'ok'],
+];
+/** Old figures are worse than none, so their age is always shown. */
+function Fresh({ l }: { l: Level }) {
+    const age = l.read_at ? (Date.now() - new Date(l.read_at).getTime()) / 864e5 : null;
+    if (l.state !== 'connected') return <Pill tone="bad">Connect again</Pill>;
+    if (age === null) return <Pill>No data yet</Pill>;
+    return age > (l.file ? 10 : 2) ? <Pill tone="wait">Old</Pill> : <Pill tone="ok">Works</Pill>;
+}
 
 const CAN: Record<string, [string, Tone]> = { yes: ['Yes', 'ok'], approval: ['After approval', 'info'], file: ['By file', 'wait'], no: ['No', 'off'] };
 const MEANS: [string, string][] = [['yes', 'Works by itself'], ['approval', 'You see it first, unless your own rules allow it alone'], ['file', 'You upload or download a file'], ['no', 'Not possible here, or not allowed']];
@@ -26,7 +39,10 @@ export function Allowed() {
             <Load q={q}>
                 {(d) => (
                     <>
-                        <Card><Table head={['Channel', ...Object.values(d.actions)]} rows={d.allowed.map((a) => [<>{a.name}<span className="text-mut block text-sm font-normal">{a.yours ? (a.live ? 'Connected' : 'From your reports') : a.live ? 'Not connected yet' : 'For every marketplace without a connection'}</span></>, ...Object.keys(d.actions).map((k) => <Can key={k} of={a.can[k]} />)])} /></Card>
+                        {d.levels.length > 0 && <Card title="Your connections"><Table head={['Where', 'It can', 'Newest data', 'State', '']} rows={d.levels.map((l) => { const x = LEVEL.find(([k]) => k === l.level)!; return [l.name, <><Pill tone={x[3]}>{l.level}</Pill> {x[1]}</>, l.read_at ? when(l.read_at) : 'Never', <Fresh key="f" l={l} />, <Button key="b" to={l.link} label={`${l.file ? 'Upload a report for' : 'Settings of'} ${l.name}`}>{l.file ? 'Upload' : 'Settings'}</Button>]; })} /></Card>}
+                        <Card title="What the levels mean"><Table head={['Level', 'What it is', 'What you do']} rows={LEVEL.map(([k, a, b, t]) => [<Pill key={k} tone={t}>{k}</Pill>, a, b])} /><Mut small>C4 appears when you allowed the agent to work alone under AI Agent, What it may do. Refunds, payments and contracts are never done by the app.</Mut></Card>
+                        {d.rules.length > 0 && <Card title="Rules of your platforms"><Rows>{d.rules.map((r) => <Line key={r.id} title={r.name} text={<>{r.text} <Out to={r.source}>Read it there</Out>. Checked on {day(r.checked_on)}.</>}>{r.old && <Pill tone="wait">May have changed</Pill>}</Line>)}</Rows></Card>}
+                        <Card title="In detail"><Table head={['Channel', ...Object.values(d.actions)]} rows={d.allowed.map((a) => [<>{a.name}<span className="text-mut block text-sm font-normal">{a.yours ? (a.live ? 'Connected' : 'From your reports') : a.live ? 'Not connected yet' : 'For every marketplace without a connection'}</span></>, ...Object.keys(d.actions).map((k) => <Can key={k} of={a.can[k]} />)])} /></Card>
                         <Grid>
                             <Card title="What the words mean"><ul className="flex flex-col gap-3">{MEANS.map(([k, text]) => <li key={k} className="flex flex-wrap items-center gap-2.5"><Can of={k} />{text}</li>)}</ul></Card>
                             <Card title="Why files?"><Mut>Some marketplaces have no direct connection for sellers, or must approve this app first. The app never copies their pages by force. That protects your seller account.</Mut></Card>

@@ -14,8 +14,10 @@ use App\Platform\Features;
 use App\Support\Audit;
 use App\Support\UserError;
 use App\Tenancy\TenantContext;
+use App\Workflows\Brought;
 use App\Workflows\Versions;
 use App\Workflows\WorkflowEngine;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
@@ -34,7 +36,9 @@ class AutomationController extends Controller
         $mine = Workflow::withCount('runs')->latest('id')->get();
         $templates = array_diff_key(WorkflowEngine::TEMPLATES, array_filter(WorkflowEngine::TEMPLATES, fn ($t) => $mine->contains('name', $t['name'])));
 
-        return ['workflows' => $mine, 'templates' => array_map(fn ($key, $t) => ['key' => $key, 'name' => $t['name'], 'about' => $t['about']], array_keys($templates), $templates)];
+        $month = Brought::of($mine);
+
+        return ['workflows' => $mine->map(fn ($w) => $w->toArray() + ['month' => $month[$w->id] ?? null]), 'days' => Brought::DAYS, 'templates' => array_map(fn ($key, $t) => ['key' => $key, 'name' => $t['name'], 'about' => $t['about']], array_keys($templates), $templates)];
     }
 
     public function show(Workflow $workflow)
@@ -49,6 +53,21 @@ class AutomationController extends Controller
     {
         $workflow->update(['hook' => Str::random(40)]);
         Audit::log('automation.address', $workflow->name);
+
+        return $this->show($workflow);
+    }
+
+    /** A version that learned from the “no” answers. It waits as a draft, and only the words of the writing steps are new. */
+    public function better(Workflow $workflow, AiRouter $ai, Prompts $prompts)
+    {
+        $m = Brought::of(new Collection([$workflow]))[$workflow->id] ?? null;
+        if (! $m || ! $m['better']) {
+            throw new UserError('There is nothing to learn from right now. It needs a few “no” answers with a reason.');
+        }
+        $advice = trim($ai->run($prompts->better($workflow->name, $m['why']))->data['advice']);
+        $workflow->refresh();
+        Versions::draft($workflow, ['steps' => Brought::with($workflow->steps, mb_substr($advice, 0, 300))] + $workflow->toArray());
+        Audit::log('automation.better', $workflow->name);
 
         return $this->show($workflow);
     }

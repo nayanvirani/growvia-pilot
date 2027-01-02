@@ -239,7 +239,7 @@ class WorkflowEngine
                 return ['done', 'Notice shown', []];
             case 'draft_listing':
                 $this->assertMay('drafts');
-                $item = app(Writer::class)->listing($this->product($context));
+                $item = app(Writer::class)->listing($this->product($context), $text ?: null);
 
                 return ['done', 'Better listing written', ['content_item_id' => $item->id]];
             case 'draft_content':

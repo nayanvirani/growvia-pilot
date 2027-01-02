@@ -1,10 +1,10 @@
 import { Fragment, useState, type ReactNode } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useGet, useSend } from '../lib/api';
 import { ask } from '../lib/feedback';
 import { useForm } from '../lib/form';
 import { many, number, when } from '../lib/format';
-import { Area, Button, Card, Code, CopyLine, Field, Grid, How, Line, Load, More, Mut, Note, Page, Pager, Pill, Row, Rows, Select, Split, Table, Tabs, type Paged } from '../lib/ui';
+import { Area, Bullets, Button, Card, Code, CopyLine, Field, Grid, How, Line, Load, More, Mut, Note, Page, Pager, Pill, Row, Rows, Select, Split, Table, Tabs, type Paged } from '../lib/ui';
 import { useMe } from './me';
 import { NotForYou } from './NotForYou';
 import { PickProduct, Status } from './shared';
@@ -14,6 +14,8 @@ type StepOf = { type: 'condition' | 'question' | 'action' | 'delay'; yes?: StepO
 type Tried = { with: string | null; steps: { path: string; outcome: 'done' | 'stopped' | 'failed' | 'yes' | 'no'; message: string }[] };
 type Config = { frequency?: string; time?: string; weekday?: number; below?: number; percent?: number };
 type Workflow = { id: number; name: string; trigger: string; trigger_config: Config | null; steps: StepOf[]; status: string; daily_limit: number; runs_count?: number; next_run_at: string | null };
+/** What it brought in the last 30 days. */
+type Month = { ran: number; worked: number; asked: number; no: number; minutes: number; why: string[]; better: boolean };
 type Draft = Pick<Workflow, 'name' | 'trigger' | 'trigger_config' | 'steps' | 'daily_limit'>;
 type Full = Workflow & { version: number; draft: Draft | null; address: string | null; versions: { number: number; created_at: string; by: string | null; in_use: boolean }[] };
 type RunOf = { id: number; status: string; log: { name: string; outcome: string; message: string; at: string }[] | null; error: string | null; created_at: string; workflow: { id: number; name: string } | null };
@@ -48,7 +50,7 @@ const describe = (w: Draft) => `${starts(w.trigger, w.trigger_config)}: ${w.step
 export function Automations() {
     const { can } = useMe();
     const edit = can('workflows.manage');
-    const q = useGet<{ workflows: Workflow[]; templates: { key: string; name: string; about: string }[] }>('/automations');
+    const q = useGet<{ days: number; workflows: (Workflow & { month: Month | null; draft: Draft | null })[]; templates: { key: string; name: string; about: string }[] }>('/automations');
     const { send, busy } = useSend();
     const [starting, setStarting] = useState<number | null>(null);
     const start = (w: Workflow, product_id?: number) => send({ path: `/automations/${w.id}/run`, body: { product_id }, say: 'Started', then: () => setStarting(null) });
@@ -63,7 +65,7 @@ export function Automations() {
                             {d.workflows.length ? (
                                 <Rows>{d.workflows.map((w) => (
                                     <Fragment key={w.id}>
-                                    <Line title={w.name} text={<>{describe(w)}{w.runs_count ? `. ${many(w.runs_count, 'run')}` : ''}</>}>
+                                    <Line title={w.name} text={<>{describe(w)}{w.runs_count ? `. ${many(w.runs_count, 'run')}` : ''}{w.month && <span className="block">{month(w.month)}</span>}</>}>
                                         <Pill tone={w.status === 'active' ? 'ok' : 'off'}>{w.status === 'active' ? 'On' : 'Paused'}</Pill>
                                         {edit && <>
                                             {w.trigger === 'manual' && w.status === 'active' && <Button disabled={busy} onClick={() => (usesProduct(w.steps) ? setStarting(starting === w.id ? null : w.id) : start(w))} label={`Start ${w.name}`}>Start</Button>}
@@ -71,6 +73,7 @@ export function Automations() {
                                             <Button disabled={busy} onClick={() => send({ path: `/automations/${w.id}/status`, body: { status: w.status === 'active' ? 'paused' : 'active' }, say: w.status === 'active' ? 'Paused' : 'On' })}>{w.status === 'active' ? 'Pause' : 'Turn on'}</Button>
                                         </>}
                                     </Line>
+                                    {((w.month?.better) || w.draft) && <Learned w={w} m={w.month} edit={edit} />}
                                     {starting === w.id && <li className="py-3"><PickProduct busy={busy} pick={(p) => start(w, p.id)} /></li>}
                                     </Fragment>
                                 ))}</Rows>
@@ -81,6 +84,28 @@ export function Automations() {
                 )}
             </Load>
         </Page>
+    );
+}
+
+const month = (m: Month) => [`In 30 days: ran ${many(m.ran, 'time')}`, `${number(m.worked)} worked`, m.asked > 0 && `you said no ${m.no} of ${many(m.asked, 'time')}`, m.minutes > 0 && `saved you about ${m.minutes >= 90 ? many(Math.round(m.minutes / 60), 'hour') : many(m.minutes, 'minute')}`].filter(Boolean).join(', ');
+
+function Learned({ w, m, edit }: { w: Workflow & { draft: Draft | null }; m: Month | null; edit: boolean }) {
+    const { send, busy } = useSend();
+    return (
+        <li className="flex flex-col gap-2.5 py-3.5">
+            {m?.better && (
+                <Note tone="wait">
+                    <div className="flex flex-col gap-2.5">
+                        <b>An idea for “{w.name}”</b>
+                        <span>You said no {m.no} of {many(m.asked, 'time')}. Your reasons:</span>
+                        <Bullets items={m.why.slice(0, 3)} />
+                        {edit && <Row><Button kind="main" busy={busy} label={`Make a better version of ${w.name}`} onClick={() => send({ path: `/automations/${w.id}/better`, say: 'The new version waits as a draft' })}>Make a better version, 1 credit</Button></Row>}
+                        <span className="text-sm">Only the words for the writer change. What it may do, its limits and who approves stay the same.</span>
+                    </div>
+                </Note>
+            )}
+            {w.draft && <Row><Pill tone="wait">A new version waits</Pill>{edit && <Link className="link" to={`/automations/${w.id}`}>Look at it</Link>}</Row>}
+        </li>
     );
 }
 
@@ -179,7 +204,7 @@ function StepBox({ s, i, last, path, depth, flow }: { s: StepOf; i: number; last
                     <>
                         <Select label="Action" value={s.action} onValue={(x) => set({ action: x })} options={Object.entries(ACTIONS).map(([k, [t]]) => [k, t])} hint={ACTIONS[s.action!]?.[1]} />
                         {s.action === 'draft_content' && <Select label="Kind of text" value={s.content_type ?? 'social_caption'} onValue={(x) => set({ content_type: x })} options={Object.entries(TYPES).filter(([k]) => !['listing', 'translated_listing', 'market_listing', 'outreach'].includes(k) && (has('long') || !CREDITS[k] || s.content_type === k)).map(([k, t]) => [k, `${t}, ${many(CREDITS[k] ?? 1, 'credit')}`])} />}
-                        {['create_task', 'notify', 'draft_content', 'start_research', 'add_tag'].includes(s.action!) && <Field label={({ draft_content: 'What is it about?', start_research: 'What should be found out?', add_tag: 'Tag' } as Record<string, string>)[s.action!] ?? 'Text'} value={s.text} onValue={(x) => set({ text: x })} hint="You can use {title}, {stock}, {price}, {total}, {company}, {country}, {change} and {status}" />}
+                        {['create_task', 'notify', 'draft_listing', 'draft_content', 'start_research', 'add_tag'].includes(s.action!) && <Field label={({ draft_listing: 'What should the writer look out for? (optional)', draft_content: 'What is it about?', start_research: 'What should be found out?', add_tag: 'Tag' } as Record<string, string>)[s.action!] ?? 'Text'} value={s.text} onValue={(x) => set({ text: x })} hint="You can use {title}, {stock}, {price}, {total}, {company}, {country}, {change} and {status}" />}
                         {s.action === 'create_task' && <Field label="Due after how many days? (optional)" type="number" min={0} max={365} value={s.due_in} onValue={(x) => set({ due_in: x === '' ? null : x })} hint="0 is the same day" />}
                     </>
                 )}

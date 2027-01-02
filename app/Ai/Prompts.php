@@ -121,12 +121,12 @@ class Prompts
             });
     }
 
-    public function listing(Product $p, array $keywords = []): AiRequest
+    public function listing(Product $p, array $keywords = [], ?string $wish = null): AiRequest
     {
         $facts = array_values(array_filter(array_map(fn ($a) => trim(($a['name'] ?? '').': '.($a['value'] ?? ''), ': '), $p->specs ?? [])));
 
-        return $this->make('listing', 'Write a better listing for this product. Keep its name recognisable. Title 20 to 70 characters, description of at least 150 characters, meta_title at most 60 and meta_description at most 155. Use buyer words where they fit naturally. faqs are 3 to 5 questions a buyer would really ask, answered only from the product data; leave out a question the data cannot answer, and do not repeat questions inside the description. In to_confirm list, as short statements, any fact you used that the product data does not clearly state; leave it empty if there is none. In ask_owner list at most 2 short questions to the owner whose answers would help buyers most and that the data does not answer, such as a size or how to wash it; otherwise leave it empty.',
-            ['product' => $p->only(['title', 'description', 'sku', 'price', 'currency', 'meta_title', 'meta_description']) + ['attributes' => $facts, ...self::known($p), 'variants' => array_slice(array_column($p->options ?? [], 'title'), 0, 30)], 'buyer_words' => array_slice($keywords, 0, 40), 'team_remarks' => self::remarks()],
+        return $this->make('listing', 'Write a better listing for this product. Keep its name recognisable. Title 20 to 70 characters, description of at least 150 characters, meta_title at most 60 and meta_description at most 155. Use buyer words where they fit naturally. faqs are 3 to 5 questions a buyer would really ask, answered only from the product data; leave out a question the data cannot answer, and do not repeat questions inside the description. In to_confirm list, as short statements, any fact you used that the product data does not clearly state; leave it empty if there is none. In ask_owner list at most 2 short questions to the owner whose answers would help buyers most and that the data does not answer, such as a size or how to wash it; otherwise leave it empty.'.($wish ? ' Follow owner_wish where it is true for the product.' : ''),
+            ['product' => $p->only(['title', 'description', 'sku', 'price', 'currency', 'meta_title', 'meta_description']) + ['attributes' => $facts, ...self::known($p), 'variants' => array_slice(array_column($p->options ?? [], 'title'), 0, 30)], 'buyer_words' => array_slice($keywords, 0, 40), 'team_remarks' => self::remarks()] + ($wish ? ['owner_wish' => $wish] : []),
             ['title' => 'string', 'description' => 'string', 'meta_title' => 'string', 'meta_description' => 'string', 'keywords' => ['string'], 'positioning' => 'string', 'faqs' => [['question' => 'string', 'answer' => 'string']], 'to_confirm' => ['string'], 'ask_owner' => ['string']],
             function () use ($p, $facts) {
                 $facts = [...$facts, ...($p->facts ?? [])];
@@ -473,6 +473,21 @@ class Prompts
         return $this->make('facts', 'List what the document clearly states about this business and that buyers may need to know, one short statement each and at most 12. topic is one of the listed keys. Leave out names and contact details of people, prices the business pays, and anything that is only planned or not sure.',
             ['document' => $text, 'topics' => $topics], ['facts' => [['topic' => 'string', 'text' => 'string']]],
             fn () => throw new UserError('Reading a document needs an AI provider, and none is ready right now. You can add facts by hand.'));
+    }
+
+    /** Every line needs the words it comes from, so a person can check it. */
+    public function meeting(string $notes, string $day): AiRequest
+    {
+        return $this->make('meeting', 'Find what was decided, what somebody should do, and what stayed open in these meeting notes, at most 25 lines. kind is decision, task or question. text is one short sentence in the language of the notes. quote is the exact words of the notes it comes from, copied letter by letter and at most 200 characters. person is the name of who should do a task as the notes write it, or an empty string. due is a date as YYYY-MM-DD only when the notes say one, counted from meeting_day, or else an empty string. Leave out small talk and private matters. Never add something the notes do not say.',
+            ['notes' => $notes, 'meeting_day' => $day], ['items' => [['kind' => 'string', 'text' => 'string', 'quote' => 'string', 'person' => 'string', 'due' => 'string']]],
+            fn () => throw new UserError('Reading notes needs an AI provider, and none is ready right now. You can add decisions and tasks by hand.'), true);
+    }
+
+    /** One short rule for an automation, learned from why a person said no. @param list<string> $remarks */
+    public function better(string $name, array $remarks): AiRequest
+    {
+        return $this->make('better', 'A person said no to several texts of this automation. Write one short instruction of at most 250 characters that would have avoided most of these remarks. Write it to the writer of the texts. Only use what the remarks say.',
+            ['automation' => $name, 'remarks' => $remarks], ['advice' => 'string'], fn () => ['advice' => mb_substr(implode('. ', $remarks), 0, 250)]);
     }
 
     /** The same text for buyers who speak another language. There is no simple template for this. */

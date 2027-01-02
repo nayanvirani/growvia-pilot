@@ -196,6 +196,14 @@ These pages count and compare. They use no AI.
 - **Brand check** (`app/Growth/BrandCheck.php`) looks for avoided words and loud writing in products and posts.
 - Offers of watched shops come from their home pages. Their ads are only linked in the public libraries of Meta and Google, nothing is read there.
 
+## Connections, meetings and learning
+
+- **How things connect** (`app/Growth/Connected.php`) shows one product with its suppliers, places, ads and buyers. Suppliers come from invoices with a linked product. Missing facts stay missing. The late delivery uses the forecast and the open order. No AI.
+- **Meeting notes** (`app/Growth/Meetings.php`): a line is kept only when its quote occurs in the notes word for word. The notes are not stored. A yes makes a decision (`shop_facts`) or a task.
+- **Better automations** (`app/Workflows/Brought.php`) counts 30 days. After 3 rejections with reasons, and at least a quarter of all answers, the AI writes one instruction. It goes into a draft version and only touches the text of writing steps.
+- **Connection levels** C1 to C4 (`app/Platform/Levels.php`) are worked out from what each connection can do and the rules of the workspace, never typed in.
+- **Rules of the platforms** (`platform_rules`) are written and dated by a super admin under Providers. They count as old after 180 days.
+
 ## Facts and tasks
 
 - An answer to "Is this true?" is kept on the product (`products.facts` and `not_true`), goes into every later request about it, and is not asked again. A shop sync never touches it.

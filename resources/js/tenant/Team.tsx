@@ -7,7 +7,10 @@ import { Area, Button, Card, Field, Files, Grid, How, Line, Load, Mut, Note, Pag
 import { useMe } from './me';
 
 /** The pages about the agent, with the open one marked. */
-export const AgentTabs = ({ open }: { open: number }) => <Tabs items={[['Agent', '/agent', open === 0], ['AI team', '/agent/team', open === 1], ['What it may do', '/agent/rules', open === 2], ['What it knows', '/agent/knowledge', open === 3]]} />;
+export function AgentTabs({ open }: { open: number }) {
+    const { can, has } = useMe();
+    return <Tabs items={[['Agent', '/agent', open === 0], ['AI team', '/agent/team', open === 1], ['What it may do', '/agent/rules', open === 2], ['What it knows', '/agent/knowledge', open === 3], ...(has('meetings') && can('content.write') ? [['Meetings', '/agent/meetings', open === 4] as [string, string, boolean]] : [])]} />;
+}
 
 /* ---------- team ---------- */
 type TeamData = { members: { key: string; name: string; about: string; state: string; now: string; credits: number; link: string }[]; today: { id: number; action: string; target: string | null; created_at: string }[] };

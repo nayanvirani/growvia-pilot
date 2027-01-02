@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Tenant;
 use App\Http\Controllers\Controller;
 use App\Models\ReportUpload;
 use App\Models\Store;
+use App\Platform\Levels;
 use App\Platform\Providers;
 use App\Stores\Markets;
 use App\Stores\Reports;
@@ -15,12 +16,15 @@ use Illuminate\Validation\Rule;
 /** Marketplaces: what each one allows, and the reports a seller uploads. */
 class SalesReportController extends Controller
 {
-    public function index()
+    public function index(Levels $levels)
     {
         $stores = Store::where('status', '!=', 'disconnected')->where('platform', '!=', 'web')->orderBy('name')->get(['id', 'platform', 'name', 'mode', 'status']);
         $markets = collect(Markets::REPORTS)->map(fn ($m, $key) => ['key' => $key, 'name' => $m[0], 'panel' => $m[1], 'group' => $m[2], 'currency' => $m[3], 'stores' => $stores->where('platform', $key)->values()->all()])->values();
 
+        $mine = $levels->show();
+
         return [
+            'levels' => $mine, 'rules' => Levels::rules(array_unique(array_column($mine, 'key'))),
             'markets' => $markets,
             'actions' => Markets::ACTIONS,
             'kinds' => array_map(fn ($k) => ['name' => $k['name'], 'fields' => array_map(fn ($f) => ['name' => $f[0], 'needed' => $f[1] === 1, 'one_of' => is_string($f[1]) ? $f[1] : null], $k['fields'])], Reports::KINDS),

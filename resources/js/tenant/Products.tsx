@@ -204,7 +204,7 @@ export function Product() {
                 const positioning = p.drafts.find((d) => d.meta?.positioning)?.meta?.positioning;
                 return (
                     <Page title={p.title} back={['Products', '/products']} lead={[`${p.store.name}, ${PROVIDERS[p.store.platform] ?? p.store.platform}`, money(p.price, p.currency), p.stock !== null && `${number(p.stock)} in stock`].filter(Boolean).join(', ')}
-                        actions={<>{p.url && <Button href={p.url}>View in store</Button>}{can('content.write') && <Button kind="main" busy={busy} onClick={() => send({ path: `/products/${id}/improve`, say: 'The new text is ready to check', then: (r) => go(`/studio/${r.id}`) })}>Write a better listing</Button>}</>}>
+                        actions={<>{p.url && <Button href={p.url}>View in store</Button>}{has('connected') && can('content.write') && <Button to={`/products/${id}/connected`}>How things connect</Button>}{can('content.write') && <Button kind="main" busy={busy} onClick={() => send({ path: `/products/${id}/improve`, say: 'The new text is ready to check', then: (r) => go(`/studio/${r.id}`) })}>Write a better listing</Button>}</>}>
                         <Split side={
                             <>
                                 <Card title={<>Why the score is <Score n={p.score} /></>}>

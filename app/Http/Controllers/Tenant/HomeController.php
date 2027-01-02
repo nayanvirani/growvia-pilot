@@ -136,8 +136,8 @@ class HomeController extends Controller
         $data = $request->validate(['title' => ($new ? '' : 'sometimes|').'required|string|max:250', 'details' => 'nullable|string|max:5000', 'due_on' => 'nullable|date', 'status' => 'sometimes|in:open,done', 'user_id' => ['nullable', 'integer', Rule::exists('tenant_user', 'user_id')->where('tenant_id', $context->id())]], ['user_id.exists' => 'This person is not in your team.']);
         $before = $task?->user_id;
         $task = $new ? Task::create($data)->refresh() : tap($task)->update($data);
-        if ($task->user_id && $task->user_id !== $before && $task->user_id !== $request->user()->id && $task->status === 'open') {
-            rescue(fn () => $task->user->notify((new TaskAssigned($context->tenant()->name, $request->user()->name, $task->title, $task->due_on?->format('j M Y')))->brandedFor($context->tenant())));
+        if ($task->user_id !== $before) {
+            TaskAssigned::tell($task, $request->user(), $context->tenant());
         }
         if ($new) {
             return $task;
